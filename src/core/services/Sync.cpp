@@ -3,6 +3,7 @@
 #include "Importer.h"
 #include "Library.h"
 
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -273,7 +274,7 @@ QString SyncEngine::deviceIdOf(const QString& fileName)
     return isDeviceFile(fileName) ? fileName.mid(7, fileName.size() - 14) : QString();
 }
 
-QByteArray SyncEngine::exportState() const
+QByteArray SyncEngine::exportState(QString* contentHash) const
 {
     if (!isReady()) return {};
     QSqlDatabase db = QSqlDatabase::database(m_connection);
@@ -443,6 +444,12 @@ QByteArray SyncEngine::exportState() const
     }
     root[QStringLiteral("tombstones")] = tombstones;
 
+    if (contentHash) {
+        QJsonObject content = root;
+        content.remove(QStringLiteral("written"));
+        *contentHash = QString::fromLatin1(
+            QCryptographicHash::hash(QJsonDocument(content).toJson(QJsonDocument::Compact), QCryptographicHash::Sha256).toHex());
+    }
     return qCompress(QJsonDocument(root).toJson(QJsonDocument::Compact), 9);
 }
 

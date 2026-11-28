@@ -66,8 +66,9 @@ public:
     static bool isDeviceFile(const QString& name);
     static QString deviceIdOf(const QString& fileName);
 
-    // Everything this device syncs, compressed (qCompress'd JSON).
-    QByteArray exportState() const;
+    // Everything this device syncs, compressed (qCompress'd JSON). `contentHash`: a fingerprint of what is in it
+    // (not when it was written), so an unchanged library needn't be uploaded again.
+    QByteArray exportState(QString* contentHash = nullptr) const;
     // Another device's file into this library. Never this device's own file.
     MergeResult merge(const QByteArray& file);
     // Books added by opening them have no fingerprint yet, so they can't sync: read their files (at most `limit`
