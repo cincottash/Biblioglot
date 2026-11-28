@@ -114,8 +114,12 @@ DictionaryPopup::DictionaryPopup(QWidget* parent) : QFrame(parent)
     m_translate->setToolTip(tr("The translation pop-up for this word"));
     m_getDefinitions = link(tr("Get Definitions…"), "dcGetDefinitions");
     m_getDefinitions->setToolTip(tr("A dictionary of definitions in the book's language is an optional download in Settings"));
+    m_askGemini = link(tr("Ask Gemini"), "dcAskGemini");
+    m_askGemini->setToolTip(tr("Translate this again with Gemini (Gemini is otherwise kept for Explain This Sentence)"));
+    m_askGemini->hide();
     actions->addWidget(m_full);
     actions->addWidget(m_translate);
+    actions->addWidget(m_askGemini);
     actions->addWidget(m_getDefinitions);
     actions->addStretch(1);
     m_flip = new QPushButton;
@@ -133,6 +137,10 @@ DictionaryPopup::DictionaryPopup(QWidget* parent) : QFrame(parent)
     m_lay->addWidget(m_source);
 
     connect(m_full, &QPushButton::clicked, this, [this] { emit fullDefinitionRequested(m_url); });
+    connect(m_askGemini, &QPushButton::clicked, this, [this] {
+        hide();
+        emit askGeminiRequested();
+    });
     connect(m_translate, &QPushButton::clicked, this, [this] {
         hide();
         emit translateRequested();
@@ -269,6 +277,7 @@ void DictionaryPopup::showCard(const core::DictionaryCard& card, const QString& 
     m_body->setText(m_html);
     m_full->setVisible(m_url.isValid());
     m_translate->setVisible(m_translateLink);
+    m_askGemini->setVisible(m_askGeminiLink);
     m_getDefinitions->setVisible(offerDefinitions);
     m_source->setText(source);
     m_source->setVisible(!source.isEmpty());
@@ -299,6 +308,7 @@ void DictionaryPopup::showSide(const Side& s)
     m_body->setText(m_html);
     m_full->setVisible(m_url.isValid());
     m_translate->setVisible(m_translateLink);
+    m_askGemini->setVisible(m_askGeminiLink);
     m_getDefinitions->setVisible(s.card.isEmpty() && s.offerDefinitions);
     m_source->setText(s.source);
     m_source->setVisible(!s.source.isEmpty());

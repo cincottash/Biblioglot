@@ -43,6 +43,9 @@ public:
     void showSides(const Side& front, const Side& back, const QRect& anchor);
     // A lookup's card (the translation of a word): no Translate link, since it is the translation. Set before showing.
     void setTranslateLink(bool on) { m_translateLink = on; }
+    // Ask Gemini: a lookup's card answered by another engine while Gemini is kept for Explain This Sentence (the
+    // owner's request, 2026-11-28). Set before showing.
+    void setAskGemini(bool on) { m_askGeminiLink = on; }
     // Hear Pronunciation: the word and its language (the book's), for the speaker button.
     void setSpeech(const QString& text, const QString& language);
     void showSpeechProblem(const QString& text, bool canOpenSettings);
@@ -65,6 +68,7 @@ public:
 
 signals:
     void translateRequested();
+    void askGeminiRequested();
     void highlightRequested();
     void fullDefinitionRequested(const QUrl& url);
     void settingsRequested();
@@ -91,6 +95,7 @@ private:
     QLabel* m_body;
     QPushButton* m_full;
     QPushButton* m_translate;
+    QPushButton* m_askGemini;
     QPushButton* m_highlight;
     QPushButton* m_getDefinitions;
     QLabel* m_source;
@@ -99,4 +104,5 @@ private:
     QPushButton* m_speechSettings;
     QString m_speakText, m_speakLanguage;
     bool m_translateLink = true;
+    bool m_askGeminiLink = false;
 };

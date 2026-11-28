@@ -79,7 +79,7 @@ public:
     QString languageCode() const;   // "es" for "es-ES"; empty when the book doesn't say
     QString languageName() const;   // "Spanish"
     void setSettingsNotKept(bool on);
-    void setInteractive(bool on) { m_interactive = on; }   // off: never opens the browser (tests, screenshots)
+    void setInteractive(bool on);   // off: never opens the browser or a menu (tests, screenshots)
     void setTheme(const Theme& t);
     void updateThemeDots();
 
@@ -149,6 +149,8 @@ public:
 
 private:
     core::TranslationResult m_lastLookupResult;   // the last word or passage looked up (a highlight of it keeps its meaning)
+    core::TranslationRequest m_lastRequest;       // the last lookup asked (Ask Gemini asks it again)
+    bool m_offerGemini = false;                   // the word card about to show offers Ask Gemini
     void offerToRemoveEarlierBookmarks(int newId);
     std::function<BookmarkChoice(int)> m_bookmarkAnswerForTests;
 
@@ -169,6 +171,8 @@ public:
     bool practiceMaximized() const { return m_practiceMaximized; }
     bool practiceVisible() const;
     void setPracticeVisible(bool on);
+    // The practice panel back to its usual width (View > Default Practice Panel Width, or its edge double-clicked).
+    void resetPracticeWidth();
     // Two pages side by side, or one (the header's button): the Columns setting, Two or One.
     void toggleTwoPages();
 
@@ -194,6 +198,10 @@ public:
     void explainSelection();
     // Use Gemini Only for Explain This Sentence is on (and Gemini is): other lookups don't go to Gemini.
     bool geminiForExplainOnly() const;
+    // Ask Gemini (the pop-ups' button): the last word or passage looked up, asked of Gemini alone. Offered when
+    // another engine answered (or none did) while Gemini is kept for explanations, and Gemini can be asked now.
+    void askGemini();
+    bool canAskGemini(const QString& answeredBy) const;
     QMenu* buildSelectionMenu();          // the menu for the current selection (the caller shows or deletes it)
     void searchWeb(bool wikipedia);
     QString lastOpenedUrl() const { return m_lastUrl; }   // tests: the browser is never opened when not interactive

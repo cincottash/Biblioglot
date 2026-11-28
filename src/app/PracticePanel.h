@@ -8,6 +8,7 @@
 #include <QFrame>
 
 class PracticeView;
+class QMenu;
 class QToolButton;
 
 class PracticePanel : public QFrame {
@@ -23,8 +24,14 @@ public:
     void setMaximized(bool on);
     bool isMaximized() const { return m_maximized; }
     int narrowest() const;   // the least width its contents fit in (360 px at least)
+    // Right-click its title or its left edge: Reset Panel Width. The menu is made here (tests trigger its action);
+    // it opens only when interactive.
+    QMenu* widthMenu();
+    void showWidthMenu(const QPoint& globalPos);
+    void setInteractive(bool on) { m_interactive = on; }
 
 signals:
+    void resetWidthRequested();   // its usual width again (double-click its edge, or Reset Panel Width)
     void closeRequested();
     void fullWindowRequested();   // its Maximize / Restore button
     void widthDragging(int width);  // during the drag: the width asked for (the panel and the book's text follow)
@@ -37,6 +44,7 @@ private:
     QWidget* m_grip = nullptr;
     PracticeView* m_view = nullptr;
     bool m_maximized = false;
+    bool m_interactive = true;
     QColor m_fg;
     QToolButton* m_full;
     QToolButton* m_close;

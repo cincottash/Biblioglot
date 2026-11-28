@@ -172,6 +172,15 @@ Drawer {
                     text: qsTr("Report")
                     onClicked: sheet.app.reportAnswer()
                 }
+                // Another engine answered (or none did) while Gemini is kept for Explain This Sentence: the same
+                // words asked of Gemini (the owner's request, 2026-11-28).
+                Button {
+                    objectName: "askGemini"
+                    visible: sheet.r.askGemini === true && sheet.r.loading !== true
+                    flat: true
+                    text: qsTr("Ask Gemini")
+                    onClicked: sheet.app.askGemini()
+                }
                 Button {
                     visible: sheet.r.isWord === true && sheet.r.loading !== true
                     text: qsTr("Translate Sentence")

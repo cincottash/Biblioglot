@@ -264,6 +264,9 @@ public:
 
     // Looks up the page's selection (a word, a phrase or a sentence); the answer arrives in `lookup`.
     Q_INVOKABLE void lookUp(QObject* page);   // a BookPage
+    // Ask Gemini: the last lookup again, asked of Gemini alone (offered as `askGemini` in the lookup when another
+    // engine answered, or none did, while Gemini is kept for Explain This Sentence).
+    Q_INVOKABLE void askGemini();
     Q_INVOKABLE void closeLookup();
     Q_INVOKABLE void explain(QObject* page);   // Explain This Sentence: the selection's sentence, with notes
     Q_INVOKABLE void pageMoved(QObject* page);   // a BookPage   // the reader turned a page: update and save the position
@@ -614,4 +617,6 @@ private:
         int spine = -1, start = 0, end = 0;
         QString sentence;
     } m_asked;
+    core::TranslationRequest m_lastRequest;   // the last word or passage looked up (Ask Gemini asks it again)
+    bool canAskGemini(const QString& answeredBy) const;
 };

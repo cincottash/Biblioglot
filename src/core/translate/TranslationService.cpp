@@ -25,20 +25,39 @@ QDateTime TranslationService::pausedUntil(const QString& provider) const
     return t.isValid() && t > QDateTime::currentDateTimeUtc() ? t : QDateTime();
 }
 
+namespace {
+
+// Lookups on their way are shared by key; one asked of a named engine is a different lookup from the usual one.
+QString flightKey(const TranslationRequest& request)
+{
+    return request.onlyProvider.isEmpty() ? request.cacheKey() : request.cacheKey() + QLatin1Char('|') + request.onlyProvider;
+}
+
+}  // namespace
+
+bool TranslationService::canAsk(const QString& provider) const
+{
+    for (TranslationProvider* p : m_providers)
+        if (p && p->name() == provider) return p->isSetUp() && !(m_offlineOnly && p->sendsTextOnline());
+    return false;
+}
+
 int TranslationService::translate(const TranslationRequest& request)
 {
     const int id = m_nextId++;
     if (m_cache) {
         QString from;
         const QJsonObject cached = m_cache->cachedTranslation(request.cacheKey(), &from);
-        if (!cached.isEmpty() && cacheFits(from, request)) {
+        // Asked of one engine: only that engine's kept answer.
+        const bool fits = request.onlyProvider.isEmpty() ? cacheFits(from, request) : from == request.onlyProvider;
+        if (!cached.isEmpty() && fits) {
             TranslationResult r = TranslationResult::fromJson(cached);
             r.fromCache = true;
             QTimer::singleShot(0, this, [this, id, r] { emit finished(id, r, {}); });
             return id;
         }
     }
-    const QString key = request.cacheKey();
+    const QString key = flightKey(request);
     if (m_inFlight.contains(key)) {
         m_inFlight[key] << id;
         return id;
@@ -104,7 +123,9 @@ void TranslationService::next(int id, const TranslationRequest& request, size_t 
     for (size_t i = from; i < m_providers.size(); ++i) {
         TranslationProvider* p = m_providers[i];
         if (!p) continue;
-        if (!p->isSetUp() || !p->handles(request)) continue;
+        const bool chosen = !request.onlyProvider.isEmpty();
+        if (chosen && p->name() != request.onlyProvider) continue;
+        if (!p->isSetUp() || (!chosen && !p->handles(request))) continue;
         if (m_offlineOnly && p->sendsTextOnline()) continue;
         if (const QDateTime until = pausedUntil(p->name()); until.isValid()) {
             why << QStringLiteral("%1: %2").arg(p->name(), m_status.value(p->name()));
@@ -180,7 +201,7 @@ void TranslationService::next(int id, const TranslationRequest& request, size_t 
 
 void TranslationService::finish(const TranslationRequest& request, const TranslationResult& r, const QString& why)
 {
-    const QList<int> ids = m_inFlight.take(request.cacheKey());
+    const QList<int> ids = m_inFlight.take(flightKey(request));
     for (int id : ids) emit finished(id, r, why);
 }
 

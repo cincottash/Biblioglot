@@ -438,6 +438,11 @@ void MainWindow::buildCommands()
         else showPractice();
     }, nullptr,
                tr("Flashcards of the words you looked up. While reading, they open beside the page."));
+    // The practice panel's width as it was at first (the owner's request, 2026-11-28); also its edge double-clicked.
+    addCommand(QStringLiteral("practice-width"), tr("Default Practice Panel Width"), QKeySequence(), [this] {
+        m_reader->resetPracticeWidth();
+        saveSettingsSoon();
+    }, nullptr, tr("The practice panel beside the page back to its usual width."));
     // Named for the reader's language ("Show English Alongside"; for a Spanish reader, Spanish).
     const QString mine = core::languages::displayName(core::languages::readerLanguage());
     addCommand(QStringLiteral("bilingual"), tr("Show %1 Alongside").arg(mine), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_B), [this] {
@@ -543,6 +548,7 @@ void MainWindow::buildMenus()
     add(view, "contents");
     add(view, "notebook");
     add(view, "bilingual");
+    add(view, "practice-width");
     add(view, "pages-right-to-left");
     view->addSeparator();
     add(view, "larger");

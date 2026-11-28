@@ -1260,7 +1260,25 @@ void MobileApp::lookUp(QObject* object)
     m_asked = {page->selectionSpine(), page->selectionStart(), page->selectionEnd(), r.sentence.isEmpty() ? r.text : r.sentence};
     m_lookup = QVariantMap{{QStringLiteral("text"), text}, {QStringLiteral("loading"), true}, {QStringLiteral("isWord"), r.isWord()}};
     emit lookupChanged();
+    m_lastRequest = r;
     m_translator->setOfflineOnly(bookOffline());   // Keep This Book Offline: Gemini isn't asked about it
+    m_lookupId = m_translator->translate(r);
+}
+
+bool MobileApp::canAskGemini(const QString& answeredBy) const
+{
+    return m_settings.useGemini && m_settings.geminiExplainOnly && m_translator && m_translator->canAsk(m_gemini->name()) &&
+           answeredBy != m_gemini->name() && !m_lastRequest.text.isEmpty();
+}
+
+void MobileApp::askGemini()
+{
+    if (!m_translator || m_lastRequest.text.isEmpty()) return;
+    core::TranslationRequest r = m_lastRequest;
+    r.onlyProvider = m_gemini->name();
+    m_lookup = QVariantMap{{QStringLiteral("text"), r.text}, {QStringLiteral("loading"), true}, {QStringLiteral("isWord"), r.isWord()}};
+    emit lookupChanged();
+    m_translator->setOfflineOnly(bookOffline());
     m_lookupId = m_translator->translate(r);
 }
 
@@ -1321,6 +1339,7 @@ void MobileApp::onTranslated(int id, const core::TranslationResult& r, const QSt
         if (!explaining && m_settings.useGemini && m_settings.geminiExplainOnly)
             text += QLatin1Char('\n') + tr("Gemini is used only for Explain This Sentence (Settings).");
         m[QStringLiteral("nothing")] = text;
+        m[QStringLiteral("askGemini")] = !explaining && canAskGemini(QString());
     } else if (explaining) {
         // An explanation isn't vocabulary: shown, not logged.
         m[QStringLiteral("translation")] = r.translation;
@@ -1339,6 +1358,7 @@ void MobileApp::onTranslated(int id, const core::TranslationResult& r, const QSt
         m[QStringLiteral("source")] = r.provider.isEmpty() ? QString() : tr("Source: %1").arg(r.provider);
         m[QStringLiteral("provider")] = r.provider;
         m[QStringLiteral("ai")] = r.provider == m_gemini->name();   // an AI's answer: it can be reported
+        m[QStringLiteral("askGemini")] = canAskGemini(r.provider);
         // A lookup joins the word log, with the place it was seen, only when chosen (the desktop's Practice > Add
         // Looked-Up Words): by default the Word List is what was highlighted (the owner's rule, 2026-11-26; the phone
         // app still logged every lookup until 2026-11-27).

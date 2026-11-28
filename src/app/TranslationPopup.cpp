@@ -145,7 +145,15 @@ TranslationPopup::TranslationPopup(QWidget* parent) : QFrame(parent)
     m_flip->setCursor(Qt::PointingHandCursor);
     m_flip->setProperty("testId", "tpFlip");
     m_flip->hide();
+    m_askGemini = new QPushButton(tr("Ask Gemini"));
+    m_askGemini->setObjectName(QStringLiteral("Link"));
+    m_askGemini->setFocusPolicy(Qt::NoFocus);
+    m_askGemini->setCursor(Qt::PointingHandCursor);
+    m_askGemini->setToolTip(tr("Translate this again with Gemini (Gemini is otherwise kept for Explain This Sentence)"));
+    m_askGemini->setProperty("testId", "tpAskGemini");
+    m_askGemini->hide();
     actions->addWidget(m_copy);
+    actions->addWidget(m_askGemini);
     actions->addWidget(m_settings);
     actions->addStretch(1);
     actions->addWidget(m_flip);
@@ -160,6 +168,7 @@ TranslationPopup::TranslationPopup(QWidget* parent) : QFrame(parent)
     });
     connect(m_flip, &QPushButton::clicked, this, &TranslationPopup::flipSide);
     connect(m_settings, &QPushButton::clicked, this, &TranslationPopup::settingsRequested);
+    connect(m_askGemini, &QPushButton::clicked, this, &TranslationPopup::askGeminiRequested);
     connect(m_highlight, &QPushButton::clicked, this, &TranslationPopup::highlightRequested);
     connect(m_speak, &QToolButton::clicked, this, [this] { emit speakRequested(m_text, m_language); });
     hide();
@@ -210,7 +219,7 @@ void TranslationPopup::showLoading(const QString& text, const QString& language,
     for (QWidget* w : {static_cast<QWidget*>(m_alternatives), static_cast<QWidget*>(m_note), static_cast<QWidget*>(m_rule),
                        static_cast<QWidget*>(m_definitionTitle), static_cast<QWidget*>(m_definition),
                        static_cast<QWidget*>(m_copy), static_cast<QWidget*>(m_settings),
-                       static_cast<QWidget*>(m_highlight), static_cast<QWidget*>(m_flip)})
+                       static_cast<QWidget*>(m_highlight), static_cast<QWidget*>(m_flip), static_cast<QWidget*>(m_askGemini)})
         w->hide();
     m_canHighlight = false;   // the reader says again for these words
     m_twoSides = false;
@@ -283,6 +292,13 @@ void TranslationPopup::showResult(const core::TranslationResult& r, bool diction
     m_source->show();
     if (m_twoSides) applySide();
     place();
+}
+
+void TranslationPopup::setAskGemini(bool on)
+{
+    if (m_askGemini->isVisible() == on) return;
+    m_askGemini->setVisible(on);
+    if (isVisible()) place();
 }
 
 void TranslationPopup::applySide()
