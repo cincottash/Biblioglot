@@ -38,6 +38,7 @@ class QTreeWidgetItem;
 struct Settings;
 
 namespace core {
+class OfflineDictionary;
 class TranslationService;
 struct TranslationResult;
 }
@@ -87,6 +88,12 @@ public:
     int listPageCount() const { return m_listPages; }
     // A word's right-click menu in the Word List (Go to Word, Change Meaning); the caller owns it (tests).
     class QMenu* wordMenuForRow(int row);
+    // Dictionary (a word's right-click in the Word List, the owner's request, 2026-11-28): the word's card, as the
+    // reader's Dictionary shows it: the book's language and the reader's (Flip), from the offline dictionaries, or
+    // made from the meaning saved with it.
+    void setDictionaries(const QList<core::OfflineDictionary*>& d) { m_dictionaries = d; }
+    void showDictionaryForRow(int row);
+    class DictionaryPopup* dictionaryPopup() const { return m_dictCard; }
     // The full window's button back to the book, with Practice beside it: shown when there is a book to go back to.
     void setCanShowBesideBook(bool on);
 
@@ -113,6 +120,8 @@ signals:
     void besideBookRequested();   // the full window's Show Beside the Book
     void showInBookRequested(int bookId, const QString& cfi, int spine, int start, int end);
     void settingsChanged();
+    void speakRequested(const QString& text, const QString& language);   // the dictionary card's Hear Pronunciation
+    void translationSettingsRequested();                                 // its Get Definitions…
 
 protected:
     void keyPressEvent(QKeyEvent* e) override;
@@ -162,6 +171,9 @@ private:
     QString m_numbersMade;                   // what the page numbers showing were made for
     int m_wheel = 0;
     class QMenu* wordMenu(QTreeWidgetItem* it);
+    void showDictionary(QTreeWidgetItem* it);
+    QList<core::OfflineDictionary*> m_dictionaries;
+    class DictionaryPopup* m_dictCard = nullptr;
     class QToolButton* m_beside = nullptr;
     bool m_canShowBeside = false;
 

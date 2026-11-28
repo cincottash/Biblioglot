@@ -118,6 +118,12 @@ MainWindow::MainWindow(Settings& settings, core::Library* library, bool interact
     m_practiceSide->setInteractive(interactive);
     m_practiceSide->setTranslator(m_translator);
     m_reader->setPracticeView(m_practiceSide);
+    // The Word List's Dictionary (right-click a word): the same dictionaries as the reader's, and its voice.
+    for (PracticeView* v : {m_practice, m_practiceSide}) {
+        v->setDictionaries({m_definitionsEs, m_dictionaryEn, m_dictionary, m_dictionaryEnEs});
+        connect(v, &PracticeView::speakRequested, m_reader, &ReaderView::speak);
+        connect(v, &PracticeView::translationSettingsRequested, this, [this] { showSettings(SettingsDialog::TranslationTab); });
+    }
     m_start->setPracticeCount([this] { return m_words->count(); });
     m_stack->addWidget(m_start);
     m_stack->addWidget(m_reader);
