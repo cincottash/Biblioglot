@@ -336,14 +336,23 @@ int Library::bookIdForPath(const QString& path) const
     return q.exec() && q.next() ? q.value(0).toInt() : 0;
 }
 
-QList<LibraryBook> Library::books() const
+QList<LibraryBook> Library::books(bool withElsewhere) const
 {
     QList<LibraryBook> out;
     if (!m_open) return out;
     QSqlQuery q(QSqlDatabase::database(m_connection));
-    if (!q.exec(QString::fromLatin1(kBookColumns))) return out;
+    if (!q.exec(QString::fromLatin1(kBookColumns) + (withElsewhere ? QString() : QStringLiteral("WHERE b.path NOT LIKE 'sync:%'")))) return out;
     while (q.next()) out << readBook(q);
     return out;
+}
+
+QString Library::contentHash(int bookId) const
+{
+    if (!m_open) return {};
+    QSqlQuery q(QSqlDatabase::database(m_connection));
+    q.prepare(QStringLiteral("SELECT content_hash FROM books WHERE id=?"));
+    q.addBindValue(bookId);
+    return q.exec() && q.next() ? q.value(0).toString() : QString();
 }
 
 QList<LibraryBook> Library::recentBooks(int limit) const
@@ -351,7 +360,8 @@ QList<LibraryBook> Library::recentBooks(int limit) const
     QList<LibraryBook> out;
     if (!m_open) return out;
     QSqlQuery q(QSqlDatabase::database(m_connection));
-    q.prepare(QString::fromLatin1(kBookColumns) + QStringLiteral("WHERE b.last_opened IS NOT NULL ORDER BY b.last_opened DESC LIMIT ?"));
+    q.prepare(QString::fromLatin1(kBookColumns) +
+              QStringLiteral("WHERE b.last_opened IS NOT NULL AND b.path NOT LIKE 'sync:%' ORDER BY b.last_opened DESC LIMIT ?"));
     q.addBindValue(limit);
     if (!q.exec()) return out;
     while (q.next()) out << readBook(q);

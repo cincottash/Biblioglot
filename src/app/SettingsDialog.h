@@ -43,11 +43,14 @@ struct DictionaryInfo;
 class SettingsDialog : public QDialog {
     Q_OBJECT
 public:
-    enum Tab { GeneralTab = 0, TranslationTab = 1, AudioTab = 2, ShortcutsTab = 3 };
+    enum Tab { GeneralTab = 0, TranslationTab = 1, AudioTab = 2, ShortcutsTab = 3, SyncTab = 4 };
 
     SettingsDialog(Settings& settings, const std::vector<Command*>& commands, core::GeminiProvider* gemini,
                    core::LmStudioProvider* lmStudio, bool interactive, QWidget* parent);
     void showTab(Tab tab);
+    // Settings > Sync (SyncPanel.h), given by the main window, which keeps the account and the sync.
+    void setSyncPanel(QWidget* panel);
+    QWidget* syncPanel() const { return m_syncPanel; }
     void begin();   // remembers the settings as they are: Cancel goes back to them
     void accept() override;
     void reject() override;
@@ -172,6 +175,7 @@ private:
     core::LmStudioProvider* m_lm;
     bool m_interactive;
     QTabWidget* m_tabs;
+    QWidget* m_syncPanel = nullptr;
 
     QTreeWidget* m_list;
     QLabel* m_message;

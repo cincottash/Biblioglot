@@ -39,6 +39,14 @@ class OfflineDictionary;
 class OfflineTranslator;
 class SavedWords;
 class Annotations;
+class SyncController;
+namespace google {
+class DesktopSignIn;
+class DriveAppFolder;
+}
+namespace sync {
+struct MergeResult;
+}
 }
 
 class MainWindow : public QMainWindow {
@@ -152,7 +160,22 @@ public:
     void importKindle(const QString& file = QString());
     class KindleImportDialog* kindleDialog() const;
 
+    // Sync (Settings > Sync): the Google account, the app folder in its Drive, and the sync itself. A sync starts on
+    // its own (Sync Automatically) at the start, when a book opens or closes, every 5 minutes and on closing.
+    core::google::DesktopSignIn* googleAccount() const { return m_googleAccount; }
+    core::SyncController* sync() const { return m_sync; }
+    void syncIfAutomatic();
+    // Where Sign In With Google opens Google's page (the browser; tests answer it themselves).
+    void setBrowserForTests(std::function<void(const QUrl&)> open) { m_openBrowser = std::move(open); }
+    static constexpr int kSyncEveryMs = 5 * 60 * 1000;
+
 private:
+    void onSynced(const core::sync::MergeResult& r);
+    core::google::DesktopSignIn* m_googleAccount = nullptr;
+    core::google::DriveAppFolder* m_drive = nullptr;
+    core::SyncController* m_sync = nullptr;
+    QTimer* m_syncTimer = nullptr;
+    std::function<void(const QUrl&)> m_openBrowser;
 
     Settings& m_settings;
     core::Library* m_library;

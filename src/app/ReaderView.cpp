@@ -297,6 +297,17 @@ ReaderView::ReaderView(core::BookEngine* engine, core::Library* library, Setting
     m_backChip->setFocusPolicy(Qt::NoFocus);
     m_backChip->hide();
     m_backChip->setProperty("testId", "backChip");
+    m_syncChip = new QPushButton(m_pages);
+    m_syncChip->setObjectName(QStringLiteral("Chip"));
+    m_syncChip->setCursor(Qt::PointingHandCursor);
+    m_syncChip->setFocusPolicy(Qt::NoFocus);
+    m_syncChip->hide();
+    m_syncChip->setProperty("testId", "syncChip");
+    connect(m_syncChip, &QPushButton::clicked, this, [this] {
+        m_syncChip->hide();
+        if (m_syncTarget.spine >= 0) jumpTo(m_syncTarget);
+        m_pages->setFocus();
+    });
     m_note = new NotePopup(m_pages);
     m_translate = new TranslationPopup(m_pages);
     connect(m_translate, &TranslationPopup::settingsRequested, this, [this] {
@@ -638,6 +649,7 @@ void ReaderView::showBook(int bookId, const core::Position& start)
     m_pendingChars = 0;
     m_history.clear();
     m_backChip->hide();
+    m_syncChip->hide();
     m_note->hide();
     const core::Book* book = m_engine->book();
     m_title->setText(book ? book->metadata.title : QString());
@@ -907,10 +919,32 @@ void ReaderView::placeBackChip()
     m_backChip->raise();
 }
 
+void ReaderView::offerSyncedPosition(const core::SavedPosition& p, const QString& device)
+{
+    core::Position at = p.position;
+    if (!p.cfi.isEmpty()) m_engine->positionForCfi(p.cfi, &at);
+    const core::Book* book = m_engine->book();
+    if (!book || at.spine < 0 || at.spine >= int(book->spine.size())) return;
+    // Already there (the same page or very near it): nothing to offer.
+    const auto ix = m_engine->index();
+    const core::Position here = m_pages->position();
+    const QString page = ix ? ix->pageLabel(at) : QString();
+    if (at.spine == here.spine && qAbs(at.offset - here.offset) < 200) return;
+    if (ix && page == ix->pageLabel(here)) return;
+    m_syncTarget = at;
+    m_syncChip->setText(page.isEmpty() ? tr("Go to the Place Read on %1").arg(device) : tr("Go to Page %1 (Read on %2)").arg(page, device));
+    m_syncChip->setToolTip(tr("Where you were reading this book on %1").arg(device));
+    m_syncChip->adjustSize();
+    m_syncChip->move((m_pages->width() - m_syncChip->width()) / 2, 8);
+    m_syncChip->show();
+    m_syncChip->raise();
+}
+
 void ReaderView::resizeEvent(QResizeEvent* e)
 {
     QWidget::resizeEvent(e);
     if (m_backChip->isVisible()) placeBackChip();
+    if (m_syncChip->isVisible()) m_syncChip->move((m_pages->width() - m_syncChip->width()) / 2, 8);
 }
 
 void ReaderView::nextChapter()
