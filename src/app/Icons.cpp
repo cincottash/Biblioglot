@@ -2,7 +2,9 @@
 
 #include <QGuiApplication>
 #include <QHash>
+#include <QLinearGradient>
 #include <QPainter>
+#include <QPainterPath>
 #include <QPixmap>
 #include <QSvgRenderer>
 
@@ -79,6 +81,30 @@ QIcon dot(const QColor& color, const QColor& ring)
     p.setPen(ring.isValid() ? QPen(ring, 1.6) : Qt::NoPen);
     p.setBrush(color);
     p.drawEllipse(QRectF(2, 2, 12, 12));
+    p.end();
+    return QIcon(pm);
+}
+
+QIcon sparkle()
+{
+    QPixmap pm(32, 32);
+    pm.setDevicePixelRatio(2.0);
+    pm.fill(Qt::transparent);
+    QPainter p(&pm);
+    p.setRenderHint(QPainter::Antialiasing);
+    // Four points with curved sides, over the dot's square (2..14): the same weight beside Highlight's dot.
+    QPainterPath star;
+    star.moveTo(8, 1.5);
+    star.quadTo(8.7, 7.3, 14.5, 8);
+    star.quadTo(8.7, 8.7, 8, 14.5);
+    star.quadTo(7.3, 8.7, 1.5, 8);
+    star.quadTo(7.3, 7.3, 8, 1.5);
+    QLinearGradient g(QPointF(2, 14), QPointF(14, 2));
+    g.setColorAt(0, QColor(0x4f, 0x8c, 0xf7));
+    g.setColorAt(1, QColor(0xa7, 0x7b, 0xe8));
+    p.setPen(Qt::NoPen);
+    p.setBrush(g);
+    p.drawPath(star);
     p.end();
     return QIcon(pm);
 }

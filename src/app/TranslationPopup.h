@@ -88,6 +88,9 @@ private:
     bool m_canHighlight = false;
     QPushButton* m_settings;
     QPushButton* m_askGemini;
+    class HeadButtons* m_headButtons;
+    class QHBoxLayout* m_head;
+    class QHBoxLayout* m_belowHead;
     QLabel* m_source;
     QVBoxLayout* m_lay;
 };

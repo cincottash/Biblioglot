@@ -97,6 +97,9 @@ private:
     QPushButton* m_translate;
     QPushButton* m_askGemini;
     QPushButton* m_highlight;
+    class HeadButtons* m_headButtons;
+    class QHBoxLayout* m_head;
+    class QHBoxLayout* m_belowHead;
     QPushButton* m_getDefinitions;
     QLabel* m_source;
     class QToolButton* m_speak;

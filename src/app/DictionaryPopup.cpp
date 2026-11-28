@@ -1,6 +1,7 @@
 #include "DictionaryPopup.h"
 
 #include "FlipAnimation.h"
+#include "HeadButtons.h"
 #include "Icons.h"
 
 #include <QLocale>
@@ -44,14 +45,17 @@ DictionaryPopup::DictionaryPopup(QWidget* parent) : QFrame(parent)
     m_title->setProperty("testId", "dcTitle");
     m_title->setWordWrap(true);
     head->addWidget(m_title, 1);
-    m_highlight = new QPushButton(tr("Highlight"));
-    m_highlight->setFocusPolicy(Qt::NoFocus);
-    m_highlight->setCursor(Qt::PointingHandCursor);
-    m_highlight->setProperty("testId", "dcHighlight");
-    m_highlight->setFixedHeight(30);
-    m_highlight->setStyleSheet(QStringLiteral("QPushButton { padding: 2px 10px; font-size: 12px; }"));
-    m_highlight->hide();
-    head->addWidget(m_highlight, 0, Qt::AlignTop);
+    // Ask Gemini beside Highlight, in the same look (the owner's request, 2026-11-28).
+    m_highlight = HeadButtons::button(tr("Highlight"), "dcHighlight");
+    m_askGemini = HeadButtons::button(tr("Ask Gemini"), "dcAskGemini");
+    m_askGemini->setIcon(icons::sparkle());
+    m_askGemini->setToolTip(tr("Translate this again with Gemini (Gemini is otherwise kept for Explain This Sentence)"));
+    m_headButtons = new HeadButtons;
+    m_headButtons->add(m_askGemini);
+    m_headButtons->add(m_highlight);
+    m_headButtons->hide();
+    head->addWidget(m_headButtons, 0, Qt::AlignTop);
+    m_head = head;
     // Hear Pronunciation beside Highlight, as in the translation pop-up (the word's card took its place for words).
     m_speak = new QToolButton;
     m_speak->setObjectName(QStringLiteral("Icon"));
@@ -63,7 +67,15 @@ DictionaryPopup::DictionaryPopup(QWidget* parent) : QFrame(parent)
     m_speak->setProperty("testId", "dcSpeak");
     m_speak->hide();
     head->addWidget(m_speak, 0, Qt::AlignTop);
-    m_lay->addLayout(head);
+    // A long title leaves no room beside it: the buttons go on a line of their own just below.
+    m_belowHead = new QHBoxLayout;
+    m_belowHead->setContentsMargins(0, 0, 0, 0);
+    m_belowHead->addStretch(1);
+    auto* top = new QVBoxLayout;
+    top->setSpacing(6);
+    top->addLayout(head);
+    top->addLayout(m_belowHead);
+    m_lay->addLayout(top);
     m_speechNote = new QLabel;
     m_speechNote->setObjectName(QStringLiteral("Muted"));
     m_speechNote->setProperty("testId", "dcSpeechNote");
@@ -114,12 +126,8 @@ DictionaryPopup::DictionaryPopup(QWidget* parent) : QFrame(parent)
     m_translate->setToolTip(tr("The translation pop-up for this word"));
     m_getDefinitions = link(tr("Get Definitions…"), "dcGetDefinitions");
     m_getDefinitions->setToolTip(tr("A dictionary of definitions in the book's language is an optional download in Settings"));
-    m_askGemini = link(tr("Ask Gemini"), "dcAskGemini");
-    m_askGemini->setToolTip(tr("Translate this again with Gemini (Gemini is otherwise kept for Explain This Sentence)"));
-    m_askGemini->hide();
     actions->addWidget(m_full);
     actions->addWidget(m_translate);
-    actions->addWidget(m_askGemini);
     actions->addWidget(m_getDefinitions);
     actions->addStretch(1);
     m_flip = new QPushButton;
@@ -336,7 +344,9 @@ void DictionaryPopup::setHighlight(bool available, bool highlighted, const QColo
     m_highlight->setText(highlighted ? tr("Remove Highlight") : tr("Highlight"));
     m_highlight->setIcon(icons::dot(color, highlighted ? m_theme.fg : QColor()));
     m_highlight->setToolTip(highlighted ? tr("Take the highlight away") : tr("Highlight this word in the color used last"));
+    if (m_highlight->isHidden() != available) return;
     m_highlight->setVisible(available);
+    if (isVisible()) place();
 }
 
 void DictionaryPopup::place()
@@ -345,6 +355,16 @@ void DictionaryPopup::place()
     if (!p) return;
     const int w = qMin(460, p->width() - 32);
     setFixedWidth(w);
+    {
+        // Ask Gemini and Highlight beside the title when they fit beside its longest word, else on the line below.
+        m_title->ensurePolished();
+        const QFontMetrics fm(m_title->font());
+        int need = 0;
+        for (const QString& part : m_title->text().split(QLatin1Char(' '), Qt::SkipEmptyParts)) need = qMax(need, fm.horizontalAdvance(part));
+        need = qMax(need, qMin(140, fm.horizontalAdvance(m_title->text())));
+        if (!m_speak->isHidden()) need += m_head->spacing() + m_speak->width();
+        m_headButtons->fit(m_head, m_head->indexOf(m_speak), m_belowHead, need, w - 40 - 2 * frameWidth());
+    }
     // Shown before it is measured: a hidden widget's new size reaches its children only once shown, so the first
     // card's measures were stale (too tall, then cut short, 2026-11-25). Nothing is painted before it is moved.
     if (!isVisible()) show();
@@ -359,6 +379,7 @@ void DictionaryPopup::place()
     const int bodyHeight = qCeil(doc.size().height()) + 8;
     m_lay->activate();
     const int chrome = m_lay->contentsMargins().top() + m_lay->contentsMargins().bottom() + m_title->sizeHint().height() +
+                       (m_headButtons->isBelow() && !m_headButtons->isHidden() ? m_headButtons->sizeHint().height() + 6 : 0) +
                        m_full->sizeHint().height() + (m_source->isVisible() ? m_source->heightForWidth(w - 40) : 0) + 4 * m_lay->spacing() + 8 +
                        (m_speechNote->isVisibleTo(this) ? m_speechNote->heightForWidth(w - 40) + m_lay->spacing() : 0) +
                        (m_speechSettings->isVisibleTo(this) ? m_speechSettings->sizeHint().height() + m_lay->spacing() : 0);
