@@ -867,11 +867,8 @@ void ReaderView::savePosition()
     // Only a place moved to is saved: the place the book opened at (or that was saved last) still on the screen is
     // not news. Saved again, it would count as read now and beat a later place read on another device (Sync).
     const core::Position a = m_pages->screenStart(), e = m_pages->screenEnd();
-    bool stillShowing = m_savedAt.spine >= 0 && m_savedAt.spine == a.spine && m_savedAt.offset >= a.offset &&
-                        (e.spine != a.spine || m_savedAt.offset < e.offset);
-    // The same page after the text was laid out again (another width or text size): not a move either.
-    if (!stillShowing && m_savedAt.spine >= 0 && m_savedAt.spine == a.spine)
-        if (const auto ix = m_engine->index()) stillShowing = ix->pageLabel(m_savedAt) == ix->pageLabel(m_pages->position());
+    const bool stillShowing = m_savedAt.spine >= 0 && m_savedAt.spine == a.spine && m_savedAt.offset >= a.offset &&
+                              (e.spine != a.spine || m_savedAt.offset < e.offset);
     if (stillShowing) return;
     core::SavedPosition s;
     s.position = m_pages->position();

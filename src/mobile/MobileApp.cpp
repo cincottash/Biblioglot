@@ -1394,11 +1394,9 @@ void MobileApp::savePosition()
     flushReading();
     if (!m_bookId || !m_library || !m_engine->isOpen()) return;
     // Only a place moved to is saved (as on the desktop): the place the book opened at, or saved last, still on the
-    // screen (or on the same page) isn't news that would beat a later place read on another device.
-    bool stillShowing = m_savedAt.spine >= 0 && m_savedAt.spine == m_screenStart.spine && m_savedAt.offset >= m_screenStart.offset &&
-                        (m_screenEnd.spine != m_screenStart.spine || m_savedAt.offset < m_screenEnd.offset);
-    if (!stillShowing && m_savedAt.spine >= 0 && m_savedAt.spine == m_position.spine)
-        if (const auto ix = m_engine->index()) stillShowing = ix->pageLabel(m_savedAt) == ix->pageLabel(m_position);
+    // screen isn't news that would beat a later place read on another device.
+    const bool stillShowing = m_savedAt.spine >= 0 && m_savedAt.spine == m_screenStart.spine && m_savedAt.offset >= m_screenStart.offset &&
+                              (m_screenEnd.spine != m_screenStart.spine || m_savedAt.offset < m_screenEnd.offset);
     if (stillShowing) return;
     m_savedAt = m_position;
     core::SavedPosition s;
