@@ -315,6 +315,43 @@ Page {
         MouseArea { anchors.fill: parent; onClicked: reader.app.goBack() }
     }
 
+    // Sync brought a later place in this book from another device: offered here, at the top (as on the desktop).
+    Rectangle {
+        objectName: "syncChip"
+        z: 5
+        visible: (reader.app.syncedPlace.text || "").length > 0
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.top: book.top
+        anchors.topMargin: 8
+        width: syncRow.implicitWidth + 20
+        height: 38
+        radius: 19
+        color: reader.theme.pop
+        border.color: reader.theme.accent
+        RowLayout {
+            id: syncRow
+            anchors.centerIn: parent
+            spacing: 4
+            Label {
+                Layout.leftMargin: 6
+                text: reader.app.syncedPlace.text || ""
+                font.pixelSize: reader.theme.small
+                color: reader.theme.fg
+                MouseArea { anchors.fill: parent; onClicked: reader.app.goToSyncedPlace() }
+            }
+            IconButton {
+                objectName: "syncChipClose"
+                theme: reader.theme
+                iconName: "close"
+                iconColor: reader.theme.muted
+                text: qsTr("Dismiss")
+                implicitWidth: 32
+                implicitHeight: 32
+                onClicked: reader.app.dismissSyncedPlace()
+            }
+        }
+    }
+
     // Go to Page or Percent.
     Dialog {
         id: goTo
