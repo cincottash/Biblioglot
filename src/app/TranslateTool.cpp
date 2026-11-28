@@ -74,7 +74,7 @@ TranslateTool::TranslateTool(Settings& settings, QWidget* parent) : QWidget(pare
     }
     m_from->setProperty("testId", "translateFrom");
     m_to->setProperty("testId", "translateTo");
-    m_swap = iconButton(tr("Swap the languages"), "translateSwap");
+    m_swap = iconButton(tr("Swap Languages"), "translateSwap");
     langs->addWidget(m_from, 1);
     langs->addWidget(m_swap);
     langs->addWidget(m_to, 1);

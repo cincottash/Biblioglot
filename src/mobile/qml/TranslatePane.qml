@@ -66,7 +66,7 @@ Item {
                     objectName: "translateSwap"
                     theme: pane.theme
                     iconName: "swap"
-                    text: qsTr("Swap the languages")
+                    text: qsTr("Swap Languages")
                     onClicked: pane.swap()
                 }
                 ComboBox {
