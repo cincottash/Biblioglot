@@ -9,6 +9,9 @@ HeadButtons::HeadButtons()
     m_row = new QHBoxLayout(this);
     m_row->setContentsMargins(0, 0, 0, 0);
     m_row->setSpacing(6);
+    // Their own size, at the right, also with nothing beside them (a passage has no word at the left: they were
+    // stretched across the whole pop-up).
+    setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
 }
 
 QPushButton* HeadButtons::button(const QString& text, const char* testId)
@@ -45,7 +48,7 @@ void HeadButtons::fit(QHBoxLayout* head, int at, QHBoxLayout* below, int titleNe
         below->addWidget(this);
     } else {
         below->removeWidget(this);
-        head->insertWidget(at, this, 0, Qt::AlignTop);
+        head->insertWidget(at, this, 0, Qt::AlignTop | Qt::AlignRight);
     }
     m_below = wantBelow;
 }

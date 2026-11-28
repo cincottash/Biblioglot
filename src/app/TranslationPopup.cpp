@@ -86,7 +86,7 @@ TranslationPopup::TranslationPopup(QWidget* parent) : QFrame(parent)
     m_headButtons->hide();
     head->addWidget(m_word, 0, Qt::AlignBaseline);
     head->addWidget(m_detail, 1, Qt::AlignBaseline);
-    head->addWidget(m_headButtons, 0, Qt::AlignTop);
+    head->addWidget(m_headButtons, 0, Qt::AlignTop | Qt::AlignRight);
     head->addWidget(m_speak, 0, Qt::AlignTop);
     m_head = head;
     // A long word leaves no room beside it: the buttons go on a line of their own just below.

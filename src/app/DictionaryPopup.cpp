@@ -54,7 +54,7 @@ DictionaryPopup::DictionaryPopup(QWidget* parent) : QFrame(parent)
     m_headButtons->add(m_askGemini);
     m_headButtons->add(m_highlight);
     m_headButtons->hide();
-    head->addWidget(m_headButtons, 0, Qt::AlignTop);
+    head->addWidget(m_headButtons, 0, Qt::AlignTop | Qt::AlignRight);
     m_head = head;
     // Hear Pronunciation beside Highlight, as in the translation pop-up (the word's card took its place for words).
     m_speak = new QToolButton;
