@@ -343,6 +343,7 @@ private:
     QPushButton* m_backChip;
     QPushButton* m_syncChip = nullptr;
     core::Position m_syncTarget{-1, 0};
+    core::Position m_savedAt{-1, 0};   // the place saved last (or opened at)
     NotePopup* m_note;
     TranslationPopup* m_translate;
     DictionaryPopup* m_dictCard;

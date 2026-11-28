@@ -423,7 +423,11 @@ void Library::savePosition(int bookId, const SavedPosition& pos)
     QSqlQuery q(QSqlDatabase::database(m_connection));
     q.prepare(QStringLiteral("INSERT INTO positions (book_id, spine, offset, cfi, progress, updated, page_label, page_count) VALUES (?,?,?,?,?,?,?,?) "
                              "ON CONFLICT(book_id) DO UPDATE SET spine=excluded.spine, offset=excluded.offset, cfi=excluded.cfi, "
-                             "progress=excluded.progress, updated=excluded.updated, page_label=excluded.page_label, page_count=excluded.page_count"));
+                             "progress=excluded.progress, updated=excluded.updated, page_label=excluded.page_label, page_count=excluded.page_count "
+                             // The same place again changes nothing (for Sync, it isn't a newer place).
+                             "WHERE positions.spine<>excluded.spine OR positions.offset<>excluded.offset OR positions.cfi IS NOT excluded.cfi "
+                             "OR positions.progress IS NOT excluded.progress OR positions.page_label IS NOT excluded.page_label "
+                             "OR positions.page_count IS NOT excluded.page_count"));
     q.addBindValue(bookId);
     q.addBindValue(pos.position.spine);
     q.addBindValue(pos.position.offset);
