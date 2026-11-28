@@ -48,6 +48,14 @@ QToolButton#Icon:checked { background: @hl; }
 QPushButton#Primary { background: @accent; color: @accentFg; border: 0; border-radius: 10px; padding: 10px 18px; font-weight: 600; }
 QPushButton#Primary:hover { background: @accentHover; }
 QPushButton#Primary:disabled { background: @line; color: @muted; }
+QFrame#Segmented { background: @input; border: 1px solid @line; border-radius: 13px; }
+#SegmentPill { background: @accent; border-radius: 9px; }
+QPushButton#Segment { background: transparent; color: @muted; border: 0; border-radius: 9px; padding: 7px 16px; font-weight: 600; }
+QPushButton#Segment:hover:!checked { background: @hover; color: @fg; }
+QPushButton#Segment:checked { color: @accentFg; }
+QFrame#TranslateBox { background: @input; border: 1px solid @line; border-radius: 14px; }
+QFrame#TranslateResult { background: @pop; border: 1px solid @line; border-radius: 14px; }
+QFrame#TranslateBox QPlainTextEdit { background: transparent; border: 0; selection-background-color: @accent; selection-color: @accentFg; }
 QPushButton#Chip { background: @pop; color: @fg; border: 1px solid @line; border-radius: 16px; padding: 6px 14px; }
 QPushButton#Chip:hover { border-color: @accent; }
 QPushButton#Chip:checked { background: @hl; border-color: @accent; }

@@ -113,6 +113,9 @@ class MobileApp : public QObject {
     Q_PROPERTY(QString chapterLeft READ chapterLeft NOTIFY locationChanged)
     Q_PROPERTY(double progress READ progress NOTIFY locationChanged)
     Q_PROPERTY(QVariantMap lookup READ lookup NOTIFY lookupChanged)
+    // Words > Translate (the desktop's Practice > Translate): text, from, to, loading, translation, alternatives,
+    // partOfSpeech, lemma, source, provider, nothing (why there's no answer), askGemini, canAdd, added.
+    Q_PROPERTY(QVariantMap translation READ translation NOTIFY typedTranslationChanged)
     Q_PROPERTY(int textSize READ textSize WRITE setTextSize NOTIFY lookChanged)
     Q_PROPERTY(int margins READ margins WRITE setMargins NOTIFY lookChanged)
     Q_PROPERTY(QString theme READ theme WRITE setTheme NOTIFY lookChanged)
@@ -196,6 +199,12 @@ public:
     Q_INVOKABLE void toggleChapterLeft();
     double progress() const { return m_progress; }
     QVariantMap lookup() const { return m_lookup; }
+    QVariantMap translation() const { return m_translation; }
+    // Translate: any text, Spanish and English either way; `askGemini`: Gemini alone, even when it is kept for
+    // Explain This Sentence. Empty text clears the answer.
+    Q_INVOKABLE void translateText(const QString& text, const QString& from, const QString& to, bool askGemini = false);
+    Q_INVOKABLE void addTranslationToWordList();   // a word or short phrase translated into the reader's language
+    Q_INVOKABLE void hearIn(const QString& text, const QString& language);
 
     // Adding a book: the file is copied into the app's own folder (a phone's file picker gives access only for a
     // while), then read like on the desktop.
@@ -458,6 +467,7 @@ signals:
     void readingChanged();
     void locationChanged();
     void lookupChanged();
+    void typedTranslationChanged();   // Words > Translate's answer
     void lookChanged();
     void translationChanged();
     void downloadChanged();
@@ -573,6 +583,9 @@ private:
     QTimer m_saveTimer;
 
     int m_lookupId = -1;
+    int m_translateId = -1;
+    QVariantMap m_translation;
+    core::TranslationResult m_translated;
     QVariantMap m_lookup;
     QTextToSpeech* m_speech = nullptr;   // made on first use
     int m_practiceBook = 0;              // this session's "Words From" (0: every book)

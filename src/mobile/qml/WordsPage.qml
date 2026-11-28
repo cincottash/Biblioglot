@@ -9,7 +9,7 @@ Page {
     id: words
     property MobileApp app
     property Theme theme
-    property int tab: 0   // 0 Practice, 1 Word List
+    property int tab: 0   // 0 Practice, 1 Word List, 2 Translate
     signal closeRequested()
     readonly property var p: app ? app.practice : ({})
 
@@ -78,7 +78,7 @@ Page {
     StackView.onRemoved: app.endPractice()
 
     header: Rectangle {
-        height: 104
+        height: 106
         color: words.theme.surface
         ColumnLayout {
             anchors.fill: parent
@@ -89,31 +89,66 @@ Page {
                 IconButton { theme: words.theme; iconName: "back"; text: qsTr("Back"); onClicked: words.closeRequested() }
                 Label { text: qsTr("Words"); font.pixelSize: words.theme.title; font.weight: Font.DemiBold; color: words.theme.fg; Layout.fillWidth: true }
             }
-            RowLayout {
+            // The sections in one segmented control with icons, its pill sliding to the one chosen (as on the
+            // desktop: the owner's request, 2026-11-28).
+            Rectangle {
+                id: sections
+                objectName: "sections"
                 Layout.fillWidth: true
-                Layout.preferredHeight: 48
-                spacing: 0
-                Repeater {
-                    model: [qsTr("Practice"), qsTr("Word List (%1)").arg(words.app ? words.app.wordCount : 0)]
-                    delegate: AbstractButton {
-                        required property string modelData
-                        required property int index
-                        objectName: index === 0 ? "tabPractice" : "tabWordList"
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        contentItem: Label {
-                            text: modelData
-                            horizontalAlignment: Text.AlignHCenter
-                            verticalAlignment: Text.AlignVCenter
-                            font.pixelSize: words.theme.body
-                            font.weight: words.tab === index ? Font.DemiBold : Font.Normal
-                            color: words.tab === index ? words.theme.accent : words.theme.muted
+                Layout.preferredHeight: 44
+                Layout.leftMargin: 12
+                Layout.rightMargin: 12
+                Layout.bottomMargin: 6
+                radius: 14
+                color: words.theme.pop
+                border.color: words.theme.line
+                readonly property real segment: (width - 8) / 3
+                Rectangle {
+                    objectName: "sectionPill"
+                    x: 4 + words.tab * sections.segment
+                    y: 4
+                    width: sections.segment
+                    height: sections.height - 8
+                    radius: 10
+                    color: words.theme.accent
+                    Behavior on x { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                }
+                Row {
+                    x: 4
+                    y: 4
+                    Repeater {
+                        model: [{ icon: "cards", text: qsTr("Practice"), id: "tabPractice" },
+                                { icon: "list", text: qsTr("Word List"), id: "tabWordList" },
+                                { icon: "translate", text: qsTr("Translate"), id: "tabTranslate" }]
+                        delegate: AbstractButton {
+                            required property var modelData
+                            required property int index
+                            objectName: modelData.id
+                            width: sections.segment
+                            height: sections.height - 8
+                            background: Item {}
+                            contentItem: Item {
+                                Row {
+                                    anchors.centerIn: parent
+                                    spacing: 6
+                                    Icon {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: 18
+                                        height: 18
+                                        name: modelData.icon
+                                        color: words.tab === index ? words.theme.accentText : words.theme.muted
+                                    }
+                                    Label {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: modelData.text
+                                        font.pixelSize: words.theme.small + 1
+                                        font.weight: Font.DemiBold
+                                        color: words.tab === index ? words.theme.accentText : words.theme.muted
+                                    }
+                                }
+                            }
+                            onClicked: words.tab = index
                         }
-                        background: Rectangle {
-                            color: words.theme.surface
-                            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 2; color: words.theme.accent; visible: words.tab === index }
-                        }
-                        onClicked: words.tab = index
                     }
                 }
             }
@@ -535,6 +570,12 @@ Page {
                 color: words.theme.muted
             }
         }
+        }
+
+        // ---- Translate (as on the desktop's Practice): type or paste, the translation below it.
+        TranslatePane {
+            app: words.app
+            theme: words.theme
         }
     }
 }

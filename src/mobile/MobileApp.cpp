@@ -1313,10 +1313,75 @@ void MobileApp::closeLookup()
     emit lookupChanged();
 }
 
+void MobileApp::translateText(const QString& text, const QString& from, const QString& to, bool askGemini)
+{
+    QString t = text.trimmed();
+    if (t.isEmpty() || !m_translator) {
+        m_translateId = -1;
+        m_translation.clear();
+        emit typedTranslationChanged();
+        return;
+    }
+    if (t.size() > 4000) t = t.left(4000);
+    core::TranslationRequest r;
+    r.text = t;
+    r.from = from;
+    r.to = to;
+    if (askGemini) r.onlyProvider = m_gemini->name();
+    m_translation = QVariantMap{{QStringLiteral("text"), t}, {QStringLiteral("from"), from}, {QStringLiteral("to"), to},
+                                {QStringLiteral("loading"), true}};
+    emit typedTranslationChanged();
+    m_translator->setOfflineOnly(false);   // typed, not read in a book: no book's Keep This Book Offline
+    m_translateId = m_translator->translate(r);
+}
+
+void MobileApp::addTranslationToWordList()
+{
+    if (!m_words || m_translated.isEmpty() || m_translation.value(QStringLiteral("added")).toBool()) return;
+    core::WordPlace place;
+    place.language = m_translation.value(QStringLiteral("from")).toString();
+    place.sentence = m_translation.value(QStringLiteral("text")).toString();
+    if (m_words->record(m_translated, place) > 0) {
+        m_translation[QStringLiteral("added")] = true;
+        emit typedTranslationChanged();
+        emit wordsChanged();
+    }
+}
+
+void MobileApp::hearIn(const QString& text, const QString& language) { speak(text, language); }
+
 void MobileApp::onTranslated(int id, const core::TranslationResult& r, const QString& why)
 {
     if (m_alongsideAsked.contains(id)) {
         onAlongsideTranslated(id, r, why);
+        return;
+    }
+    if (id == m_translateId && id >= 0) {
+        // Words > Translate's answer.
+        m_translateId = -1;
+        m_translated = r;
+        QVariantMap m = m_translation;
+        m[QStringLiteral("loading")] = false;
+        const bool geminiKept = m_settings.useGemini && m_settings.geminiExplainOnly && m_translator->canAsk(m_gemini->name());
+        if (r.isEmpty()) {
+            QString text = why.isEmpty() ? tr("No translation.") : why;
+            if (m_settings.useGemini && m_settings.geminiExplainOnly)
+                text += QLatin1Char('\n') + tr("Gemini is used only for Explain This Sentence (Settings).");
+            m[QStringLiteral("nothing")] = text;
+            m[QStringLiteral("askGemini")] = geminiKept;
+        } else {
+            m[QStringLiteral("translation")] = r.translation;
+            m[QStringLiteral("alternatives")] = r.alternatives.join(QStringLiteral(", "));
+            m[QStringLiteral("partOfSpeech")] = r.partOfSpeech;
+            m[QStringLiteral("lemma")] = r.lemma;
+            m[QStringLiteral("source")] = r.provider.isEmpty() ? QString() : tr("Source: %1").arg(r.provider);
+            m[QStringLiteral("provider")] = r.provider;
+            m[QStringLiteral("askGemini")] = geminiKept && r.provider != m_gemini->name();
+            m[QStringLiteral("canAdd")] = m_words && !core::vocabularyText(m.value(QStringLiteral("text")).toString()).isEmpty() &&
+                                          m.value(QStringLiteral("to")).toString() == core::languages::readerLanguage();
+        }
+        m_translation = m;
+        emit typedTranslationChanged();
         return;
     }
     if (id != m_lookupId) return;

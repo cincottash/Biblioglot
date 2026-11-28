@@ -1,0 +1,48 @@
+// A segmented control: a row of sections in one rounded frame, each with an icon and a name, and a colored pill
+// that slides to the one chosen (Practice's Flashcards, Word List and Translate: the owner's request, 2026-11-28,
+// "the buttons to change sections are boring"). Each section is a checkable QPushButton (objectName Segment, the
+// test id given), so it is clicked like any button.
+#pragma once
+
+#include "Theme.h"
+
+#include <QFrame>
+#include <QList>
+
+class QButtonGroup;
+class QHBoxLayout;
+class QPushButton;
+class QPropertyAnimation;
+
+class SegmentedTabs : public QFrame {
+    Q_OBJECT
+public:
+    explicit SegmentedTabs(QWidget* parent = nullptr);
+    QPushButton* addTab(const char* icon, const QString& text, const char* testId);
+    void setText(int index, const QString& text);
+    void setCurrent(int index);   // as if clicked, without the signal
+    int current() const;
+    QPushButton* tab(int index) const { return m_tabs.value(index); }
+    void setTheme(const Theme& t);
+    // Fill the width given (beside the book) or take only what the names need (the whole window).
+    void setStretched(bool on);
+
+signals:
+    void currentChanged(int index);
+
+protected:
+    void resizeEvent(QResizeEvent* e) override;
+    void showEvent(QShowEvent* e) override;
+
+private:
+    void placePill(bool animate);
+    void paintIcons();
+
+    QHBoxLayout* m_lay;
+    QButtonGroup* m_group;
+    QWidget* m_pill;
+    QPropertyAnimation* m_slide;
+    QList<QPushButton*> m_tabs;
+    QList<QByteArray> m_icons;
+    Theme m_theme = Theme::midnight();
+};

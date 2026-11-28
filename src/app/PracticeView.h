@@ -46,7 +46,7 @@ struct TranslationResult;
 class PracticeView : public QWidget {
     Q_OBJECT
 public:
-    enum Page { StartPage = 0, CardPage = 1, DonePage = 2, ListPage = 3 };
+    enum Page { StartPage = 0, CardPage = 1, DonePage = 2, ListPage = 3, TranslatePage = 4 };
 
     PracticeView(core::WordLog* log, Settings& settings, QWidget* parent = nullptr);
     void setTheme(const Theme& t);
@@ -58,6 +58,9 @@ public:
 
     void showStart();           // refreshes counts
     void showList();
+    void showTranslate();       // Translate: type or paste, the translation beside it (TranslateTool.h)
+    class TranslateTool* translateTool() const { return m_translateTool; }
+    class SegmentedTabs* sections() const { return m_tabs; }
     Page page() const;
 
     // The practice workspace while reading.
@@ -204,8 +207,11 @@ private:
 
     QToolButton* m_back;
     QLabel* m_heading;
+    class SegmentedTabs* m_tabs;
     QPushButton* m_tabPractice;
     QPushButton* m_tabList;
+    QPushButton* m_tabTranslate;
+    class TranslateTool* m_translateTool;
     QStackedWidget* m_pages;
 
     // Start

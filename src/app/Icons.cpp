@@ -40,6 +40,9 @@ const QHash<QString, QString>& shapes()
         // Two pages side by side (an open book), and flashcards (two cards, one behind the other).
         {"spread", "<rect x='2.5' y='5' width='8.5' height='14' rx='1.2'/><rect x='13' y='5' width='8.5' height='14' rx='1.2'/><path d='M5 9h3.5M5 12h3.5M5 15h3.5M15.5 9H19M15.5 12H19M15.5 15H19'/>"},
         {"cards", "<rect x='3.5' y='7.5' width='13' height='12' rx='2'/><path d='M7.5 4.5h11a2 2 0 012 2v9'/><path d='M7.5 13.5h5'/>"},
+        // Translate (a character and an A, as translation tools draw it), and swap (two arrows, each way).
+        {"translate", "<path d='M3.5 5.5h9M8 3.5v2M5.5 5.5c.8 3 3 5.6 6 6.8M10.5 5.5c-.8 3-3 5.6-6.5 6.8'/><path d='M12.5 20.5l4-9.5 4 9.5M14 17h5'/>"},
+        {"swap", "<path d='M4 8h14M14.5 4.5L18 8l-3.5 3.5M20 16H6M9.5 12.5L6 16l3.5 3.5'/>"},
     };
     return s;
 }

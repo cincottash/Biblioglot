@@ -5,7 +5,9 @@
 #include "DictionaryPopup.h"
 #include "ElidingComboBox.h"
 #include "Icons.h"
+#include "SegmentedTabs.h"
 #include "Settings.h"
+#include "TranslateTool.h"
 
 #include "core/practice/Answer.h"
 #include "core/translate/DictionaryCardHtml.h"
@@ -110,17 +112,14 @@ PracticeView::PracticeView(core::WordLog* log, Settings& settings, QWidget* pare
     m_heading = new QLabel(tr("Practice"));
     m_heading->setObjectName(QStringLiteral("Title"));
     h->addWidget(m_heading, 1);
-    m_tabPractice = new QPushButton(tr("Practice"));
-    m_tabList = new QPushButton(tr("Word List"));
-    for (QPushButton* b : {m_tabPractice, m_tabList}) {
-        b->setObjectName(QStringLiteral("Chip"));
-        b->setCheckable(true);
-        b->setCursor(Qt::PointingHandCursor);
-        b->setFocusPolicy(Qt::NoFocus);
-        h->addWidget(b);
-    }
-    m_tabPractice->setProperty("testId", "tabPractice");
-    m_tabList->setProperty("testId", "tabWordList");
+    // The sections: one segmented control with icons, its colored pill sliding to the one chosen (the owner's
+    // request, 2026-11-28: the plain buttons were "boring").
+    m_tabs = new SegmentedTabs;
+    m_tabPractice = m_tabs->addTab("cards", tr("Practice"), "tabPractice");
+    m_tabList = m_tabs->addTab("list", tr("Word List"), "tabWordList");
+    m_tabTranslate = m_tabs->addTab("translate", tr("Translate"), "tabTranslate");
+    m_tabTranslate->setToolTip(tr("Type or paste any text and see its translation"));
+    h->addWidget(m_tabs);
     // The full window's way back to the panel beside the book (the owner's request, 2026-11-25: the panel's button
     // makes it bigger, and nothing made it smaller again).
     m_beside = new QToolButton;
@@ -155,6 +154,11 @@ PracticeView::PracticeView(core::WordLog* log, Settings& settings, QWidget* pare
     }
     m_pages->addWidget(buildDone());
     m_pages->addWidget(buildList());
+    m_translateTool = new TranslateTool(m_settings);
+    m_translateTool->setWordLog(m_log);
+    connect(m_translateTool, &TranslateTool::speakRequested, this, &PracticeView::speakRequested);
+    connect(m_translateTool, &TranslateTool::wordAdded, this, [this] { m_listDirty = true; });
+    m_pages->addWidget(m_translateTool);
     lay->addWidget(m_pages, 1);
 
     connect(m_back, &QToolButton::clicked, this, [this] {
@@ -169,12 +173,24 @@ PracticeView::PracticeView(core::WordLog* log, Settings& settings, QWidget* pare
         if (page() == CardPage) endSession();
         showList();
     });
+    connect(m_tabTranslate, &QPushButton::clicked, this, [this] {
+        if (page() == CardPage) endSession();
+        showTranslate();
+    });
+}
+
+void PracticeView::showTranslate()
+{
+    m_pages->setCurrentIndex(TranslatePage);
+    m_tabTranslate->setChecked(true);
 }
 
 void PracticeView::setTheme(const Theme& t)
 {
     m_theme = t;
     m_back->setIcon(icons::icon("back", t.fg));
+    m_tabs->setTheme(t);
+    m_translateTool->setTheme(t);
     m_beside->setIcon(icons::icon("collapse", t.fg));   // as the panel's Restore
     m_prevPage->setIcon(icons::icon("chevronLeft", t.fg));
     m_nextPage->setIcon(icons::icon("chevronRight", t.fg));
@@ -633,6 +649,7 @@ void PracticeView::checkTyped()
 void PracticeView::setTranslator(core::TranslationService* service)
 {
     m_translator = service;
+    m_translateTool->setTranslator(service);
     if (!service) return;
     connect(service, &core::TranslationService::finished, this, [this](int id, const core::TranslationResult& r, const QString& why) {
         if (id != m_lookupId || m_lookupId == 0) return;
@@ -1438,7 +1455,9 @@ void PracticeView::setCompact(bool on)
     m_back->setVisible(!on);
     m_heading->setVisible(!on);
     m_beside->setVisible(!on && m_canShowBeside);
-    m_tabPractice->setText(on ? tr("Flashcards") : tr("Practice"));
+    m_tabs->setText(0, on ? tr("Flashcards") : tr("Practice"));
+    m_tabs->setStretched(on);   // beside the book: across the panel; the whole window: beside the heading
+    m_translateTool->setCompact(on);
     // Beside the book the column fills the panel; in the whole window it is centred.
     m_startCol->setMinimumWidth(on ? 0 : 320);
     m_startOuter->setStretch(0, on ? 0 : 1);
