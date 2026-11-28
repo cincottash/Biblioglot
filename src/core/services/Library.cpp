@@ -1,5 +1,6 @@
 #include "Library.h"
 #include "Importer.h"
+#include "Sync.h"
 
 #include "core/format/Book.h"
 
@@ -16,7 +17,7 @@ namespace core {
 
 namespace {
 
-constexpr int kSchemaVersion = 9;
+constexpr int kSchemaVersion = 10;
 
 QString nowIso() { return QDateTime::currentDateTimeUtc().toString(Qt::ISODate); }
 
@@ -200,7 +201,12 @@ bool Library::open(const QString& databaseFile, QString* error)
         // before 2026-11-24 is English: English was the only reader language until then.
         if (!run("ALTER TABLE words ADD COLUMN meaning_language TEXT NOT NULL DEFAULT 'en'")) return false;
     }
+    if (version < 10) {
+        // Sync between devices (Sync.h): change times, tombstones, the device's id, other devices' reading time.
+        if (!sync::installSchema(db, error)) return false;
+    }
     if (version < kSchemaVersion) q.exec(QStringLiteral("PRAGMA user_version=%1").arg(kSchemaVersion));
+    sync::resetApplying(db);
     m_open = true;
     return true;
 }
