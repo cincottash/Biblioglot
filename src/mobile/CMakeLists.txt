@@ -45,6 +45,7 @@ qt_add_qml_module(freereader_mobile
         qml/StatsPage.qml
         qml/GuidePage.qml
         qml/WelcomePage.qml
+        qml/TranslatePane.qml
     SOURCES
         BookPage.h
         MobileApp.h

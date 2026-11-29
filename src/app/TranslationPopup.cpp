@@ -1,6 +1,7 @@
 #include "TranslationPopup.h"
 
 #include "FlipAnimation.h"
+#include "HeadButtons.h"
 #include "Icons.h"
 
 #include <QApplication>
@@ -73,19 +74,30 @@ TranslationPopup::TranslationPopup(QWidget* parent) : QFrame(parent)
 #ifndef HAVE_TEXT_TO_SPEECH
     m_speak->hide();
 #endif
-    // Highlight at the top right, beside Hear Pronunciation (the owner's request, 2026-11-24).
-    m_highlight = new QPushButton(tr("Highlight"));
-    m_highlight->setFocusPolicy(Qt::NoFocus);
-    m_highlight->setCursor(Qt::PointingHandCursor);
-    m_highlight->setProperty("testId", "tpHighlight");
-    m_highlight->setFixedHeight(30);
-    m_highlight->setStyleSheet(QStringLiteral("QPushButton { padding: 2px 10px; font-size: 12px; }"));
-    m_highlight->hide();
+    // Highlight at the top right, beside Hear Pronunciation (the owner's request, 2026-11-24), and Ask Gemini beside
+    // it in the same look (the owner's request, 2026-11-28).
+    m_highlight = HeadButtons::button(tr("Highlight"), "tpHighlight");
+    m_askGemini = HeadButtons::button(tr("Ask Gemini"), "tpAskGemini");
+    m_askGemini->setIcon(icons::sparkle());
+    m_askGemini->setToolTip(tr("Translate this again with Gemini (Gemini is otherwise kept for Explain This Sentence)"));
+    m_headButtons = new HeadButtons;
+    m_headButtons->add(m_askGemini);
+    m_headButtons->add(m_highlight);
+    m_headButtons->hide();
     head->addWidget(m_word, 0, Qt::AlignBaseline);
     head->addWidget(m_detail, 1, Qt::AlignBaseline);
-    head->addWidget(m_highlight, 0, Qt::AlignTop);
+    head->addWidget(m_headButtons, 0, Qt::AlignTop | Qt::AlignRight);
     head->addWidget(m_speak, 0, Qt::AlignTop);
-    m_lay->addLayout(head);
+    m_head = head;
+    // A long word leaves no room beside it: the buttons go on a line of their own just below.
+    m_belowHead = new QHBoxLayout;
+    m_belowHead->setContentsMargins(0, 0, 0, 0);
+    m_belowHead->addStretch(1);
+    auto* top = new QVBoxLayout;
+    top->setSpacing(6);
+    top->addLayout(head);
+    top->addLayout(m_belowHead);
+    m_lay->addLayout(top);
     m_speechNote = label("tpSpeechNote", "Muted");
     m_speechNote->setStyleSheet(QStringLiteral("font-size: 12px;"));
     m_speechNote->hide();
@@ -160,6 +172,7 @@ TranslationPopup::TranslationPopup(QWidget* parent) : QFrame(parent)
     });
     connect(m_flip, &QPushButton::clicked, this, &TranslationPopup::flipSide);
     connect(m_settings, &QPushButton::clicked, this, &TranslationPopup::settingsRequested);
+    connect(m_askGemini, &QPushButton::clicked, this, &TranslationPopup::askGeminiRequested);
     connect(m_highlight, &QPushButton::clicked, this, &TranslationPopup::highlightRequested);
     connect(m_speak, &QToolButton::clicked, this, [this] { emit speakRequested(m_text, m_language); });
     hide();
@@ -210,7 +223,7 @@ void TranslationPopup::showLoading(const QString& text, const QString& language,
     for (QWidget* w : {static_cast<QWidget*>(m_alternatives), static_cast<QWidget*>(m_note), static_cast<QWidget*>(m_rule),
                        static_cast<QWidget*>(m_definitionTitle), static_cast<QWidget*>(m_definition),
                        static_cast<QWidget*>(m_copy), static_cast<QWidget*>(m_settings),
-                       static_cast<QWidget*>(m_highlight), static_cast<QWidget*>(m_flip)})
+                       static_cast<QWidget*>(m_highlight), static_cast<QWidget*>(m_flip), static_cast<QWidget*>(m_askGemini)})
         w->hide();
     m_canHighlight = false;   // the reader says again for these words
     m_twoSides = false;
@@ -283,6 +296,13 @@ void TranslationPopup::showResult(const core::TranslationResult& r, bool diction
     m_source->show();
     if (m_twoSides) applySide();
     place();
+}
+
+void TranslationPopup::setGeminiButton(GeminiButton mode, const QString& original)
+{
+    if (mode == GeminiButton::Hidden && m_askGemini->isHidden()) return;
+    HeadButtons::setGemini(m_askGemini, mode, original, m_theme.fg);
+    if (isVisible()) place();
 }
 
 void TranslationPopup::applySide()
@@ -409,7 +429,7 @@ void TranslationPopup::setHighlight(bool available, bool highlighted, const QCol
     m_highlight->setIcon(icons::dot(color, highlighted ? m_theme.fg : QColor()));
     m_highlight->setToolTip(highlighted ? tr("Take the highlight away") : tr("Highlight these words in the color used last"));
     const bool show = available && !m_loading;
-    if (m_highlight->isVisible() == show) return;
+    if (m_highlight->isHidden() != show) return;
     m_highlight->setVisible(show);
     if (isVisible()) place();
 }
@@ -429,6 +449,17 @@ void TranslationPopup::place()
     if (!p) return;
     int w = qMin(420, p->width() - 32);
     setFixedWidth(w);
+    {
+        // Ask Gemini and Highlight beside the word when they fit, else on the line below it.
+        const QMargins m = m_lay->contentsMargins();
+        const int available = w - m.left() - m.right() - 2 * frameWidth();
+        int need = 0;
+        if (!m_word->isHidden()) need += QFontMetrics(m_word->font()).horizontalAdvance(m_word->text());
+        if (!m_detail->isHidden())
+            need += (need ? m_head->spacing() : 0) + qMin(80, QFontMetrics(m_detail->font()).horizontalAdvance(m_detail->text()));
+        if (!m_speak->isHidden()) need += m_head->spacing() + m_speak->width();
+        m_headButtons->fit(m_head, m_head->indexOf(m_speak), m_belowHead, need, available);
+    }
     // A long answer in a short window: wider (up to 640 px) before it is cut at the window's bottom (an explanation
     // in a 640 px tall window lost its last line, 2026-11-24).
     {

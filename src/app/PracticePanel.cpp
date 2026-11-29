@@ -4,7 +4,9 @@
 #include "PracticeView.h"
 
 #include <QHBoxLayout>
+#include <QContextMenuEvent>
 #include <QLabel>
+#include <QMenu>
 #include <QMouseEvent>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -16,15 +18,23 @@
 // at a time; on release (`done`) the width is kept.
 class PanelGrip : public QWidget {
 public:
-    PanelGrip(QWidget* panel, std::function<void(int)> moving, std::function<void(int)> done)
-        : QWidget(panel), m_panel(panel), m_moving(std::move(moving)), m_done(std::move(done))
+    PanelGrip(QWidget* panel, std::function<void(int)> moving, std::function<void(int)> done, std::function<void()> reset)
+        : QWidget(panel), m_panel(panel), m_moving(std::move(moving)), m_done(std::move(done)), m_reset(std::move(reset))
     {
         setCursor(Qt::SizeHorCursor);
-        setToolTip(PracticePanel::tr("Drag to make the panel wider or narrower"));
+        setToolTip(PracticePanel::tr("Drag to make the panel wider or narrower; double-click for its usual width"));
         setProperty("testId", "practicePanelGrip");
     }
 
 protected:
+    // Double-click: back to the usual width (the owner's request, 2026-11-28).
+    void mouseDoubleClickEvent(QMouseEvent* e) override
+    {
+        if (e->button() != Qt::LeftButton) return;
+        m_dragging = false;
+        m_reset();
+    }
+    void contextMenuEvent(QContextMenuEvent* e) override { static_cast<PracticePanel*>(m_panel)->showWidthMenu(e->globalPos()); }
     void mousePressEvent(QMouseEvent* e) override
     {
         if (e->button() != Qt::LeftButton) return;
@@ -46,6 +56,7 @@ protected:
 private:
     QWidget* m_panel;
     std::function<void(int)> m_moving, m_done;
+    std::function<void()> m_reset;
     qreal m_startX = 0;
     int m_startWidth = 0;
     bool m_dragging = false;
@@ -81,6 +92,9 @@ PracticePanel::PracticePanel(QWidget* parent) : QFrame(parent)
     top->setSpacing(2);
     auto* title = new QLabel(tr("PRACTICE"));
     title->setObjectName(QStringLiteral("PanelTitle"));
+    title->setContextMenuPolicy(Qt::CustomContextMenu);   // right-click the title: Reset Panel Width
+    title->setProperty("testId", "practicePanelTitle");
+    connect(title, &QWidget::customContextMenuRequested, this, [this, title](const QPoint& at) { showWidthMenu(title->mapToGlobal(at)); });
     top->addWidget(title, 1);
     m_full = headerButton(tr("Maximize"), "practicePanelFull");
     m_close = headerButton(tr("Close (Ctrl+P)"), "practicePanelClose");
@@ -89,7 +103,25 @@ PracticePanel::PracticePanel(QWidget* parent) : QFrame(parent)
     lay->addLayout(top);
     connect(m_full, &QToolButton::clicked, this, &PracticePanel::fullWindowRequested);
     connect(m_close, &QToolButton::clicked, this, &PracticePanel::closeRequested);
-    m_grip = new PanelGrip(this, [this](int width) { emit widthDragging(width); }, [this](int width) { emit widthDragged(width); });
+    m_grip = new PanelGrip(this, [this](int width) { emit widthDragging(width); }, [this](int width) { emit widthDragged(width); },
+                           [this] { emit resetWidthRequested(); });
+}
+
+QMenu* PracticePanel::widthMenu()
+{
+    auto* menu = new QMenu(this);
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    QAction* reset = menu->addAction(tr("Reset Panel Width"), this, &PracticePanel::resetWidthRequested);
+    reset->setProperty("testId", "practiceResetWidth");
+    reset->setEnabled(!m_maximized);
+    return menu;
+}
+
+void PracticePanel::showWidthMenu(const QPoint& globalPos)
+{
+    QMenu* menu = widthMenu();
+    if (m_interactive) menu->popup(globalPos);
+    else menu->deleteLater();
 }
 
 void PracticePanel::resizeEvent(QResizeEvent* e)

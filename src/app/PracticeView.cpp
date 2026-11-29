@@ -2,15 +2,21 @@
 
 #include "core/practice/Session.h"
 
+#include "DictionaryPopup.h"
 #include "ElidingComboBox.h"
 #include "Icons.h"
+#include "SegmentedTabs.h"
 #include "Settings.h"
+#include "TranslateTool.h"
 
 #include "core/practice/Answer.h"
+#include "core/translate/DictionaryCardHtml.h"
 #include "core/translate/LanguagePacks.h"
+#include "core/translate/OfflineDictionary.h"
 #include "core/translate/TranslationService.h"
 
 #include <QApplication>
+#include <QDesktopServices>
 #include <QButtonGroup>
 #include <QCheckBox>
 #include <QClipboard>
@@ -106,17 +112,14 @@ PracticeView::PracticeView(core::WordLog* log, Settings& settings, QWidget* pare
     m_heading = new QLabel(tr("Practice"));
     m_heading->setObjectName(QStringLiteral("Title"));
     h->addWidget(m_heading, 1);
-    m_tabPractice = new QPushButton(tr("Practice"));
-    m_tabList = new QPushButton(tr("Word List"));
-    for (QPushButton* b : {m_tabPractice, m_tabList}) {
-        b->setObjectName(QStringLiteral("Chip"));
-        b->setCheckable(true);
-        b->setCursor(Qt::PointingHandCursor);
-        b->setFocusPolicy(Qt::NoFocus);
-        h->addWidget(b);
-    }
-    m_tabPractice->setProperty("testId", "tabPractice");
-    m_tabList->setProperty("testId", "tabWordList");
+    // The sections: one segmented control with icons, its colored pill sliding to the one chosen (the owner's
+    // request, 2026-11-28: the plain buttons were "boring").
+    m_tabs = new SegmentedTabs;
+    m_tabPractice = m_tabs->addTab("cards", tr("Practice"), "tabPractice");
+    m_tabList = m_tabs->addTab("list", tr("Word List"), "tabWordList");
+    m_tabTranslate = m_tabs->addTab("translate", tr("Translate"), "tabTranslate");
+    m_tabTranslate->setToolTip(tr("Type or paste any text and see its translation"));
+    h->addWidget(m_tabs);
     // The full window's way back to the panel beside the book (the owner's request, 2026-11-25: the panel's button
     // makes it bigger, and nothing made it smaller again).
     m_beside = new QToolButton;
@@ -151,6 +154,11 @@ PracticeView::PracticeView(core::WordLog* log, Settings& settings, QWidget* pare
     }
     m_pages->addWidget(buildDone());
     m_pages->addWidget(buildList());
+    m_translateTool = new TranslateTool(m_settings);
+    m_translateTool->setWordLog(m_log);
+    connect(m_translateTool, &TranslateTool::speakRequested, this, &PracticeView::speakRequested);
+    connect(m_translateTool, &TranslateTool::wordAdded, this, [this] { m_listDirty = true; });
+    m_pages->addWidget(m_translateTool);
     lay->addWidget(m_pages, 1);
 
     connect(m_back, &QToolButton::clicked, this, [this] {
@@ -165,12 +173,24 @@ PracticeView::PracticeView(core::WordLog* log, Settings& settings, QWidget* pare
         if (page() == CardPage) endSession();
         showList();
     });
+    connect(m_tabTranslate, &QPushButton::clicked, this, [this] {
+        if (page() == CardPage) endSession();
+        showTranslate();
+    });
+}
+
+void PracticeView::showTranslate()
+{
+    m_pages->setCurrentIndex(TranslatePage);
+    m_tabTranslate->setChecked(true);
 }
 
 void PracticeView::setTheme(const Theme& t)
 {
     m_theme = t;
     m_back->setIcon(icons::icon("back", t.fg));
+    m_tabs->setTheme(t);
+    m_translateTool->setTheme(t);
     m_beside->setIcon(icons::icon("collapse", t.fg));   // as the panel's Restore
     m_prevPage->setIcon(icons::icon("chevronLeft", t.fg));
     m_nextPage->setIcon(icons::icon("chevronRight", t.fg));
@@ -629,6 +649,7 @@ void PracticeView::checkTyped()
 void PracticeView::setTranslator(core::TranslationService* service)
 {
     m_translator = service;
+    m_translateTool->setTranslator(service);
     if (!service) return;
     connect(service, &core::TranslationService::finished, this, [this](int id, const core::TranslationResult& r, const QString& why) {
         if (id != m_lookupId || m_lookupId == 0) return;
@@ -1033,6 +1054,7 @@ QMenu* PracticeView::wordMenu(QTreeWidgetItem* it)
     QAction* go = add(w.pageLabel.isEmpty() ? tr("Go to Word") : tr("Go to Word (Page %1)").arg(w.pageLabel), "wordGoTo");
     go->setEnabled(w.bookId != 0);
     if (!go->isEnabled()) go->setToolTip(tr("This word wasn't looked up in a book of the library (or its book was removed)."));
+    QAction* dictionary = add(tr("Dictionary"), "wordDictionary");
     QAction* change = add(tr("Change Meaning"), "wordChangeMeaning");
     QAction* copy = add(tr("Copy"), "wordCopy");
     menu->addSeparator();
@@ -1044,6 +1066,7 @@ QMenu* PracticeView::wordMenu(QTreeWidgetItem* it)
     const QPersistentModelIndex row = m_list->indexFromItem(it);
     auto item = [this, row] { return row.isValid() ? m_list->itemFromIndex(row) : nullptr; };
     connect(go, &QAction::triggered, this, [this, item] { goToWord(item()); });
+    connect(dictionary, &QAction::triggered, this, [this, item] { showDictionary(item()); });
     connect(change, &QAction::triggered, this, [this, item] {
         if (QTreeWidgetItem* i = item()) m_list->editItem(i, 1);
     });
@@ -1065,6 +1088,83 @@ QMenu* PracticeView::wordMenuForRow(int row)
 {
     QTreeWidgetItem* it = m_list->topLevelItem(row);
     return it ? wordMenu(it) : nullptr;
+}
+
+void PracticeView::showDictionaryForRow(int row) { showDictionary(m_list->topLevelItem(row)); }
+
+void PracticeView::showDictionary(QTreeWidgetItem* it)
+{
+    if (!it) return;
+    const core::WordEntry w = m_log->word(it->data(0, Qt::UserRole).toInt());
+    if (!w.id) return;
+    if (!m_dictCard) {
+        m_dictCard = new DictionaryPopup(this);
+        connect(m_dictCard, &DictionaryPopup::speakRequested, this, &PracticeView::speakRequested);
+        connect(m_dictCard, &DictionaryPopup::settingsRequested, this, &PracticeView::translationSettingsRequested);
+        connect(m_dictCard, &DictionaryPopup::fullDefinitionRequested, this, [this](const QUrl& url) {
+            if (m_interactive) QDesktopServices::openUrl(url);
+        });
+    }
+    const QString text = w.headword();
+    const QString book = w.language.isEmpty() ? QStringLiteral("es") : w.language;
+    const QString mine = core::languages::readerLanguage();
+    const bool on = m_settings.useDictionary;
+    // The meaning saved with the word, as an answer: a card is made from it where no dictionary has the word.
+    core::TranslationResult saved;
+    saved.text = w.text;
+    saved.lemma = w.lemma;
+    saved.translation = w.translation;
+    saved.alternatives = w.alternatives;
+    saved.partOfSpeech = w.partOfSpeech;
+    saved.definition = w.definition;
+    const QString savedSource = tr("Source: the meaning saved in your Word List");
+    auto wiktionary = [](const core::DictionaryCard& card, const QString& edition, const QString& language) {
+        if (card.isEmpty()) return QUrl();
+        QUrl u(QStringLiteral("https://%1.wiktionary.org/wiki/").arg(edition) +
+               QString(card.headwords.first().word).replace(QLatin1Char(' '), QLatin1Char('_')));
+        if (edition != language) u.setFragment(QLocale::languageToString(QLocale(language).language()));
+        return u;
+    };
+    // The side in the reader's language: a translating dictionary's entry, else one made from the saved meaning.
+    DictionaryPopup::Side reader;
+    reader.language = mine;
+    const core::FoundCard trans = on ? core::findDictionaryCard(m_dictionaries, text, book, core::DictionaryKind::Translating) : core::FoundCard();
+    if (trans.found() && trans.dictionary->info().target != book) {
+        reader = {trans.card, trans.title, trans.source, trans.fullDefinition, mine};
+    } else if (const core::DictionaryCard made = DictionaryPopup::cardFromResult(saved, false, book); !made.isEmpty()) {
+        reader = {made, tr("Your Word List"), savedSource, wiktionary(made, mine, book), mine};
+    }
+    // The side in the book's language: a dictionary of definitions, else the saved definition, else why there is none.
+    DictionaryPopup::Side own;
+    own.language = book;
+    const core::FoundCard defs = on ? core::findDictionaryCard(m_dictionaries, text, book, core::DictionaryKind::Definitions) : core::FoundCard();
+    if (defs.found()) {
+        own = {defs.card, defs.title, defs.source, defs.fullDefinition, book};
+    } else if (const core::DictionaryCard made = DictionaryPopup::cardFromResult(saved, true, book); !made.isEmpty()) {
+        own = {made, tr("Your Word List"), savedSource, wiktionary(made, book, book), book};
+    } else {
+        own.title = core::languages::displayName(book);
+        own.missing = on ? tr("No dictionary of definitions here has this word.") : tr("The offline dictionaries are turned off (Settings > Translation).");
+    }
+    const QRect row = m_list->visualItemRect(it);
+    const QRect anchor(m_list->viewport()->mapTo(this, row.topLeft()), row.size());
+    m_dictCard->setTheme(m_theme);
+    m_dictCard->setTranslateLink(false);
+    m_dictCard->setSpeech(text, book);
+    m_dictCard->setHighlight(false, false, QColor());
+    if (book == mine || reader.card.isEmpty()) {
+        const DictionaryPopup::Side& s = book == mine && !own.card.isEmpty() ? own : !reader.card.isEmpty() ? reader : own;
+        if (s.card.isEmpty()) {
+            m_dictCard->showSides(own, reader, anchor);   // says why on the empty side
+            return;
+        }
+        m_dictCard->showCard(s.card, s.title, s.source, s.fullDefinition, anchor, false);
+        return;
+    }
+    // The book's language first, as the reader's Dictionary, when it has the word; else the reader's first, with
+    // the other side saying why it's empty (Flip turns the card over).
+    if (own.card.isEmpty()) m_dictCard->showSides(reader, own, anchor);
+    else m_dictCard->showSides(own, reader, anchor);
 }
 
 QTreeWidgetItem* PracticeView::currentListItem() const
@@ -1355,7 +1455,9 @@ void PracticeView::setCompact(bool on)
     m_back->setVisible(!on);
     m_heading->setVisible(!on);
     m_beside->setVisible(!on && m_canShowBeside);
-    m_tabPractice->setText(on ? tr("Flashcards") : tr("Practice"));
+    m_tabs->setText(0, on ? tr("Flashcards") : tr("Practice"));
+    m_tabs->setStretched(on);   // beside the book: across the panel; the whole window: beside the heading
+    m_translateTool->setCompact(on);
     // Beside the book the column fills the panel; in the whole window it is centred.
     m_startCol->setMinimumWidth(on ? 0 : 320);
     m_startOuter->setStretch(0, on ? 0 : 1);

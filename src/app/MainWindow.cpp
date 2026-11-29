@@ -118,6 +118,12 @@ MainWindow::MainWindow(Settings& settings, core::Library* library, bool interact
     m_practiceSide->setInteractive(interactive);
     m_practiceSide->setTranslator(m_translator);
     m_reader->setPracticeView(m_practiceSide);
+    // The Word List's Dictionary (right-click a word): the same dictionaries as the reader's, and its voice.
+    for (PracticeView* v : {m_practice, m_practiceSide}) {
+        v->setDictionaries({m_definitionsEs, m_dictionaryEn, m_dictionary, m_dictionaryEnEs});
+        connect(v, &PracticeView::speakRequested, m_reader, &ReaderView::speak);
+        connect(v, &PracticeView::translationSettingsRequested, this, [this] { showSettings(SettingsDialog::TranslationTab); });
+    }
     m_start->setPracticeCount([this] { return m_words->count(); });
     m_stack->addWidget(m_start);
     m_stack->addWidget(m_reader);
@@ -438,6 +444,11 @@ void MainWindow::buildCommands()
         else showPractice();
     }, nullptr,
                tr("Flashcards of the words you looked up. While reading, they open beside the page."));
+    // The practice panel's width as it was at first (the owner's request, 2026-11-28); also its edge double-clicked.
+    addCommand(QStringLiteral("practice-width"), tr("Default Practice Panel Width"), QKeySequence(), [this] {
+        m_reader->resetPracticeWidth();
+        saveSettingsSoon();
+    }, nullptr, tr("The practice panel beside the page back to its usual width."));
     // Named for the reader's language ("Show English Alongside"; for a Spanish reader, Spanish).
     const QString mine = core::languages::displayName(core::languages::readerLanguage());
     addCommand(QStringLiteral("bilingual"), tr("Show %1 Alongside").arg(mine), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_B), [this] {
@@ -543,6 +554,7 @@ void MainWindow::buildMenus()
     add(view, "contents");
     add(view, "notebook");
     add(view, "bilingual");
+    add(view, "practice-width");
     add(view, "pages-right-to-left");
     view->addSeparator();
     add(view, "larger");

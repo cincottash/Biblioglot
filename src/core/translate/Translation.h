@@ -27,6 +27,9 @@ struct TranslationRequest {
     QString from;       // source language code ("es"), from the book
     QString to = languages::readerLanguage();   // the reader's language (Settings > General > Your Language)
     QStringList paragraphs;   // Paragraphs only
+    // Asked of this engine only, by name ("Gemini"): Ask Gemini on an answer from another engine. It answers even
+    // when it is kept for Explain This Sentence; no other engine is tried.
+    QString onlyProvider;
 
     bool isWord() const;     // one word (no spaces), so a dictionary entry fits
     QString cacheKey() const;

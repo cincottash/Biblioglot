@@ -2,7 +2,9 @@
 
 #include <QGuiApplication>
 #include <QHash>
+#include <QLinearGradient>
 #include <QPainter>
+#include <QPainterPath>
 #include <QPixmap>
 #include <QSvgRenderer>
 
@@ -40,6 +42,11 @@ const QHash<QString, QString>& shapes()
         // Two pages side by side (an open book), and flashcards (two cards, one behind the other).
         {"spread", "<rect x='2.5' y='5' width='8.5' height='14' rx='1.2'/><rect x='13' y='5' width='8.5' height='14' rx='1.2'/><path d='M5 9h3.5M5 12h3.5M5 15h3.5M15.5 9H19M15.5 12H19M15.5 15H19'/>"},
         {"cards", "<rect x='3.5' y='7.5' width='13' height='12' rx='2'/><path d='M7.5 4.5h11a2 2 0 012 2v9'/><path d='M7.5 13.5h5'/>"},
+        // Translate (a character and an A, as translation tools draw it), and swap (two arrows, each way).
+        {"translate", "<path d='M3.5 5.5h9M8 3.5v2M5.5 5.5c.8 3 3 5.6 6 6.8M10.5 5.5c-.8 3-3 5.6-6.5 6.8'/><path d='M12.5 20.5l4-9.5 4 9.5M14 17h5'/>"},
+        {"swap", "<path d='M4 8h14M14.5 4.5L18 8l-3.5 3.5M20 16H6M9.5 12.5L6 16l3.5 3.5'/>"},
+        // Back to what was there before (Show Original, after Ask Gemini): a curved arrow, as Undo draws it.
+        {"undo", "<path d='M9 14L4 9l5-5'/><path d='M4 9h10.5a5.5 5.5 0 010 11H11'/>"},
     };
     return s;
 }
@@ -76,6 +83,30 @@ QIcon dot(const QColor& color, const QColor& ring)
     p.setPen(ring.isValid() ? QPen(ring, 1.6) : Qt::NoPen);
     p.setBrush(color);
     p.drawEllipse(QRectF(2, 2, 12, 12));
+    p.end();
+    return QIcon(pm);
+}
+
+QIcon sparkle()
+{
+    QPixmap pm(32, 32);
+    pm.setDevicePixelRatio(2.0);
+    pm.fill(Qt::transparent);
+    QPainter p(&pm);
+    p.setRenderHint(QPainter::Antialiasing);
+    // Four points with curved sides, over the dot's square (2..14): the same weight beside Highlight's dot.
+    QPainterPath star;
+    star.moveTo(8, 1.5);
+    star.quadTo(8.7, 7.3, 14.5, 8);
+    star.quadTo(8.7, 8.7, 8, 14.5);
+    star.quadTo(7.3, 8.7, 1.5, 8);
+    star.quadTo(7.3, 7.3, 8, 1.5);
+    QLinearGradient g(QPointF(2, 14), QPointF(14, 2));
+    g.setColorAt(0, QColor(0x4f, 0x8c, 0xf7));
+    g.setColorAt(1, QColor(0xa7, 0x7b, 0xe8));
+    p.setPen(Qt::NoPen);
+    p.setBrush(g);
+    p.drawPath(star);
     p.end();
     return QIcon(pm);
 }
