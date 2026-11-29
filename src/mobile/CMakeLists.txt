@@ -55,6 +55,7 @@ qt_add_qml_module(freereader_mobile
         qml/WelcomePage.qml
         qml/TranslatePane.qml
         qml/PullRefresh.qml
+        qml/HighlightButton.qml
     SOURCES
         BookPage.h
         MobileApp.h

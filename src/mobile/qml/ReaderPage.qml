@@ -630,6 +630,7 @@ Page {
         objectName: "dictionarySheet"
         app: reader.app
         theme: reader.theme
+        page: book
         onTranslateRequested: reader.lookUpSelection()
         onSettingsRequested: reader.settingsRequested()
         onClosed: if (!sheet.opened) book.clearSelection()
