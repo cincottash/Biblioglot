@@ -114,6 +114,77 @@ Page {
                 theme: settings.theme
             }
 
+            // Sync with the user's own Google Drive (as the desktop's Settings > Sync).
+            Section { text: qsTr("SYNC") }
+            Note {
+                text: qsTr("Keep your books' places, highlights, notes, bookmarks, Word List, flashcards and reading statistics the same on all your devices, such as this computer and your phone. They are kept in a hidden folder of your own Google Drive that only Biblioglot can see. Your API keys stay on each device.")
+            }
+            Label {
+                objectName: "syncStatus"
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                color: settings.theme.fg
+                text: settings.app.sync.signingIn === true ? qsTr("Waiting for Google's sign-in page in your browser…")
+                      : settings.app.sync.signedIn === true
+                        ? qsTr("Signed in as %1.").arg((settings.app.sync.account || "").length > 0 ? settings.app.sync.account : qsTr("your Google account"))
+                        : qsTr("Not signed in. Sign in with the same Google account on each device.")
+            }
+            Note {
+                objectName: "syncProblem"
+                visible: (settings.app.sync.problem || "").length > 0
+                text: settings.app.sync.problem || ""
+            }
+            Flow {
+                Layout.fillWidth: true
+                spacing: 8
+                Button {
+                    objectName: "syncSignIn"
+                    visible: settings.app.sync.signedIn !== true
+                    enabled: settings.app.sync.configured === true && settings.app.sync.signingIn !== true
+                    highlighted: true
+                    text: qsTr("Sign In With Google")
+                    onClicked: settings.app.signInGoogle()
+                }
+                Button {
+                    objectName: "syncNow"
+                    visible: settings.app.sync.signedIn === true
+                    enabled: settings.app.sync.running !== true
+                    text: qsTr("Sync Now")
+                    onClicked: settings.app.syncNow()
+                }
+                Button {
+                    objectName: "syncSignOut"
+                    visible: settings.app.sync.signedIn === true
+                    flat: true
+                    text: qsTr("Sign Out")
+                    onClicked: settings.app.signOutGoogle()
+                }
+            }
+            Note {
+                objectName: "syncLast"
+                visible: text.length > 0
+                text: settings.app.sync.last || ""
+            }
+            Switch {
+                objectName: "syncAuto"
+                visible: settings.app.sync.signedIn === true
+                text: qsTr("Sync Automatically")
+                checked: settings.app.sync.auto === true
+                onToggled: settings.app.setOption("syncAuto", checked)
+            }
+            Label { visible: settings.app.sync.signedIn === true; text: qsTr("This Device's Name"); color: settings.theme.fg }
+            TextField {
+                objectName: "syncDeviceName"
+                visible: settings.app.sync.signedIn === true
+                Layout.fillWidth: true
+                placeholderText: qsTr("Phone")
+                text: settings.app.options.syncDeviceName || ""
+                onEditingFinished: settings.app.setOption("syncDeviceName", text)
+            }
+            Note {
+                text: qsTr("A book added on another device shows here once the same book file is added on this one too; its place and notes then come with it.")
+            }
+
             Section { text: qsTr("GEMINI (GOOGLE, ONLINE)") }
             Note {
                 text: settings.app.keyStoreAvailable

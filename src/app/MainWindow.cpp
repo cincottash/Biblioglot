@@ -19,8 +19,14 @@
 #include "core/services/BookEngine.h"
 #include "core/services/Importer.h"
 #include "core/services/Library.h"
+#include "core/services/GoogleAccount.h"
+#include "core/services/GoogleDrive.h"
 #include "core/services/Secrets.h"
+#include "core/services/SyncController.h"
 #include "core/services/WordLog.h"
+#include "SyncPanel.h"
+#include <QDesktopServices>
+#include <QEventLoop>
 #include "core/services/Annotations.h"
 #include "core/translate/AiProviders.h"
 #include "core/translate/TranslationService.h"
@@ -260,6 +266,26 @@ MainWindow::MainWindow(Settings& settings, core::Library* library, bool interact
 
     m_start->setSettingsNotKept(appdata::isTemporary());
     m_reader->setSettingsNotKept(appdata::isTemporary());
+
+    // Sync with the user's own Google Drive (Settings > Sync).
+    m_googleAccount = new core::google::DesktopSignIn(m_net, this);
+    m_drive = new core::google::DriveAppFolder(m_net, m_googleAccount, this);
+    m_sync = new core::SyncController(m_library, m_drive, this);
+#ifdef Q_OS_WIN
+    m_sync->engine().setDevice(SyncPanel::deviceName(m_settings), QStringLiteral("windows"));
+#else
+    m_sync->engine().setDevice(SyncPanel::deviceName(m_settings), QStringLiteral("linux"));
+#endif
+    m_openBrowser = [this](const QUrl& url) {
+        if (m_interactive) QDesktopServices::openUrl(url);
+    };
+    connect(m_sync, &core::SyncController::finished, this, &MainWindow::onSynced);
+    m_syncTimer = new QTimer(this);
+    m_syncTimer->setInterval(kSyncEveryMs);
+    connect(m_syncTimer, &QTimer::timeout, this, &MainWindow::syncIfAutomatic);
+    m_syncTimer->start();
+    connect(this, &MainWindow::bookShown, this, &MainWindow::syncIfAutomatic);
+    if (m_interactive) QTimer::singleShot(3000, this, &MainWindow::syncIfAutomatic);
 
     applyTranslationSettings();
     buildCommands();
@@ -850,6 +876,9 @@ void MainWindow::ensureSettingsDialog()
         m_settingsDialog->setDictionaryFor(QStringLiteral("es-es"), m_definitionsEs, dictionaryFile(QStringLiteral("es-es")));
         m_settingsDialog->setDictionaryFor(QStringLiteral("en-es"), m_dictionaryEnEs, dictionaryFile(QStringLiteral("en-es")));
         m_settingsDialog->setInterfaceLanguage(m_builtLanguage);
+        auto* syncPanel = new SyncPanel(m_settings, m_googleAccount, m_sync, [this](const QUrl& url) { m_openBrowser(url); });
+        connect(syncPanel, &SyncPanel::settingsChanged, this, &MainWindow::saveSettingsSoon);
+        m_settingsDialog->setSyncPanel(syncPanel);
         // Settings > General > Language > Restart Now: the window again, in the language chosen.
         connect(m_settingsDialog, &SettingsDialog::restartRequested, this, [this] {
             saveSettingsNow();
@@ -1061,6 +1090,7 @@ void MainWindow::showLibrary()
         setWindowTitle(QStringLiteral(APP_DISPLAY_NAME));
         m_stack->setCurrentWidget(m_start);
         if (m_settingsDialog) m_settingsDialog->refreshOfflineBooks();
+        syncIfAutomatic();   // the book's last place and notes, to the other devices
     }
     m_start->refresh();
 }
@@ -1120,12 +1150,49 @@ void MainWindow::saveSettingsNow()
     m_settings.save(appdata::settingsFile());
 }
 
+void MainWindow::syncIfAutomatic()
+{
+    if (m_sync && m_googleAccount && m_googleAccount->signedIn() && m_settings.syncAuto) m_sync->syncNow();
+}
+
+void MainWindow::onSynced(const core::sync::MergeResult& r)
+{
+    if (!r.changed() && !r.settingsChanged) return;
+    // What came from the other devices: the library, the Word List and the open book show it now.
+    m_start->refresh();
+    m_practice->refresh();
+    m_practiceSide->refresh();
+    if (!isReading() || !m_reader->bookId()) return;
+    const int id = m_reader->bookId();
+    if (!r.booksChanged.contains(m_library->contentHash(id))) return;
+    m_reader->refreshAnnotations();
+    // A newer place in this book from another device: offered, not jumped to.
+    const QString from = m_sync->engine().positionFrom(id);
+    core::SavedPosition p;
+    if (from.isEmpty() || !m_library->loadPosition(id, &p)) return;
+    QString device;
+    for (const core::sync::DeviceInfo& d : m_sync->engine().otherDevices())
+        if (d.id == from) device = d.name;
+    m_reader->offerSyncedPosition(p, device.isEmpty() ? tr("another device") : device);
+}
+
 void MainWindow::closeEvent(QCloseEvent* e)
 {
     if (m_interactive) startupTrace("closing: book");
     m_reader->closeBook();
     if (m_interactive) startupTrace("closing: settings");
     saveSettingsNow();
+    // The last place and notes go to the other devices before the app closes (6 seconds at most).
+    if (m_sync && m_googleAccount->signedIn() && m_settings.syncAuto) {
+        QEventLoop wait;
+        const auto done = connect(m_sync, &core::SyncController::finished, &wait, &QEventLoop::quit);
+        m_sync->syncNow();
+        if (m_sync->isRunning()) {
+            QTimer::singleShot(6000, &wait, &QEventLoop::quit);
+            wait.exec();
+        }
+        disconnect(done);
+    }
     if (m_interactive) startupTrace("closing: done");
     e->accept();
 }

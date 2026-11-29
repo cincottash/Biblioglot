@@ -131,10 +131,14 @@ jobs:
           ls -l mupdf/build/freereader/*.a
 
       - name: Build the .exe (one self-contained file)
+        # Google sign-in for Sync: the Desktop client, from the repository's secrets (empty: built without it).
+        env:
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSTATIC_BUILD=ON \
             -DCMAKE_PREFIX_PATH=/ucrt64/qt6-static -DRELEASE_VERSION=${{ needs.version.outputs.version }} \
-            -DMUPDF_DIR="$PWD/mupdf"
+            -DMUPDF_DIR="$PWD/mupdf" -DGOOGLE_CLIENT_ID="$GOOGLE_CLIENT_ID" -DGOOGLE_CLIENT_SECRET="$GOOGLE_CLIENT_SECRET"
           cmake --build build
           # Every format library linked in: 7-Zip and RAR comics, PDF and XPS, DjVu, CHM.
           for f in HAVE_LIBARCHIVE HAVE_MUPDF HAVE_DJVU HAVE_CHMLIB; do
@@ -228,9 +232,13 @@ jobs:
           ls -l mupdf/build/freereader/*.a
 
       - name: Build
+        # Google sign-in for Sync: the Desktop client, from the repository's secrets (empty: built without it).
+        env:
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DRELEASE_VERSION=${{ needs.version.outputs.version }} \
-            -DMUPDF_DIR="$PWD/mupdf"
+            -DMUPDF_DIR="$PWD/mupdf" -DGOOGLE_CLIENT_ID="$GOOGLE_CLIENT_ID" -DGOOGLE_CLIENT_SECRET="$GOOGLE_CLIENT_SECRET"
           cmake --build build
           # Every format library: 7-Zip and RAR comics, WebP pages, PDF and XPS, DjVu, CHM.
           for f in HAVE_LIBARCHIVE HAVE_WEBP HAVE_MUPDF HAVE_DJVU HAVE_CHMLIB; do

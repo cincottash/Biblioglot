@@ -142,6 +142,17 @@ void SettingsDialog::showTab(Tab tab)
     if (tab == AudioTab) fillVoices();
 }
 
+void SettingsDialog::setSyncPanel(QWidget* panel)
+{
+    if (m_syncPanel || !panel) return;
+    m_syncPanel = panel;
+    auto* scroll = new QScrollArea;
+    scroll->setWidget(panel);
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
+    m_tabs->insertTab(int(SyncTab), scroll, tr("Sync"));
+}
+
 void SettingsDialog::begin()
 {
     m_before = std::make_shared<Settings>(m_settings);

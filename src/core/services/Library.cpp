@@ -1,5 +1,6 @@
 #include "Library.h"
 #include "Importer.h"
+#include "Sync.h"
 
 #include "core/format/Book.h"
 
@@ -16,7 +17,7 @@ namespace core {
 
 namespace {
 
-constexpr int kSchemaVersion = 9;
+constexpr int kSchemaVersion = 10;
 
 QString nowIso() { return QDateTime::currentDateTimeUtc().toString(Qt::ISODate); }
 
@@ -200,7 +201,12 @@ bool Library::open(const QString& databaseFile, QString* error)
         // before 2026-11-24 is English: English was the only reader language until then.
         if (!run("ALTER TABLE words ADD COLUMN meaning_language TEXT NOT NULL DEFAULT 'en'")) return false;
     }
+    if (version < 10) {
+        // Sync between devices (Sync.h): change times, tombstones, the device's id, other devices' reading time.
+        if (!sync::installSchema(db, error)) return false;
+    }
     if (version < kSchemaVersion) q.exec(QStringLiteral("PRAGMA user_version=%1").arg(kSchemaVersion));
+    sync::resetApplying(db);
     m_open = true;
     return true;
 }
@@ -330,14 +336,23 @@ int Library::bookIdForPath(const QString& path) const
     return q.exec() && q.next() ? q.value(0).toInt() : 0;
 }
 
-QList<LibraryBook> Library::books() const
+QList<LibraryBook> Library::books(bool withElsewhere) const
 {
     QList<LibraryBook> out;
     if (!m_open) return out;
     QSqlQuery q(QSqlDatabase::database(m_connection));
-    if (!q.exec(QString::fromLatin1(kBookColumns))) return out;
+    if (!q.exec(QString::fromLatin1(kBookColumns) + (withElsewhere ? QString() : QStringLiteral("WHERE b.path NOT LIKE 'sync:%'")))) return out;
     while (q.next()) out << readBook(q);
     return out;
+}
+
+QString Library::contentHash(int bookId) const
+{
+    if (!m_open) return {};
+    QSqlQuery q(QSqlDatabase::database(m_connection));
+    q.prepare(QStringLiteral("SELECT content_hash FROM books WHERE id=?"));
+    q.addBindValue(bookId);
+    return q.exec() && q.next() ? q.value(0).toString() : QString();
 }
 
 QList<LibraryBook> Library::recentBooks(int limit) const
@@ -345,7 +360,8 @@ QList<LibraryBook> Library::recentBooks(int limit) const
     QList<LibraryBook> out;
     if (!m_open) return out;
     QSqlQuery q(QSqlDatabase::database(m_connection));
-    q.prepare(QString::fromLatin1(kBookColumns) + QStringLiteral("WHERE b.last_opened IS NOT NULL ORDER BY b.last_opened DESC LIMIT ?"));
+    q.prepare(QString::fromLatin1(kBookColumns) +
+              QStringLiteral("WHERE b.last_opened IS NOT NULL AND b.path NOT LIKE 'sync:%' ORDER BY b.last_opened DESC LIMIT ?"));
     q.addBindValue(limit);
     if (!q.exec()) return out;
     while (q.next()) out << readBook(q);
@@ -407,7 +423,11 @@ void Library::savePosition(int bookId, const SavedPosition& pos)
     QSqlQuery q(QSqlDatabase::database(m_connection));
     q.prepare(QStringLiteral("INSERT INTO positions (book_id, spine, offset, cfi, progress, updated, page_label, page_count) VALUES (?,?,?,?,?,?,?,?) "
                              "ON CONFLICT(book_id) DO UPDATE SET spine=excluded.spine, offset=excluded.offset, cfi=excluded.cfi, "
-                             "progress=excluded.progress, updated=excluded.updated, page_label=excluded.page_label, page_count=excluded.page_count"));
+                             "progress=excluded.progress, updated=excluded.updated, page_label=excluded.page_label, page_count=excluded.page_count "
+                             // The same place again changes nothing (for Sync, it isn't a newer place).
+                             "WHERE positions.spine<>excluded.spine OR positions.offset<>excluded.offset OR positions.cfi IS NOT excluded.cfi "
+                             "OR positions.progress IS NOT excluded.progress OR positions.page_label IS NOT excluded.page_label "
+                             "OR positions.page_count IS NOT excluded.page_count"));
     q.addBindValue(bookId);
     q.addBindValue(pos.position.spine);
     q.addBindValue(pos.position.offset);

@@ -64,7 +64,10 @@ public:
     int duplicateOf(const QString& path, const BookMetadata& meta, const QByteArray& contentHash);
     QSet<QString> bookPaths() const;   // every book's file, and the copies already found (canonical paths)
     void rememberDuplicate(const QString& path, int bookId);   // a folder check reads it no more
-    QList<LibraryBook> books() const;
+    // The books in the library. A book another device has and this one doesn't (Sync: its file isn't here yet,
+    // its path "sync:<fingerprint>.<ext>") only with `withElsewhere`.
+    QList<LibraryBook> books(bool withElsewhere = false) const;
+    QString contentHash(int bookId) const;   // the file's SHA-256 (hex), empty when not known yet
     QList<LibraryBook> recentBooks(int limit) const;   // opened books, most recent first
     LibraryBook book(int id) const;
     int bookIdForPath(const QString& path) const;

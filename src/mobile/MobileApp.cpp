@@ -1,5 +1,6 @@
 #include "MobileApp.h"
 
+#include "AndroidSignIn.h"
 #include "AndroidSystem.h"
 #include "BookPage.h"
 
@@ -18,6 +19,9 @@
 #include "core/services/LibrarySearch.h"
 #include "core/services/Secrets.h"
 #include "core/services/Statistics.h"
+#include "core/services/GoogleAccount.h"
+#include "core/services/GoogleDrive.h"
+#include "core/services/SyncController.h"
 #include "core/services/WordLog.h"
 #include "core/practice/Answer.h"
 #include "core/translate/AiProviders.h"
@@ -366,6 +370,167 @@ MobileApp::MobileApp(const QString& dataFolder, QObject* parent) : QObject(paren
     m_alongsideTimer.setSingleShot(true);
     m_alongsideTimer.setInterval(250);
     connect(&m_alongsideTimer, &QTimer::timeout, this, &MobileApp::refreshAlongside);
+
+    // Sync with the user's own Google Drive (Settings > Sync): Google Play services signs in on the phone; a desktop
+    // build of this app (the tests) signs in through the browser, as the desktop app does.
+#ifdef Q_OS_ANDROID
+    m_androidAccount = new AndroidSignIn(m_net, this);
+    m_account = m_androidAccount;
+    connect(m_androidAccount, &AndroidSignIn::signInFinished, this, [this](bool ok, const QString& error) {
+        m_syncProblem = ok ? QString() : error;
+        emit syncChanged();
+        if (ok) syncNow();
+    });
+    const QString platform = QStringLiteral("android");
+    QString name = AndroidSignIn::deviceName();
+#else
+    m_desktopAccount = new core::google::DesktopSignIn(m_net, this);
+    m_account = m_desktopAccount;
+    connect(m_desktopAccount, &core::google::DesktopSignIn::signInFinished, this, [this](bool ok, const QString& error) {
+        m_syncProblem = ok ? QString() : error;
+        emit syncChanged();
+        if (ok) syncNow();
+    });
+    const QString platform = QStringLiteral("phone-test");
+    QString name;
+#endif
+    if (!m_settings.syncDeviceName.trimmed().isEmpty()) name = m_settings.syncDeviceName.trimmed();
+    if (name.isEmpty()) name = tr("Phone");
+    m_openBrowser = [this](const QUrl& url) {
+        if (!m_quiet) QDesktopServices::openUrl(url);
+    };
+    m_drive = new core::google::DriveAppFolder(m_net, m_account, this);
+    m_sync = new core::SyncController(m_library.get(), m_drive, this);
+    m_sync->engine().setDevice(name, platform);
+    connect(m_account, &core::google::AccessTokens::signedInChanged, this, &MobileApp::syncChanged);
+    connect(m_sync, &core::SyncController::runningChanged, this, &MobileApp::syncChanged);
+    connect(m_sync, &core::SyncController::finished, this, &MobileApp::onSynced);
+    m_syncTimer = new QTimer(this);
+    m_syncTimer->setInterval(5 * 60 * 1000);
+    connect(m_syncTimer, &QTimer::timeout, this, &MobileApp::syncIfAutomatic);
+    m_syncTimer->start();
+}
+
+QVariantMap MobileApp::syncInfo() const
+{
+    QVariantMap m;
+#ifdef Q_OS_ANDROID
+    const bool configured = true;   // Google Play services knows the app by its package and signature
+    const bool signingIn = m_androidAccount && m_androidAccount->isSigningIn();
+#else
+    const bool configured = core::google::isConfigured();
+    const bool signingIn = m_desktopAccount && m_desktopAccount->isSigningIn();
+#endif
+    const bool in = m_account && m_account->signedIn();
+    m[QStringLiteral("configured")] = configured;
+    m[QStringLiteral("signedIn")] = in;
+    m[QStringLiteral("signingIn")] = signingIn;
+    m[QStringLiteral("account")] = m_settings.syncAccountEmail;
+    m[QStringLiteral("running")] = m_sync && m_sync->isRunning();
+    m[QStringLiteral("auto")] = m_settings.syncAuto;
+    m[QStringLiteral("problem")] = m_syncProblem;
+    QString last;
+    if (in && m_sync) {
+        if (m_sync->isRunning()) last = tr("Syncing…");
+        else if (!m_sync->lastError().isEmpty()) last = tr("The last sync didn't finish: %1").arg(m_sync->lastError());
+        else if (m_sync->lastSynced().isValid())
+            last = tr("Last synced at %1.").arg(QLocale().toString(m_sync->lastSynced().time(), QLocale::ShortFormat));
+        else last = tr("Not synced yet.");
+    }
+    m[QStringLiteral("last")] = last;
+    return m;
+}
+
+void MobileApp::signInGoogle()
+{
+    m_syncProblem.clear();
+#ifdef Q_OS_ANDROID
+    m_androidAccount->signIn();
+#else
+    m_desktopAccount->signIn(m_openBrowser);
+#endif
+    emit syncChanged();
+}
+
+void MobileApp::signOutGoogle()
+{
+#ifdef Q_OS_ANDROID
+    m_androidAccount->signOut();
+#else
+    m_desktopAccount->signOut();
+#endif
+    m_sync->reset();
+    m_settings.syncAccountName.clear();
+    m_settings.syncAccountEmail.clear();
+    saveSettings();
+    dismissSyncedPlace();
+    emit syncChanged();
+}
+
+void MobileApp::syncNow()
+{
+    if (!m_sync || !m_account || !m_account->signedIn()) return;
+    if (m_settings.syncAccountEmail.isEmpty()) {
+        // Which account it is, for Settings (asked once).
+        QPointer<MobileApp> self(this);
+        m_drive->account([self](const QString& name, const QString& email, const QString& error) {
+            if (!self || !error.isEmpty()) return;
+            self->m_settings.syncAccountName = name;
+            self->m_settings.syncAccountEmail = email;
+            self->saveSettings();
+            emit self->syncChanged();
+        });
+    }
+    savePosition();   // this phone's place goes with it
+    m_sync->syncNow();
+}
+
+void MobileApp::syncIfAutomatic()
+{
+    if (m_settings.syncAuto) syncNow();
+}
+
+void MobileApp::onSynced(const core::sync::MergeResult& r)
+{
+    emit syncChanged();
+    if (!r.changed() && !r.settingsChanged) return;
+    refreshLibrary();
+    emit wordsChanged();
+    if (!m_bookId || !r.booksChanged.contains(m_library->contentHash(m_bookId))) return;
+    emit annotationsChanged();
+    // A newer place in the open book from another device: offered, not jumped to.
+    const QString from = m_sync->engine().positionFrom(m_bookId);
+    core::SavedPosition p;
+    if (from.isEmpty() || !m_library->loadPosition(m_bookId, &p)) return;
+    core::Position at = p.position;
+    if (!p.cfi.isEmpty()) m_engine->positionForCfi(p.cfi, &at);
+    const core::Book* book = m_engine->book();
+    if (!book || at.spine < 0 || at.spine >= int(book->spine.size())) return;
+    const auto ix = m_engine->index();
+    const QString page = ix ? ix->pageLabel(at) : QString();
+    if (at.spine == m_position.spine && (qAbs(at.offset - m_position.offset) < 200 || (ix && page == ix->pageLabel(m_position)))) return;
+    QString device;
+    for (const core::sync::DeviceInfo& d : m_sync->engine().otherDevices())
+        if (d.id == from) device = d.name;
+    if (device.isEmpty()) device = tr("another device");
+    m_syncedTarget = at;
+    m_syncedPlace = QVariantMap{{QStringLiteral("text"), page.isEmpty() ? tr("Go to the Place Read on %1").arg(device)
+                                                                         : tr("Go to Page %1 (Read on %2)").arg(page, device)}};
+    emit syncedPlaceChanged();
+}
+
+void MobileApp::goToSyncedPlace()
+{
+    if (m_syncedTarget.spine >= 0 && m_bookId) jumpTo(m_syncedTarget);
+    dismissSyncedPlace();
+}
+
+void MobileApp::dismissSyncedPlace()
+{
+    m_syncedTarget = {-1, 0};
+    if (m_syncedPlace.isEmpty()) return;
+    m_syncedPlace.clear();
+    emit syncedPlaceChanged();
 }
 
 MobileApp::~MobileApp()
@@ -1053,6 +1218,7 @@ void MobileApp::onOpened()
     }
     m_pendingWord = {};
     m_position = m_start;
+    m_savedAt = m_start;   // the place it opened at: not saved again until the reader moves (Sync)
     m_screenStart = m_screenEnd = {-1, 0};
     m_readingMark = readingNow();
     m_pendingReadMs = 0;
@@ -1069,6 +1235,8 @@ void MobileApp::onOpened()
     emit lookChanged();      // the book's and its language's own text settings
     emit bookOpened();
     startSpeechEngine();     // ready by the time Listen or Hear Pronunciation is tapped
+    dismissSyncedPlace();
+    syncIfAutomatic();       // a later place read on another device is offered once it arrives
 }
 
 void MobileApp::closeBook()
@@ -1076,6 +1244,8 @@ void MobileApp::closeBook()
     if (!m_bookId) return;
     creditReading(false, 0);
     savePosition();
+    dismissSyncedPlace();
+    QTimer::singleShot(0, this, &MobileApp::syncIfAutomatic);   // the book's last place, to the other devices
     m_readingMark = 0;
     m_engine->close();
     m_bookId = 0;
@@ -1215,12 +1385,20 @@ void MobileApp::setAppActive(bool active)
     } else if (m_bookId) {
         m_readingMark = readingNow();
     }
+    // Sync: what was read elsewhere arrives when the app comes back; what was read here leaves when it goes.
+    syncIfAutomatic();
 }
 
 void MobileApp::savePosition()
 {
     flushReading();
     if (!m_bookId || !m_library || !m_engine->isOpen()) return;
+    // Only a place moved to is saved (as on the desktop): the place the book opened at, or saved last, still on the
+    // screen isn't news that would beat a later place read on another device.
+    const bool stillShowing = m_savedAt.spine >= 0 && m_savedAt.spine == m_screenStart.spine && m_savedAt.offset >= m_screenStart.offset &&
+                              (m_screenEnd.spine != m_screenStart.spine || m_savedAt.offset < m_screenEnd.offset);
+    if (stillShowing) return;
+    m_savedAt = m_position;
     core::SavedPosition s;
     s.position = m_position;
     s.cfi = m_engine->cfiFor(m_position);
@@ -1881,6 +2059,8 @@ QVariantMap MobileApp::options() const
     const Settings& s = m_settings;
     return {{QStringLiteral("useGemini"), s.useGemini},
             {QStringLiteral("geminiExplainOnly"), s.geminiExplainOnly},
+            {QStringLiteral("syncAuto"), s.syncAuto},
+            {QStringLiteral("syncDeviceName"), s.syncDeviceName},
             {QStringLiteral("geminiModel"), s.geminiModel.isEmpty() ? QString::fromLatin1(core::GeminiProvider::kDefaultModel) : s.geminiModel},
             {QStringLiteral("geminiWaitSec"), s.geminiWaitMs / 1000.0},
             {QStringLiteral("useDictionary"), s.useDictionary},
@@ -1976,6 +2156,13 @@ void MobileApp::setOption(const QString& key, const QVariant& value)
     Settings& s = m_settings;
     if (key == QLatin1String("useGemini")) s.useGemini = value.toBool();
     else if (key == QLatin1String("geminiExplainOnly")) s.geminiExplainOnly = value.toBool();
+    else if (key == QLatin1String("syncAuto")) {
+        s.syncAuto = value.toBool();
+        emit syncChanged();
+    } else if (key == QLatin1String("syncDeviceName")) {
+        s.syncDeviceName = value.toString().trimmed();
+        if (m_sync && !s.syncDeviceName.isEmpty()) m_sync->engine().setDevice(s.syncDeviceName, m_sync->engine().device().platform);
+    }
     else if (key == QLatin1String("geminiModel")) {
         const QString v = value.toString().trimmed();
         s.geminiModel = v == QLatin1String(core::GeminiProvider::kDefaultModel) ? QString() : v;

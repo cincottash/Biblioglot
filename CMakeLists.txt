@@ -133,6 +133,10 @@ add_library(freereader_core STATIC
     src/core/services/Statistics.cpp
     src/core/services/KindleImport.cpp
     src/core/services/KindleApply.cpp
+    src/core/services/Sync.cpp
+    src/core/services/GoogleAccount.cpp
+    src/core/services/GoogleDrive.cpp
+    src/core/services/SyncController.cpp
     src/core/practice/Scheduler.cpp
     src/core/practice/Answer.cpp
     src/core/practice/Session.cpp
@@ -148,6 +152,14 @@ add_library(freereader_core STATIC
     src/core/translate/LanguagePacks.cpp
 )
 target_include_directories(freereader_core PUBLIC src)
+# Google sign-in for Sync: Biblioglot's Desktop client in Google Cloud, passed in by the release workflow (from the
+# repository's secrets) or a local build's -D options; never written in the code. Without it, Sync says so.
+set(GOOGLE_CLIENT_ID "" CACHE STRING "Google sign-in client id (Desktop app) for Sync")
+set(GOOGLE_CLIENT_SECRET "" CACHE STRING "Google sign-in client secret (Desktop app) for Sync")
+if(GOOGLE_CLIENT_ID)
+    set_source_files_properties(src/core/services/GoogleAccount.cpp PROPERTIES COMPILE_DEFINITIONS
+        "BIBLIOGLOT_GOOGLE_CLIENT_ID=\"${GOOGLE_CLIENT_ID}\";BIBLIOGLOT_GOOGLE_CLIENT_SECRET=\"${GOOGLE_CLIENT_SECRET}\"")
+endif()
 target_compile_definitions(freereader_core PUBLIC APP_NAME="${APP_NAME}" APP_DISPLAY_NAME="${APP_DISPLAY_NAME}" APP_ORG="${APP_ORG}"
     APP_VERSION="${APP_VERSION}")
 target_link_libraries(freereader_core PUBLIC Qt6::Gui Qt6::Sql Qt6::Concurrent Qt6::Network ZLIB::ZLIB)

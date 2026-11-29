@@ -50,6 +50,10 @@ void fields(Settings& s, F&& f)
     f("use_lm_studio", s.useLmStudio);
     f("lm_studio_address", s.lmStudioAddress);
     f("lm_studio_model", s.lmStudioModel);
+    f("sync_auto", s.syncAuto);
+    f("sync_device_name", s.syncDeviceName);
+    f("sync_account_name", s.syncAccountName);
+    f("sync_account_email", s.syncAccountEmail);
     f("use_dictionary", s.useDictionary);
     f("use_offline_translator", s.useOfflineTranslator);
     f("reader_language", s.readerLanguage);

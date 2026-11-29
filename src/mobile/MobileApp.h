@@ -48,6 +48,15 @@ class SavedWords;
 class TranslationService;
 class WordLog;
 struct ImportedBook;
+class SyncController;
+namespace google {
+class AccessTokens;
+class DesktopSignIn;
+class DriveAppFolder;
+}
+namespace sync {
+struct MergeResult;
+}
 }
 
 // The library's books as the library screen shows them (the desktop's rules): the filter (all, reading,
@@ -116,6 +125,10 @@ class MobileApp : public QObject {
     // Words > Translate (the desktop's Practice > Translate): text, from, to, loading, translation, alternatives,
     // partOfSpeech, lemma, source, provider, nothing (why there's no answer), askGemini, canAdd, added.
     Q_PROPERTY(QVariantMap translation READ translation NOTIFY typedTranslationChanged)
+    // Sync (Settings > Sync): configured, signedIn, signingIn, account, running, last, problem, auto.
+    Q_PROPERTY(QVariantMap sync READ syncInfo NOTIFY syncChanged)
+    // A newer place in the open book from another device: text ("Go to Page 52 (Read on PC)"); empty: none.
+    Q_PROPERTY(QVariantMap syncedPlace READ syncedPlace NOTIFY syncedPlaceChanged)
     Q_PROPERTY(int textSize READ textSize WRITE setTextSize NOTIFY lookChanged)
     Q_PROPERTY(int margins READ margins WRITE setMargins NOTIFY lookChanged)
     Q_PROPERTY(QString theme READ theme WRITE setTheme NOTIFY lookChanged)
@@ -205,6 +218,20 @@ public:
     Q_INVOKABLE void translateText(const QString& text, const QString& from, const QString& to, bool askGemini = false);
     Q_INVOKABLE void addTranslationToWordList();   // a word or short phrase translated into the reader's language
     Q_INVOKABLE void hearIn(const QString& text, const QString& language);
+
+    // Sync with the user's own Google Drive (the same as the desktop's): sign in (Google Play services on the phone),
+    // Sync Now, and on its own when the app comes to the front or goes to the back, when a book opens or closes,
+    // and every 5 minutes.
+    QVariantMap syncInfo() const;
+    QVariantMap syncedPlace() const { return m_syncedPlace; }
+    Q_INVOKABLE void signInGoogle();
+    Q_INVOKABLE void signOutGoogle();
+    Q_INVOKABLE void syncNow();
+    Q_INVOKABLE void goToSyncedPlace();
+    Q_INVOKABLE void dismissSyncedPlace();
+    core::SyncController* syncController() const { return m_sync; }
+    // Off Android (tests): where Sign In With Google opens Google's page.
+    void setBrowserForTests(std::function<void(const QUrl&)> open) { m_openBrowser = std::move(open); }
 
     // Adding a book: the file is copied into the app's own folder (a phone's file picker gives access only for a
     // while), then read like on the desktop.
@@ -470,6 +497,8 @@ signals:
     void locationChanged();
     void lookupChanged();
     void typedTranslationChanged();   // Words > Translate's answer
+    void syncChanged();
+    void syncedPlaceChanged();
     void lookChanged();
     void translationChanged();
     void downloadChanged();
@@ -574,6 +603,7 @@ private:
     QElapsedTimer m_sinceTurn;
     double m_progress = 0;
     core::Position m_start, m_position;
+    core::Position m_savedAt{-1, 0};     // the place saved last (or opened at): only a move from it is saved
     core::Position m_screenEnd{-1, 0};   // the end of what the screen shows (two pages side by side: both)
     core::Position m_screenStart{-1, 0};
     QTimer m_alongsideTimer;             // a quick run of page turns asks once, for the page it stops on
@@ -588,6 +618,19 @@ private:
     int m_translateId = -1;
     QVariantMap m_translation;
     core::TranslationResult m_translated;
+    // Sync.
+    void syncIfAutomatic();
+    void onSynced(const core::sync::MergeResult& r);
+    core::google::AccessTokens* m_account = nullptr;        // AndroidSignIn on the phone, DesktopSignIn elsewhere
+    class AndroidSignIn* m_androidAccount = nullptr;
+    core::google::DesktopSignIn* m_desktopAccount = nullptr;
+    core::google::DriveAppFolder* m_drive = nullptr;
+    core::SyncController* m_sync = nullptr;
+    QTimer* m_syncTimer = nullptr;
+    QString m_syncProblem;
+    QVariantMap m_syncedPlace;
+    core::Position m_syncedTarget{-1, 0};
+    std::function<void(const QUrl&)> m_openBrowser;
     QVariantMap m_lookup;
     QTextToSpeech* m_speech = nullptr;   // made on first use
     int m_practiceBook = 0;              // this session's "Words From" (0: every book)

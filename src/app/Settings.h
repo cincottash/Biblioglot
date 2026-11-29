@@ -55,6 +55,11 @@ struct Settings {
     bool useLmStudio = true;
     QString lmStudioAddress = QStringLiteral("http://localhost:1234");
     QString lmStudioModel;            // empty: whichever model is loaded in LM Studio
+    // Sync (Settings > Sync): on its own at the start, when a book opens or closes, every few minutes and on quitting,
+    // once signed in with Google. The account's name and address are kept only to show which one is signed in.
+    bool syncAuto = true;
+    QString syncDeviceName;           // empty: this computer's name
+    QString syncAccountName, syncAccountEmail;
     bool useDictionary = true;        // the offline dictionary, when one is installed
     bool useOfflineTranslator = true; // the offline sentence translator (Bergamot), when downloaded
 

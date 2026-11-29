@@ -297,6 +297,17 @@ ReaderView::ReaderView(core::BookEngine* engine, core::Library* library, Setting
     m_backChip->setFocusPolicy(Qt::NoFocus);
     m_backChip->hide();
     m_backChip->setProperty("testId", "backChip");
+    m_syncChip = new QPushButton(m_pages);
+    m_syncChip->setObjectName(QStringLiteral("Chip"));
+    m_syncChip->setCursor(Qt::PointingHandCursor);
+    m_syncChip->setFocusPolicy(Qt::NoFocus);
+    m_syncChip->hide();
+    m_syncChip->setProperty("testId", "syncChip");
+    connect(m_syncChip, &QPushButton::clicked, this, [this] {
+        m_syncChip->hide();
+        if (m_syncTarget.spine >= 0) jumpTo(m_syncTarget);
+        m_pages->setFocus();
+    });
     m_note = new NotePopup(m_pages);
     m_translate = new TranslationPopup(m_pages);
     connect(m_translate, &TranslationPopup::settingsRequested, this, [this] {
@@ -638,6 +649,7 @@ void ReaderView::showBook(int bookId, const core::Position& start)
     m_pendingChars = 0;
     m_history.clear();
     m_backChip->hide();
+    m_syncChip->hide();
     m_note->hide();
     const core::Book* book = m_engine->book();
     m_title->setText(book ? book->metadata.title : QString());
@@ -656,6 +668,7 @@ void ReaderView::showBook(int bookId, const core::Position& start)
     applyReadingOptions();
     m_pages->setRightToLeft(pagesRightToLeft());
     m_lastShown = start;
+    m_savedAt = start;   // the place it opened at: not saved again until the reader moves
     m_sinceTurn.start();
     m_pages->setPosition(start);
     if (m_engine->index()) onIndexReady();
@@ -851,8 +864,15 @@ void ReaderView::savePosition()
 {
     flushReading();
     if (!m_bookId || !m_library) return;
+    // Only a place moved to is saved: the place the book opened at (or that was saved last) still on the screen is
+    // not news. Saved again, it would count as read now and beat a later place read on another device (Sync).
+    const core::Position a = m_pages->screenStart(), e = m_pages->screenEnd();
+    const bool stillShowing = m_savedAt.spine >= 0 && m_savedAt.spine == a.spine && m_savedAt.offset >= a.offset &&
+                              (e.spine != a.spine || m_savedAt.offset < e.offset);
+    if (stillShowing) return;
     core::SavedPosition s;
     s.position = m_pages->position();
+    m_savedAt = s.position;
     s.cfi = m_engine->cfiFor(s.position);
     const auto ix = m_engine->index();
     s.progress = ix ? ix->fraction(s.position) : 0;
@@ -907,10 +927,32 @@ void ReaderView::placeBackChip()
     m_backChip->raise();
 }
 
+void ReaderView::offerSyncedPosition(const core::SavedPosition& p, const QString& device)
+{
+    core::Position at = p.position;
+    if (!p.cfi.isEmpty()) m_engine->positionForCfi(p.cfi, &at);
+    const core::Book* book = m_engine->book();
+    if (!book || at.spine < 0 || at.spine >= int(book->spine.size())) return;
+    // Already there (the same page or very near it): nothing to offer.
+    const auto ix = m_engine->index();
+    const core::Position here = m_pages->position();
+    const QString page = ix ? ix->pageLabel(at) : QString();
+    if (at.spine == here.spine && qAbs(at.offset - here.offset) < 200) return;
+    if (ix && page == ix->pageLabel(here)) return;
+    m_syncTarget = at;
+    m_syncChip->setText(page.isEmpty() ? tr("Go to the Place Read on %1").arg(device) : tr("Go to Page %1 (Read on %2)").arg(page, device));
+    m_syncChip->setToolTip(tr("Where you were reading this book on %1").arg(device));
+    m_syncChip->adjustSize();
+    m_syncChip->move((m_pages->width() - m_syncChip->width()) / 2, 8);
+    m_syncChip->show();
+    m_syncChip->raise();
+}
+
 void ReaderView::resizeEvent(QResizeEvent* e)
 {
     QWidget::resizeEvent(e);
     if (m_backChip->isVisible()) placeBackChip();
+    if (m_syncChip->isVisible()) m_syncChip->move((m_pages->width() - m_syncChip->width()) / 2, 8);
 }
 
 void ReaderView::nextChapter()

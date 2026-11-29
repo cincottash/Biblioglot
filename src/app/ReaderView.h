@@ -58,6 +58,7 @@ struct SearchHit;
 struct TranslationResult;
 struct WordPlace;
 class ReadingLog;
+struct SavedPosition;
 }
 
 class ReaderView : public QWidget {
@@ -109,6 +110,10 @@ public:
     // The offline dictionaries the Dictionary card reads (definitions first, then translating ones).
     void setDictionaries(const QList<core::OfflineDictionary*>& d) { m_dictionaries = d; }
     int bookId() const { return m_bookId; }
+    // Sync brought a newer place in this book from another device: a chip at the top of the page offers it ("Go to
+    // Page 52, Read on Galaxy"); nothing moves on its own. Hidden when the place is the one showing.
+    void offerSyncedPosition(const core::SavedPosition& p, const QString& device);
+    QPushButton* syncChip() const { return m_syncChip; }
 
     // Highlights, notes, bookmarks (phase 4).
     void setAnnotations(core::Annotations* a) { m_notes = a; }
@@ -336,6 +341,9 @@ private:
     PageView* m_pages;
     FooterBar* m_footer;
     QPushButton* m_backChip;
+    QPushButton* m_syncChip = nullptr;
+    core::Position m_syncTarget{-1, 0};
+    core::Position m_savedAt{-1, 0};   // the place saved last (or opened at)
     NotePopup* m_note;
     TranslationPopup* m_translate;
     DictionaryPopup* m_dictCard;

@@ -56,7 +56,9 @@ Statistics computeStatistics(Library* library, const QDate& today, int dayCount)
 
     // Reading.
     QSqlQuery q(db);
-    if (q.exec(QStringLiteral("SELECT book_id, day, seconds, pages FROM reading_log"))) {
+    // This device's reading time and the other devices' (synced: each device sends its own log).
+    if (q.exec(QStringLiteral("SELECT book_id, day, seconds, pages FROM reading_log "
+                              "UNION ALL SELECT book_id, day, seconds, pages FROM reading_log_remote"))) {
         QHash<QDate, int> secondsByDay;
         while (q.next()) {
             const int book = q.value(0).toInt();

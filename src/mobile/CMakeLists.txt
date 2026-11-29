@@ -7,6 +7,7 @@ qt_add_executable(freereader_mobile
     MobileApp.cpp
     BookPage.cpp
     AndroidSystem.cpp
+    AndroidSignIn.cpp
     ../app/Settings.cpp
     ../app/Appearance.cpp
     ../app/ThemeCore.cpp
@@ -17,6 +18,8 @@ set_target_properties(freereader_mobile PROPERTIES OUTPUT_NAME FreeReaderMobile)
 if(ANDROID)
     # The Android app is a library loaded by Qt's Java launcher; its name is the package's library.
     set_target_properties(freereader_mobile PROPERTIES OUTPUT_NAME FreeReader)
+    # Google's consent screen returns to the app through Qt's activity results (Sync's sign-in, AndroidSignIn.cpp).
+    target_link_libraries(freereader_mobile PRIVATE Qt6::CorePrivate)
 endif()
 
 qt_add_qml_module(freereader_mobile
