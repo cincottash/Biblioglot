@@ -429,6 +429,7 @@ ReaderView::ReaderView(core::BookEngine* engine, core::Library* library, Setting
         m_notes->remove(id);
         refreshAnnotations();
     });
+    connect(m_notebook, &NotebookPanel::recentlyDeletedRequested, this, &ReaderView::recentlyDeletedRequested);
     connect(m_notebook, &NotebookPanel::exportRequested, this, [this] {
         if (!m_interactive || !m_bookId) return;
         const QString name = m_title->text().isEmpty() ? tr("Notebook") : m_title->text();
@@ -669,6 +670,7 @@ void ReaderView::showBook(int bookId, const core::Position& start)
     m_pages->setRightToLeft(pagesRightToLeft());
     m_lastShown = start;
     m_savedAt = start;   // the place it opened at: not saved again until the reader moves
+    m_turnsHere = kTurnsToRead;   // opened where it was read: reading on from there
     m_sinceTurn.start();
     m_pages->setPosition(start);
     if (m_engine->index()) onIndexReady();
@@ -822,6 +824,7 @@ void ReaderView::onPositionChanged(const core::Position& p, bool byTurn)
     }
     // Reading statistics: the time on the page just left, and a page read when it was a forward turn.
     creditReading(byTurn && m_lastShown < p, m_lastScreenChars);
+    if (byTurn && m_lastShown < p) ++m_turnsHere;   // reading here: the place counts as read after a few turns
     if (m_bilingual->isVisible()) m_bilingualTimer.start();
     m_sinceTurn.restart();
     m_lastShown = p;
@@ -872,6 +875,7 @@ void ReaderView::savePosition()
     if (stillShowing) return;
     core::SavedPosition s;
     s.position = m_pages->position();
+    s.read = m_turnsHere >= kTurnsToRead;   // a place only jumped to stays on this computer
     m_savedAt = s.position;
     s.cfi = m_engine->cfiFor(s.position);
     const auto ix = m_engine->index();
@@ -889,9 +893,20 @@ void ReaderView::jumpTo(const core::Position& p)
     if (here != p) {
         m_history.push_back(here);
         if (m_history.size() > 50) m_history.erase(m_history.begin());
+        m_turnsHere = 0;   // jumped: not read here until pages are turned
     }
     m_note->hide();
     m_pages->setPosition(p);
+    placeBackChip();
+}
+
+void ReaderView::offerReturn(const core::SavedPosition& saved)
+{
+    core::Position at = saved.position;
+    if (!saved.cfi.isEmpty()) m_engine->positionForCfi(saved.cfi, &at);
+    const core::Book* book = m_engine->book();
+    if (!book || at.spine < 0 || at.spine >= int(book->spine.size()) || at == m_pages->position()) return;
+    m_history.push_back(at);
     placeBackChip();
 }
 
@@ -906,6 +921,7 @@ void ReaderView::goBack()
     if (m_history.empty()) return;
     const core::Position p = m_history.back();
     m_history.pop_back();
+    m_turnsHere = 0;   // a place to read on from once pages are turned (it may have been a jump too)
     m_pages->setPosition(p);
     placeBackChip();
     m_pages->setFocus();
@@ -939,6 +955,7 @@ void ReaderView::offerSyncedPosition(const core::SavedPosition& p, const QString
     const QString page = ix ? ix->pageLabel(at) : QString();
     if (at.spine == here.spine && qAbs(at.offset - here.offset) < 200) return;
     if (ix && page == ix->pageLabel(here)) return;
+    if (at < here) return;   // behind the page showing: the furthest place read is the one that counts
     m_syncTarget = at;
     m_syncChip->setText(page.isEmpty() ? tr("Go to the Place Read on %1").arg(device) : tr("Go to Page %1 (Read on %2)").arg(page, device));
     m_syncChip->setToolTip(tr("Where you were reading this book on %1").arg(device));
@@ -960,6 +977,7 @@ void ReaderView::nextChapter()
     const auto ix = m_engine->index();
     const core::Position pos = m_pages->position();
     if (!ix) {
+        m_turnsHere = 0;
         m_pages->setPosition({pos.spine + 1, 0});
         return;
     }
@@ -979,6 +997,7 @@ void ReaderView::previousChapter()
     const auto ix = m_engine->index();
     const core::Position pos = m_pages->position();
     if (!ix) {
+        m_turnsHere = 0;
         m_pages->setPosition({qMax(0, pos.spine - 1), 0});
         return;
     }
@@ -1798,6 +1817,7 @@ ReaderView::KindleResult ReaderView::importKindle(const core::KindlePlan& plan, 
     target.chapterTitle = [this](const core::Position& p) { return chapterTitleAt(p); };
     KindleResult res = core::applyKindlePlan(plan, options, target);
     if (options.moveToLastRead && plan.lastRead.spine >= 0) {
+        m_turnsHere = kTurnsToRead;   // where the Kindle was read: a place read
         m_pages->setPosition(plan.lastRead);
         savePosition();
         res.moved = true;

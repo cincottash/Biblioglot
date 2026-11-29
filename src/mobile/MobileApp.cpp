@@ -522,6 +522,31 @@ QVariantMap MobileApp::syncInfo() const
         else last = tr("Not synced yet.");
     }
     m[QStringLiteral("last")] = last;
+    // The guards: deletions held back, and what Undo Last Sync would put back.
+    QStringList held;
+    QString undo;
+    int undoCount = 0;
+    if (m_sync) {
+        for (const core::sync::HeldDeletions& h : m_sync->engine().heldDeletions()) {
+            const QString device = h.deviceName.isEmpty() ? tr("Another device") : h.deviceName;
+            QStringList what;
+            if (h.notes == 1) what << tr("1 highlight, note or bookmark");
+            else if (h.notes > 1) what << tr("%1 highlights, notes and bookmarks").arg(h.notes);
+            if (h.books.size() == 1) what << tr("the book “%1”").arg(h.books.first());
+            else if (h.books.size() > 1) what << tr("%1 books (%2)").arg(h.books.size()).arg(h.books.join(QStringLiteral(", ")));
+            held << tr("%1 deleted %2. They are still here.").arg(device, what.join(tr(" and ")));
+        }
+        const core::sync::LastSyncChanges c = m_sync->engine().lastSyncChanges();
+        undoCount = c.notes;
+        const QString when = QLocale().toString(c.when, QLocale::ShortFormat);
+        if (c.notes == 1) undo = tr("The sync of %1 removed or changed 1 highlight, note or bookmark.").arg(when);
+        else if (c.notes > 1) undo = tr("The sync of %1 removed or changed %2 highlights, notes and bookmarks.").arg(when, QLocale().toString(c.notes));
+        else undo = tr("No sync has removed or changed a highlight, note or bookmark here.");
+    }
+    m[QStringLiteral("held")] = held.join(QLatin1Char('\n'));
+    m[QStringLiteral("undo")] = undo;
+    m[QStringLiteral("canUndo")] = undoCount > 0;
+    m[QStringLiteral("deletionLimit")] = core::sync::SyncEngine::kDeletionLimit;
     // The books moving now ("Uploading Niebla (2 of 9)…"), or the last problem.
     QString books;
     if (in && m_bookFiles) {
@@ -640,6 +665,72 @@ void MobileApp::syncIfAutomatic()
     if (m_settings.syncAuto) syncNow();
 }
 
+void MobileApp::deleteHeld()
+{
+    if (!m_sync) return;
+    m_sync->engine().deleteHeld();
+    notesCameBack();
+}
+
+void MobileApp::keepHeld()
+{
+    if (!m_sync) return;
+    m_sync->engine().keepHeld();
+    notesCameBack();
+}
+
+QString MobileApp::undoLastSync()
+{
+    if (!m_sync) return {};
+    const int n = m_sync->engine().undoLastSync();
+    notesCameBack();
+    return n == 1 ? tr("1 highlight, note or bookmark is back.") : tr("%1 highlights, notes and bookmarks are back.").arg(n);
+}
+
+QVariantList MobileApp::recentlyDeleted() const
+{
+    QVariantList out;
+    for (const core::sync::DeletedNote& n : core::sync::recentlyDeleted(m_library.get())) {
+        QString book = n.bookTitle.isEmpty() ? tr("Unknown book") : n.bookTitle;
+        if (!n.pageLabel.isEmpty()) book += QStringLiteral(" · ") + tr("page %1").arg(n.pageLabel);
+        const QString when = QLocale().toString(n.deleted, QLocale::ShortFormat);
+        out << QVariantMap{{QStringLiteral("uid"), n.uid},
+                           {QStringLiteral("text"), n.kind == core::Annotation::Bookmark ? tr("Bookmark: %1").arg(n.text)
+                                                                                          : QStringLiteral("“%1”").arg(n.text)},
+                           {QStringLiteral("note"), n.note},
+                           {QStringLiteral("book"), book},
+                           {QStringLiteral("deleted"), n.by.isEmpty() ? tr("Deleted %1").arg(when) : tr("Deleted %1 on %2").arg(when, n.by)},
+                           {QStringLiteral("color"), n.color},
+                           {QStringLiteral("canRestore"), n.canRestore}};
+    }
+    return out;
+}
+
+bool MobileApp::restoreDeleted(const QString& uid)
+{
+    const bool ok = core::sync::restoreDeleted(m_library.get(), uid);
+    if (ok) notesCameBack();
+    return ok;
+}
+
+int MobileApp::restoreAllDeleted()
+{
+    int n = 0;
+    for (const core::sync::DeletedNote& d : core::sync::recentlyDeleted(m_library.get()))
+        if (d.canRestore && core::sync::restoreDeleted(m_library.get(), d.uid)) ++n;
+    if (n) notesCameBack();
+    return n;
+}
+
+void MobileApp::notesCameBack()
+{
+    // Highlights restored, kept or deleted: the open book and the library show it, and the other devices get it.
+    refreshLibrary();
+    if (m_bookId) emit annotationsChanged();
+    emit syncChanged();
+    syncIfAutomatic();
+}
+
 void MobileApp::onSynced(const core::sync::MergeResult& r)
 {
     emit syncChanged();
@@ -648,21 +739,17 @@ void MobileApp::onSynced(const core::sync::MergeResult& r)
     emit wordsChanged();
     if (!m_bookId || !r.booksChanged.contains(m_library->contentHash(m_bookId))) return;
     emit annotationsChanged();
-    // A newer place in the open book from another device: offered, not jumped to.
-    const QString from = m_sync->engine().positionFrom(m_bookId);
-    core::SavedPosition p;
-    if (from.isEmpty() || !m_library->loadPosition(m_bookId, &p)) return;
-    core::Position at = p.position;
-    if (!p.cfi.isEmpty()) m_engine->positionForCfi(p.cfi, &at);
+    // A place further on, read on another device since this phone read: offered, not jumped to.
+    const core::sync::PlaceChoice place = core::sync::placeToOpen(m_library.get(), m_bookId);
+    if (!place.found || place.openDevice.isEmpty()) return;
+    core::Position at = place.open.position;
+    if (!place.open.cfi.isEmpty()) m_engine->positionForCfi(place.open.cfi, &at);
     const core::Book* book = m_engine->book();
-    if (!book || at.spine < 0 || at.spine >= int(book->spine.size())) return;
+    if (!book || at.spine < 0 || at.spine >= int(book->spine.size()) || at < m_position) return;
     const auto ix = m_engine->index();
     const QString page = ix ? ix->pageLabel(at) : QString();
     if (at.spine == m_position.spine && (qAbs(at.offset - m_position.offset) < 200 || (ix && page == ix->pageLabel(m_position)))) return;
-    QString device;
-    for (const core::sync::DeviceInfo& d : m_sync->engine().otherDevices())
-        if (d.id == from) device = d.name;
-    if (device.isEmpty()) device = tr("another device");
+    const QString device = place.openDevice;
     m_syncedTarget = at;
     m_syncedPlace = QVariantMap{{QStringLiteral("text"), page.isEmpty() ? tr("Go to the Place Read on %1").arg(device)
                                                                          : tr("Go to Page %1 (Read on %2)").arg(page, device)}};
@@ -1215,6 +1302,7 @@ void MobileApp::importHighlights(const QVariantMap& choices)
     core::KindleResult r = core::applyKindlePlan(*m_kindlePlan, o, t);
     if (o.moveToLastRead && m_kindlePlan->lastRead.spine >= 0) {
         jumpTo(m_kindlePlan->lastRead);
+        m_turnsHere = kTurnsToRead;   // where the Kindle was read: a place read
         r.moved = true;
     }
     const QLocale loc;
@@ -1367,13 +1455,24 @@ void MobileApp::onOpened()
     m_title = book->metadata.title;
     emit directionChanged();
     m_start = {};
-    core::SavedPosition saved;
-    if (m_library && m_library->loadPosition(m_bookId, &saved)) {
-        if (saved.cfi.isEmpty() || !m_engine->positionForCfi(saved.cfi, &m_start)) m_start = saved.position;
+    // The furthest place read, here or on another device since (Sync.h); this phone's own last place, when that is
+    // elsewhere, as Back to Page …
+    const core::sync::PlaceChoice place = core::sync::placeToOpen(m_library.get(), m_bookId);
+    if (place.found) {
+        if (place.open.cfi.isEmpty() || !m_engine->positionForCfi(place.open.cfi, &m_start)) m_start = place.open.position;
     }
     if (m_start.spine < 0 || m_start.spine >= int(book->spine.size())) m_start = {};
+    m_turnsHere = kTurnsToRead;   // opened where it was read: reading on from there
+    core::Position back{-1, 0};
+    if (place.hasBack) {
+        back = place.back.position;
+        if (!place.back.cfi.isEmpty()) m_engine->positionForCfi(place.back.cfi, &back);
+        if (back.spine >= int(book->spine.size()) || back == m_start) back = {-1, 0};
+    }
     // Opened for Show in Book (the Word List): at the word, then the word selected once the page is there.
     if (m_pendingWord.bookId == m_bookId && m_pendingWord.spine >= 0 && m_pendingWord.spine < int(book->spine.size())) {
+        m_turnsHere = 0;
+        back = {-1, 0};
         core::Position p{m_pendingWord.spine, m_pendingWord.start};
         if (!m_pendingWord.cfi.isEmpty()) m_engine->positionForCfi(m_pendingWord.cfi, &p);
         m_start = p;
@@ -1389,6 +1488,10 @@ void MobileApp::onOpened()
     m_pendingPages = 0;
     m_pendingChars = 0;
     forgetHistory();
+    if (back.spine >= 0) {
+        m_history.push_back(back);
+        emit historyChanged();
+    }
     m_footnoteTarget = {-1, 0};
     refreshLibrary();
     emit readingChanged();
@@ -1484,6 +1587,7 @@ void MobileApp::pageMoved(QObject* object)
     // Reading statistics (as the desktop): the time on the screen just left, and a page read on a forward turn.
     creditReading(page->lastMoveWasTurn() && before < page->position(),
                   m_screenEnd.spine == m_screenStart.spine ? qMax(0, m_screenEnd.offset - m_screenStart.offset) : 0);
+    if (page->lastMoveWasTurn() && before < page->position()) ++m_turnsHere;   // reading here
     m_position = page->position();
     m_screenStart = page->screenStart();
     m_screenEnd = page->screenEnd();
@@ -1565,6 +1669,7 @@ void MobileApp::savePosition()
     m_savedAt = m_position;
     core::SavedPosition s;
     s.position = m_position;
+    s.read = m_turnsHere >= kTurnsToRead;   // a place only jumped to stays on this phone
     s.cfi = m_engine->cfiFor(m_position);
     if (const auto ix = m_engine->index()) {
         s.progress = ix->fraction(m_position);
@@ -3246,6 +3351,7 @@ void MobileApp::jumpTo(const core::Position& p)
         m_history.push_back(m_position);
         if (m_history.size() > 50) m_history.erase(m_history.begin());
         emit historyChanged();
+        m_turnsHere = 0;   // jumped: not read here until pages are turned
     }
     emit jumpRequested(p.spine, p.offset);
 }
@@ -3270,6 +3376,7 @@ void MobileApp::goBack()
     const core::Position p = m_history.back();
     m_history.pop_back();
     emit historyChanged();
+    m_turnsHere = 0;   // a place to read on from once pages are turned (it may have been a jump too)
     emit jumpRequested(p.spine, p.offset);
 }
 

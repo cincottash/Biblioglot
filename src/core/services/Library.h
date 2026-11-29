@@ -45,6 +45,9 @@ struct SavedPosition {
     QString cfi;
     double progress = 0;
     QString pageLabel, pageCount;
+    // Reached by reading (pages turned there), not only jumped to. Only a place read goes to the other devices: a book
+    // opened at a random page by accident moves nobody (the owner's request, 2026-11-29).
+    bool read = true;
 };
 
 class Library {
@@ -77,6 +80,8 @@ public:
     bool setPath(int bookId, const QString& path);      // after the file was moved (Locate…)
     void setFinished(int bookId, bool finished);
 
+    // This device's place in a book. A place read (pos.read) is the one Sync sends; a place only jumped to is kept here
+    // until pages are turned there. loadPosition: where this device was last, either kind.
     void savePosition(int bookId, const SavedPosition& pos);
     bool loadPosition(int bookId, SavedPosition* pos) const;
 

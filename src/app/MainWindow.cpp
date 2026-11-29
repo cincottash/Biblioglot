@@ -26,6 +26,7 @@
 #include "core/services/BookFiles.h"
 #include "core/services/WordLog.h"
 #include "SyncPanel.h"
+#include "RecentlyDeletedDialog.h"
 #include <QDesktopServices>
 #include <QEventLoop>
 #include "core/services/Annotations.h"
@@ -55,6 +56,7 @@
 
 #include <utility>
 #include <QMessageBox>
+#include <QPushButton>
 #include <QStandardPaths>
 #include <QGuiApplication>
 #include <QMimeData>
@@ -195,6 +197,7 @@ MainWindow::MainWindow(Settings& settings, core::Library* library, bool interact
     connect(m_reader, &ReaderView::libraryRequested, this, &MainWindow::showLibrary);
     connect(m_reader, &ReaderView::fullScreenRequested, this, &MainWindow::toggleFullScreen);
     connect(m_reader, &ReaderView::translationSettingsRequested, this, [this] { showSettings(SettingsDialog::TranslationTab); });
+    connect(m_reader, &ReaderView::recentlyDeletedRequested, this, &MainWindow::showRecentlyDeleted);
     connect(m_start, &LibraryView::practiceRequested, this, [this] { showPractice(); });
     connect(m_start, &LibraryView::librarySearchRequested, this, [this](const QString& q) { showLibrarySearch(q); });
     connect(m_start, &LibraryView::latestBookmarkRequested, this, &MainWindow::goToLatestBookmark);
@@ -463,6 +466,8 @@ void MainWindow::buildCommands()
     addCommand(QStringLiteral("import-kindle"), tr("Import Highlights…"), QKeySequence(), [this] { importKindle(); }, reading,
                tr("Highlights, notes and bookmarks into this book: from a Kindle (Bookcision's JSON or My Clippings.txt), or "
                   "from a Notebook export (Markdown, plain text, CSV, TSV or JSON)."));
+    addCommand(QStringLiteral("recently-deleted"), tr("Recently Deleted…"), QKeySequence(), [this] { showRecentlyDeleted(); }, {},
+               tr("Highlights, notes and bookmarks deleted here or on your other devices, to restore."));
     addCommand(QStringLiteral("search-book"), tr("Search This Book…"), QKeySequence(Qt::CTRL | Qt::Key_F), [this] {
         m_reader->openSearch(m_reader->pages()->hasSelection() ? m_reader->pages()->selectedText() : QString());
     }, reading, tr("Every place a word or phrase appears, with its page."));
@@ -586,6 +591,7 @@ void MainWindow::buildMenus()
     add(file, "add-folder");
     add(file, "new-collection");
     add(file, "import-kindle");
+    add(file, "recently-deleted");
     file->addSeparator();
     add(file, "library");
     file->addSeparator();
@@ -896,6 +902,8 @@ void MainWindow::ensureSettingsDialog()
         auto* syncPanel = new SyncPanel(m_settings, m_googleAccount, m_sync, [this](const QUrl& url) { m_openBrowser(url); });
         syncPanel->setBookFiles(m_bookFiles);
         connect(syncPanel, &SyncPanel::settingsChanged, this, &MainWindow::saveSettingsSoon);
+        connect(syncPanel, &SyncPanel::recentlyDeletedRequested, this, &MainWindow::showRecentlyDeleted);
+        connect(syncPanel, &SyncPanel::libraryChanged, this, &MainWindow::notesCameBack);
         m_settingsDialog->setSyncPanel(syncPanel);
         // Settings > General > Language > Restart Now: the window again, in the language chosen.
         connect(m_settingsDialog, &SettingsDialog::restartRequested, this, [this] {
@@ -1075,16 +1083,19 @@ void MainWindow::onOpened()
         if (!cover.isEmpty()) m_library->addBook(path, book->metadata, cover);
     }
     core::Position start;
-    core::SavedPosition saved;
-    if (m_library && m_library->loadPosition(id, &saved)) {
+    // The furthest place read, here or on another device since (Sync.h); this computer's own last place, when that is
+    // elsewhere, as Back to Page …
+    const core::sync::PlaceChoice place = core::sync::placeToOpen(m_library, id);
+    if (place.found) {
         // The CFI survives changes to the app and the book file; the stored offset is the fallback.
-        if (saved.cfi.isEmpty() || !m_engine->positionForCfi(saved.cfi, &start)) start = saved.position;
+        if (place.open.cfi.isEmpty() || !m_engine->positionForCfi(place.open.cfi, &start)) start = place.open.position;
     }
     if (start.spine < 0 || start.spine >= int(book->spine.size())) start = {};
     setWindowTitle(book->metadata.title + QStringLiteral(" – ") + QStringLiteral(APP_DISPLAY_NAME));
     m_stack->setCurrentWidget(m_reader);
     m_reader->showBook(id, start);
     if (m_pendingJump.spine >= 0) applyPendingJump();
+    else if (place.hasBack) m_reader->offerReturn(place.back);
     if (m_settingsDialog) m_settingsDialog->refreshOfflineBooks();   // its Keep This Book Offline names the book
     emit bookShown();
 }
@@ -1173,8 +1184,58 @@ void MainWindow::syncIfAutomatic()
     if (m_sync && m_googleAccount && m_googleAccount->signedIn() && m_settings.syncAuto) m_sync->syncNow();
 }
 
+RecentlyDeletedDialog* MainWindow::recentlyDeleted() const { return m_recentlyDeleted; }
+
+void MainWindow::showRecentlyDeleted()
+{
+    if (!m_recentlyDeleted) {
+        m_recentlyDeleted = new RecentlyDeletedDialog(m_library, this);
+        connect(m_recentlyDeleted, &RecentlyDeletedDialog::restored, this, &MainWindow::notesCameBack);
+    }
+    m_recentlyDeleted->refresh();
+    if (m_interactive) m_recentlyDeleted->open();
+    else {
+        // Tests: shown without a window on the screen, never modal.
+        m_recentlyDeleted->setAttribute(Qt::WA_DontShowOnScreen);
+        m_recentlyDeleted->show();
+    }
+}
+
+void MainWindow::notesCameBack()
+{
+    // Highlights restored, kept or deleted: the book showing and the library show it, and the other devices get it.
+    if (isReading()) m_reader->refreshAnnotations();
+    m_start->refresh();
+    syncIfAutomatic();
+}
+
+void MainWindow::askAboutHeldDeletions()
+{
+    // A sync held back a big deletion from another device: asked once per sync that finds it, never in tests.
+    const QList<core::sync::HeldDeletions> held = m_sync ? m_sync->engine().heldDeletions() : QList<core::sync::HeldDeletions>{};
+    if (held.isEmpty() || !m_interactive || m_heldBox) return;
+    m_heldBox = new QMessageBox(QMessageBox::Question, tr("Delete Them Here Too?"),
+                                SyncPanel::heldText(held) + QStringLiteral("\n\n") +
+                                    tr("Delete them on this computer too, or keep them? Kept, they come back on that device. "
+                                       "Deleted, they stay in Recently Deleted."),
+                                QMessageBox::NoButton, this);
+    QPushButton* del = m_heldBox->addButton(tr("Delete Them Here Too"), QMessageBox::DestructiveRole);
+    QPushButton* keep = m_heldBox->addButton(tr("Keep Them"), QMessageBox::AcceptRole);
+    m_heldBox->addButton(tr("Decide Later"), QMessageBox::RejectRole);
+    m_heldBox->setDefaultButton(keep);
+    m_heldBox->setAttribute(Qt::WA_DeleteOnClose);
+    connect(m_heldBox, &QMessageBox::buttonClicked, this, [this, del, keep](QAbstractButton* b) {
+        if (b == del) m_sync->engine().deleteHeld();
+        else if (b == keep) m_sync->engine().keepHeld();
+        else return;
+        notesCameBack();
+    });
+    m_heldBox->open();
+}
+
 void MainWindow::onSynced(const core::sync::MergeResult& r)
 {
+    askAboutHeldDeletions();
     if (!r.changed() && !r.settingsChanged) return;
     // What came from the other devices: the library, the Word List and the open book show it now.
     m_start->refresh();
@@ -1184,14 +1245,10 @@ void MainWindow::onSynced(const core::sync::MergeResult& r)
     const int id = m_reader->bookId();
     if (!r.booksChanged.contains(m_library->contentHash(id))) return;
     m_reader->refreshAnnotations();
-    // A newer place in this book from another device: offered, not jumped to.
-    const QString from = m_sync->engine().positionFrom(id);
-    core::SavedPosition p;
-    if (from.isEmpty() || !m_library->loadPosition(id, &p)) return;
-    QString device;
-    for (const core::sync::DeviceInfo& d : m_sync->engine().otherDevices())
-        if (d.id == from) device = d.name;
-    m_reader->offerSyncedPosition(p, device.isEmpty() ? tr("another device") : device);
+    // A place further on, read on another device since this computer read: offered, not jumped to.
+    const core::sync::PlaceChoice place = core::sync::placeToOpen(m_library, id);
+    if (!place.found || place.openDevice.isEmpty()) return;
+    m_reader->offerSyncedPosition(place.open, place.openDevice);
 }
 
 void MainWindow::closeEvent(QCloseEvent* e)

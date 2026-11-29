@@ -40,6 +40,7 @@ ApplicationWindow {
         else if (name === "stats") stack.push(statsScreen)
         else if (name === "welcome") welcome.open()
         else if (name === "guide") stack.push(guideScreen)
+        else if (name === "deleted") stack.push(deletedScreen)
         else if (name === "words" || name === "practice") { stack.push(wordsScreen); if (name === "practice") stack.currentItem.startPractice() }
         else if (name === "menu" && stack.currentItem && stack.currentItem.showChrome) stack.currentItem.showChrome(true)
         else if (name.startsWith("part:") && stack.currentItem && stack.currentItem.showPart) stack.currentItem.showPart(name.substring(5))
@@ -93,6 +94,42 @@ ApplicationWindow {
             app: win.app
             theme: appTheme
             onCloseRequested: stack.pop()
+            onRecentlyDeletedRequested: stack.push(deletedScreen)
+        }
+    }
+    Component {
+        id: deletedScreen
+        RecentlyDeletedPage { app: win.app; theme: appTheme; onCloseRequested: stack.pop() }
+    }
+
+    // A sync held back a big deletion from another device (Sync.h): asked, once for each new one. Decide Later leaves it
+    // in Settings › Safety.
+    property string heldAnswered: ""
+    Dialog {
+        id: heldDialog
+        objectName: "heldDialog"
+        anchors.centerIn: parent
+        width: Math.min(parent.width - 32, 420)
+        modal: true
+        title: qsTr("Delete Them Here Too?")
+        Label {
+            width: heldDialog.availableWidth
+            wrapMode: Text.Wrap
+            color: appTheme.fg
+            text: (win.app.sync.held || "") + "\n\n" + qsTr("Delete them on this phone too, or keep them? Kept, they come back on that device. Deleted, they stay in Recently Deleted.")
+        }
+        footer: DialogButtonBox {
+            Button { objectName: "heldDelete"; text: qsTr("Delete Them Here Too"); onClicked: { win.app.deleteHeld(); heldDialog.close() } }
+            Button { objectName: "heldKeep"; text: qsTr("Keep Them"); highlighted: true; onClicked: { win.app.keepHeld(); heldDialog.close() } }
+            Button { objectName: "heldLater"; text: qsTr("Decide Later"); flat: true; onClicked: heldDialog.close() }
+        }
+        onClosed: win.heldAnswered = win.app.sync.held || ""
+    }
+    Connections {
+        target: win.app
+        function onSyncChanged() {
+            const held = win.app.sync.held || ""
+            if (held.length > 0 && held !== win.heldAnswered && !heldDialog.opened) heldDialog.open()
         }
     }
 

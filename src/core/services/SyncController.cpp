@@ -51,6 +51,12 @@ void SyncController::syncNow()
             if (self->m_merged.value(f.id) == f.md5 && !f.md5.isEmpty()) continue;   // unchanged since merged
             self->m_queue << f;
         }
+        if (!self->m_queue.isEmpty()) {
+            // Something to merge: what it removes or replaces is this sync's (Undo Last Sync), and today's safety copy
+            // of the library is made first.
+            self->m_engine.safetyCopy();
+            self->m_engine.beginSync();
+        }
         self->mergeNext();
     });
 }

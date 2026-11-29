@@ -17,7 +17,7 @@ namespace core {
 
 namespace {
 
-constexpr int kSchemaVersion = 10;
+constexpr int kSchemaVersion = 11;
 
 QString nowIso() { return QDateTime::currentDateTimeUtc().toString(Qt::ISODate); }
 
@@ -204,6 +204,15 @@ bool Library::open(const QString& databaseFile, QString* error)
     if (version < 10) {
         // Sync between devices (Sync.h): change times, tombstones, the device's id, other devices' reading time.
         if (!sync::installSchema(db, error)) return false;
+    }
+    if (version < 11) {
+        // A place jumped to and not read yet (Contents, Go to Page, a search, a link): kept on this device only, so it
+        // never becomes the place the other devices open at (the owner's request, 2026-11-29).
+        if (!run("CREATE TABLE IF NOT EXISTS positions_jump (book_id INTEGER PRIMARY KEY REFERENCES books(id) ON DELETE CASCADE,"
+                 " spine INTEGER NOT NULL, offset INTEGER NOT NULL, cfi TEXT, progress REAL, page_label TEXT, page_count TEXT, updated TEXT NOT NULL)"))
+            return false;
+        // Sync's guards: Recently Deleted, deletions held back, Undo Last Sync, each device's own place (Sync.h).
+        if (!sync::installGuards(db, error)) return false;
     }
     if (version < kSchemaVersion) q.exec(QStringLiteral("PRAGMA user_version=%1").arg(kSchemaVersion));
     sync::resetApplying(db);
@@ -431,6 +440,24 @@ void Library::savePosition(int bookId, const SavedPosition& pos)
 {
     if (!m_open || bookId <= 0) return;
     QSqlQuery q(QSqlDatabase::database(m_connection));
+    if (!pos.read) {
+        // Jumped to, not read yet: this device's own place to come back to, never sent to the others.
+        q.prepare(QStringLiteral("INSERT OR REPLACE INTO positions_jump (book_id, spine, offset, cfi, progress, page_label, page_count, updated) "
+                                 "VALUES (?,?,?,?,?,?,?,?)"));
+        q.addBindValue(bookId);
+        q.addBindValue(pos.position.spine);
+        q.addBindValue(pos.position.offset);
+        q.addBindValue(pos.cfi);
+        q.addBindValue(pos.progress);
+        q.addBindValue(pos.pageLabel);
+        q.addBindValue(pos.pageCount);
+        q.addBindValue(nowIso());
+        q.exec();
+        return;
+    }
+    q.prepare(QStringLiteral("DELETE FROM positions_jump WHERE book_id=?"));
+    q.addBindValue(bookId);
+    q.exec();
     q.prepare(QStringLiteral("INSERT INTO positions (book_id, spine, offset, cfi, progress, updated, page_label, page_count) VALUES (?,?,?,?,?,?,?,?) "
                              "ON CONFLICT(book_id) DO UPDATE SET spine=excluded.spine, offset=excluded.offset, cfi=excluded.cfi, "
                              "progress=excluded.progress, updated=excluded.updated, page_label=excluded.page_label, page_count=excluded.page_count "
@@ -453,9 +480,13 @@ bool Library::loadPosition(int bookId, SavedPosition* pos) const
 {
     if (!m_open || bookId <= 0) return false;
     QSqlQuery q(QSqlDatabase::database(m_connection));
-    q.prepare(QStringLiteral("SELECT spine, offset, cfi, progress, COALESCE(page_label, ''), COALESCE(page_count, '') FROM positions WHERE book_id=?"));
+    // A place jumped to (and not read yet) is newer than the place read: this device was there last.
+    q.prepare(QStringLiteral("SELECT spine, offset, cfi, progress, COALESCE(page_label, ''), COALESCE(page_count, ''), 0 FROM positions_jump WHERE book_id=? "
+                             "UNION ALL SELECT spine, offset, cfi, progress, COALESCE(page_label, ''), COALESCE(page_count, ''), 1 FROM positions WHERE book_id=?"));
+    q.addBindValue(bookId);
     q.addBindValue(bookId);
     if (!q.exec() || !q.next()) return false;
+    pos->read = q.value(6).toInt() != 0;
     pos->position = {q.value(0).toInt(), q.value(1).toInt()};
     pos->cfi = q.value(2).toString();
     pos->progress = q.value(3).toDouble();
