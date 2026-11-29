@@ -5,6 +5,7 @@
 // --page N to turn N pages, --lookup to long-press a word, --select, --highlight pink,blue, --bookmark, --size WxH,
 // --theme <any theme key>, --screen library|reader|settings|menu, --part contents|notebook|search|look|selection|
 // dictionary). Problems are reported on the command line, never in a dialog.
+#include "AndroidBack.h"
 #include "BookPage.h"
 #include "MobileApp.h"
 
@@ -153,6 +154,8 @@ int main(int argc, char** argv)
         // The system bars' size is known once the window is on screen; again when the phone turns.
         for (int ms : {200, 800, 2000}) QTimer::singleShot(ms, &mobile, &MobileApp::updateInsets);
         QObject::connect(window, &QWindow::widthChanged, &mobile, [&mobile] { QTimer::singleShot(300, &mobile, &MobileApp::updateInsets); });
+        // Android 16's Back button goes back a screen (not out of the app).
+        installAndroidBackHandler();
         return app.exec();
     }
 

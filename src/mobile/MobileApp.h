@@ -14,6 +14,7 @@
 #include <QAbstractListModel>
 #include <QColor>
 #include <QImage>
+#include <QLocale>
 #include <QObject>
 #include <QPointer>
 #include <QQmlEngine>
@@ -186,6 +187,9 @@ class MobileApp : public QObject {
     Q_PROPERTY(QStringList bookFilters READ bookFilters CONSTANT)
     // The open book's pages turn right to left (manga): taps and swipes are mirrored.
     Q_PROPERTY(bool rightToLeft READ rightToLeft WRITE setRightToLeft NOTIFY directionChanged)
+    // Goes up once the phone's voices are known (read once, after Settings opens: reading them while it opened froze
+    // the screen for 5 seconds, the owner's report of 2026-11-29). The voice lists depend on it.
+    Q_PROPERTY(int voicesRevision READ voicesRevision NOTIFY voicesChanged)
     // The room the phone's status and navigation bars take (Android 15 draws apps under them).
     Q_PROPERTY(int safeTop READ safeTop NOTIFY insetsChanged)
     Q_PROPERTY(int safeBottom READ safeBottom NOTIFY insetsChanged)
@@ -240,6 +244,8 @@ public:
     Q_INVOKABLE void signInGoogle();
     Q_INVOKABLE void signOutGoogle();
     Q_INVOKABLE void syncNow();
+    // Pull to refresh (the library pulled down and let go): the books listed again, and a sync when signed in.
+    Q_INVOKABLE void refreshNow();
     Q_INVOKABLE void goToSyncedPlace();
     Q_INVOKABLE void dismissSyncedPlace();
     core::SyncController* syncController() const { return m_sync; }
@@ -470,7 +476,10 @@ public:
     // Audio (Settings): the speed and volume are options (speechRate -100..100, speechVolume 0..100); a voice per
     // language from the phone's voices.
     Q_INVOKABLE QVariantList voiceLanguages() const;            // {code, name}
-    Q_INVOKABLE QVariantList voicesFor(const QString& language);   // {name, detail}; name "" is the phone's choice
+    // {name, detail}; name "" is the phone's choice. Until the voices are known (voicesRevision), only that and the
+    // one chosen; asking starts reading them, once, in the background of the event loop.
+    Q_INVOKABLE QVariantList voicesFor(const QString& language);
+    int voicesRevision() const { return m_voicesRevision; }
     Q_INVOKABLE QString voiceFor(const QString& language) const;
     Q_INVOKABLE void setVoice(const QString& language, const QString& name);
     Q_INVOKABLE void testVoice(const QString& language);
@@ -503,6 +512,7 @@ public:
 
 signals:
     void booksChanged();
+    void voicesChanged();
     void languageChanged();
     void libraryChanged();
     void highlightImportChanged();
@@ -654,6 +664,16 @@ private:
     std::function<void(const QUrl&)> m_openBrowser;
     QVariantMap m_lookup;
     QTextToSpeech* m_speech = nullptr;   // made on first use
+    // The phone's voices, read once ({name, language code, territory}); see voicesRevision.
+    struct VoiceInfo {
+        QString name;
+        QLocale::Language language;
+        QLocale::Territory territory;
+    };
+    QList<VoiceInfo> m_voiceList;
+    bool m_voicesAsked = false;
+    int m_voicesRevision = 0;
+    void readVoices();
     int m_practiceBook = 0;              // this session's "Words From" (0: every book)
     bool m_practiceStarred = false;      // this session's "Starred Words Only"
     QString m_verdict;                   // Type the Answer: how the typed answer went

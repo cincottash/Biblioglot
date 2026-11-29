@@ -153,7 +153,24 @@ Page {
                 Layout.fillWidth: true
                 flat: true
                 font.pixelSize: page.theme.small
-                text: page.filterName + "  ▾"
+                text: page.filterName
+                // The name and a drawn chevron (the phone's fonts lack ▾: it showed as a box, 2026-11-29).
+                contentItem: Row {
+                    spacing: 6
+                    Label {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: page.filterName
+                        font: parent.parent.font
+                        color: page.theme.fg
+                    }
+                    Icon {
+                        anchors.verticalCenter: parent.verticalCenter
+                        name: "chevronDown"
+                        color: page.theme.muted
+                        width: 16
+                        height: 16
+                    }
+                }
                 onClicked: filters.open()
             }
             ComboBox {
@@ -228,6 +245,13 @@ Page {
             readonly property int columns: Math.max(2, Math.floor(width / 150))
             cellWidth: Math.floor(width / columns)
             cellHeight: cellWidth * 1.5 + 64
+            PullRefresh {
+                objectName: "gridPullRefresh"
+                view: grid
+                theme: page.theme
+                busy: page.app.sync.running === true
+                onRefresh: page.app.refreshNow()
+            }
             delegate: Item {
                 id: tile
                 required property int bookId
@@ -305,6 +329,13 @@ Page {
             clip: true
             visible: page.app.libraryList && page.app.shownBookCount > 0
             model: page.app.books
+            PullRefresh {
+                objectName: "listPullRefresh"
+                view: list
+                theme: page.theme
+                busy: page.app.sync.running === true
+                onRefresh: page.app.refreshNow()
+            }
             delegate: ItemDelegate {
                 id: row
                 required property int bookId

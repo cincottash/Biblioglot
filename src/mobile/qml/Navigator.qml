@@ -154,13 +154,25 @@ Drawer {
                                 font.pixelSize: nav.theme.body
                                 color: nav.theme.fg
                             }
-                            Label {
+                            // A note, with a drawn pencil (the phone's fonts lack ✎, 2026-11-29).
+                            RowLayout {
                                 Layout.fillWidth: true
                                 visible: entry.modelData.note.length > 0
-                                text: "✎ " + entry.modelData.note
-                                wrapMode: Text.Wrap
-                                font.pixelSize: nav.theme.small
-                                color: nav.theme.fg
+                                spacing: 6
+                                Icon {
+                                    Layout.alignment: Qt.AlignTop
+                                    name: "note"
+                                    color: nav.theme.muted
+                                    implicitWidth: 14
+                                    implicitHeight: 14
+                                }
+                                Label {
+                                    Layout.fillWidth: true
+                                    text: entry.modelData.note
+                                    wrapMode: Text.Wrap
+                                    font.pixelSize: nav.theme.small
+                                    color: nav.theme.fg
+                                }
                             }
                             Label {
                                 Layout.fillWidth: true
