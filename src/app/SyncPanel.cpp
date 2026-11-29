@@ -134,10 +134,15 @@ SyncPanel::SyncPanel(Settings& settings, core::google::DesktopSignIn* account, c
     lay->addWidget(muted(tr("Highlights, notes and bookmarks deleted on any device stay in Recently Deleted. A sync that would "
                             "delete more than %1 of them at once, or a book, waits until you say so.")
                              .arg(core::sync::SyncEngine::kDeletionLimit)));
+    // Deletions held back: what they are, and Delete or Keep (hidden as one when there are none).
+    m_heldArea = new QWidget;
+    auto* heldLay = new QVBoxLayout(m_heldArea);
+    heldLay->setContentsMargins(0, 0, 0, 0);
+    heldLay->setSpacing(8);
     m_held = new QLabel;
     m_held->setWordWrap(true);
     m_held->setProperty("testId", "syncHeld");
-    lay->addWidget(m_held);
+    heldLay->addWidget(m_held);
     auto* heldRow = new QHBoxLayout;
     m_deleteHeld = new QPushButton(tr("Delete Them Here Too"));
     m_deleteHeld->setProperty("testId", "syncDeleteHeld");
@@ -147,7 +152,8 @@ SyncPanel::SyncPanel(Settings& settings, core::google::DesktopSignIn* account, c
     heldRow->addWidget(m_deleteHeld);
     heldRow->addWidget(m_keepHeld);
     heldRow->addStretch(1);
-    lay->addLayout(heldRow);
+    heldLay->addLayout(heldRow);
+    lay->addWidget(m_heldArea);
     auto* safetyRow = new QHBoxLayout;
     m_recentlyDeleted = new QPushButton(tr("Recently Deleted…"));
     m_recentlyDeleted->setProperty("testId", "syncRecentlyDeleted");
@@ -346,8 +352,7 @@ void SyncPanel::showSafety(bool undoText)
 {
     const QList<core::sync::HeldDeletions> held = m_sync->engine().heldDeletions();
     m_held->setText(heldText(held));
-    for (QWidget* w : {static_cast<QWidget*>(m_held), static_cast<QWidget*>(m_deleteHeld), static_cast<QWidget*>(m_keepHeld)})
-        w->setVisible(!held.isEmpty());
+    m_heldArea->setVisible(!held.isEmpty());
     const core::sync::LastSyncChanges last = m_sync->engine().lastSyncChanges();
     m_undo->setEnabled(last.notes > 0);
     if (!undoText) return;

@@ -759,6 +759,7 @@ void ReaderView::onIndexReady()
             marks.push_back(double(ix->toc[i].global) / double(ix->total));
     m_footer->setMarks(marks);
     updateHeaderAndFooter();
+    if (!m_history.empty()) placeBackChip();   // "Back" becomes "Back to Page 52" once the pages are known
 }
 
 QString ReaderView::chapterTitleAt(const core::Position& p) const

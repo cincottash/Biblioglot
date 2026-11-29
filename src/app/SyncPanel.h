@@ -46,6 +46,7 @@ private:
     void signIn();
     void signOut();
     void showSafety(bool undoText = true);
+    QWidget* m_heldArea = nullptr;
     QLabel* m_held = nullptr;
     QPushButton* m_deleteHeld = nullptr;
     QPushButton* m_keepHeld = nullptr;
