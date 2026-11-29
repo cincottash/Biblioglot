@@ -45,6 +45,8 @@ const QHash<QString, QString>& shapes()
         // Translate (a character and an A, as translation tools draw it), and swap (two arrows, each way).
         {"translate", "<path d='M3.5 5.5h9M8 3.5v2M5.5 5.5c.8 3 3 5.6 6 6.8M10.5 5.5c-.8 3-3 5.6-6.5 6.8'/><path d='M12.5 20.5l4-9.5 4 9.5M14 17h5'/>"},
         {"swap", "<path d='M4 8h14M14.5 4.5L18 8l-3.5 3.5M20 16H6M9.5 12.5L6 16l3.5 3.5'/>"},
+        // Back to what was there before (Show Original, after Ask Gemini): a curved arrow, as Undo draws it.
+        {"undo", "<path d='M9 14L4 9l5-5'/><path d='M4 9h10.5a5.5 5.5 0 010 11H11'/>"},
     };
     return s;
 }

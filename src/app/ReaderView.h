@@ -3,6 +3,7 @@
 // English alongside or the practice workspace), the progress footer, Back after a jump, and footnote pop-ups.
 #pragma once
 
+#include "HeadButtons.h"
 #include "PageView.h"
 #include "Theme.h"
 
@@ -150,7 +151,20 @@ public:
 private:
     core::TranslationResult m_lastLookupResult;   // the last word or passage looked up (a highlight of it keeps its meaning)
     core::TranslationRequest m_lastRequest;       // the last lookup asked (Ask Gemini asks it again)
-    bool m_offerGemini = false;                   // the word card about to show offers Ask Gemini
+    GeminiButton m_geminiMode = GeminiButton::Hidden;   // the Ask Gemini button of the word card about to show
+    // The lookup's first answer and Gemini's (Ask Gemini): Show Original and Show Gemini turn between them without
+    // asking again (the owner's request, 2026-11-28).
+    struct LookupAnswer {
+        core::TranslationResult result;
+        QString why;
+    };
+    LookupAnswer m_firstAnswer, m_geminiAnswer;
+    bool m_askingGemini = false;      // the lookup running is Ask Gemini's
+    bool m_hasGeminiAnswer = false;   // Gemini answered this lookup
+    bool m_showingGemini = false;     // and its answer is the one on screen
+    void forgetGeminiAnswer();
+    GeminiButton geminiButton(const QString& answeredBy) const;
+    void showLookupAnswer(const core::TranslationResult& r, const QString& why);
     void offerToRemoveEarlierBookmarks(int newId);
     std::function<BookmarkChoice(int)> m_bookmarkAnswerForTests;
 
@@ -200,6 +214,7 @@ public:
     bool geminiForExplainOnly() const;
     // Ask Gemini (the pop-ups' button): the last word or passage looked up, asked of Gemini alone. Offered when
     // another engine answered (or none did) while Gemini is kept for explanations, and Gemini can be asked now.
+    // Once Gemini answered, the same button turns between the first answer and Gemini's (Show Original, Show Gemini).
     void askGemini();
     bool canAskGemini(const QString& answeredBy) const;
     QMenu* buildSelectionMenu();          // the menu for the current selection (the caller shows or deletes it)

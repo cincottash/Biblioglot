@@ -1082,6 +1082,7 @@ void ReaderView::translateSelection(bool dictionaryFirst)
     m_lookupKind = core::TranslationRequest::Kind::Lookup;
     m_lookupIsWord = r.isWord();
     m_lastRequest = r;
+    forgetGeminiAnswer();
     m_translator->setOfflineOnly(bookIsOffline());
     m_lookupId = m_translator->translate(r);
 }
@@ -1093,9 +1094,37 @@ bool ReaderView::canAskGemini(const QString& answeredBy) const
            m_lookupKind == core::TranslationRequest::Kind::Lookup && !m_lastRequest.text.isEmpty();
 }
 
+void ReaderView::forgetGeminiAnswer()
+{
+    m_askingGemini = false;
+    m_hasGeminiAnswer = false;
+    m_showingGemini = false;
+    m_firstAnswer = {};
+    m_geminiAnswer = {};
+}
+
+GeminiButton ReaderView::geminiButton(const QString& answeredBy) const
+{
+    if (m_hasGeminiAnswer) return m_showingGemini ? GeminiButton::ShowOriginal : GeminiButton::ShowGemini;
+    return canAskGemini(answeredBy) ? GeminiButton::Ask : GeminiButton::Hidden;
+}
+
 void ReaderView::askGemini()
 {
     if (!m_translator || m_lastRequest.text.isEmpty()) return;
+    if (m_hasGeminiAnswer) {
+        // Show Original / Show Gemini: the other answer, from memory (Gemini isn't asked again).
+        m_showingGemini = !m_showingGemini;
+        const LookupAnswer a = m_showingGemini ? m_geminiAnswer : m_firstAnswer;
+        m_dictCard->hide();
+        m_translate->setTheme(m_theme);
+        m_translate->showLoading(m_lastRequest.text, languageCode(), m_lookupAnchor);   // a clean pop-up first
+        m_lookupKind = core::TranslationRequest::Kind::Lookup;
+        m_lookupIsWord = m_lastRequest.isWord();
+        showLookupAnswer(a.result, a.why);
+        return;
+    }
+    m_askingGemini = true;
     core::TranslationRequest r = m_lastRequest;
     r.onlyProvider = QStringLiteral("Gemini");
     m_dictCard->hide();
@@ -1127,6 +1156,7 @@ void ReaderView::showDictionary()
     m_dictCard->setTheme(m_theme);
     m_dictCard->setTranslateLink(true);
     m_dictCard->setAskGemini(false);
+    forgetGeminiAnswer();
     m_dictCard->setSpeech(text, languageCode());
     updateLookupHighlight();
     // A book in another language: two sides, the book's language first, then the reader's (Flip turns it over).
@@ -1182,7 +1212,7 @@ void ReaderView::showWordCard(const core::TranslationResult& r)
     }
     if (front.card.isEmpty()) {   // nothing to make a card of (an answer with no meaning): the pop-up says so
         m_translate->showResult(r, m_dictionaryFirst);
-        m_translate->setAskGemini(m_offerGemini);
+        m_translate->setGeminiButton(m_geminiMode, m_firstAnswer.result.provider);
         return;
     }
     // The translation pop-up keeps the answer (its lookup is over) but stays hidden: the card shows it.
@@ -1190,7 +1220,7 @@ void ReaderView::showWordCard(const core::TranslationResult& r)
     m_translate->hide();
     m_dictCard->setTheme(m_theme);
     m_dictCard->setTranslateLink(false);   // this is the translation
-    m_dictCard->setAskGemini(m_offerGemini);
+    m_dictCard->setGeminiButton(m_geminiMode, m_firstAnswer.result.provider);
     m_dictCard->setSpeech(text, book);
     if (book == mine) {
         m_dictCard->showCard(front.card, front.title, front.source, front.fullDefinition, m_lookupAnchor, false);
@@ -1273,6 +1303,7 @@ void ReaderView::explainSelection()
     r.sentence = text;
     r.from = languageCode();
     m_lookupKind = r.kind;
+    forgetGeminiAnswer();
     m_translator->setOfflineOnly(bookIsOffline());
     m_lookupId = m_translator->translate(r);
 }
@@ -1284,12 +1315,35 @@ void ReaderView::onTranslated(int id, const core::TranslationResult& r, const QS
         return;
     }
     if (id != m_lookupId || !m_translate->isVisible()) return;
+    if (m_lookupKind == core::TranslationRequest::Kind::Lookup) {
+        // Kept, so Show Original and Show Gemini can turn between the two answers without asking again.
+        if (m_askingGemini) {
+            m_askingGemini = false;
+            m_geminiAnswer = {r, why};
+            m_hasGeminiAnswer = true;
+            m_showingGemini = true;
+        } else {
+            m_firstAnswer = {r, why};
+        }
+    }
+    showLookupAnswer(r, why);
+    // A lookup goes to the word log only when chosen (Practice > Add Looked-Up Words): by default the Word List is
+    // what was highlighted (the owner's choice, 2026-11-26), with the place it was seen.
+    if (!r.isEmpty() && m_lookupKind != core::TranslationRequest::Kind::Explain && m_words && m_bookId && m_settings.practiceLookups) {
+        m_words->record(r, wordPlace(m_lookupSpine, m_lookupStart, m_lookupEnd, m_lookupSentence));
+        emit wordLogged();
+    }
+}
+
+void ReaderView::showLookupAnswer(const core::TranslationResult& r, const QString& why)
+{
+    const QString original = m_firstAnswer.result.provider;
     if (r.isEmpty()) {
         const bool allOff = !m_settings.useGemini && !m_settings.useLmStudio && !m_settings.useDictionary && !m_settings.useOfflineTranslator;
         QString text = allOff ? tr("Every translation engine is turned off (Settings > Translation).")
                               : why.isEmpty() ? tr("No translation engine is set up yet.") : why;
         if (bookIsOffline() && m_settings.useGemini) text += QLatin1Char('\n') + tr("This book is kept offline, so Gemini isn't asked.");
-        else if (geminiForExplainOnly() && m_lookupKind != core::TranslationRequest::Kind::Explain)
+        else if (geminiForExplainOnly() && m_lookupKind != core::TranslationRequest::Kind::Explain && !m_showingGemini)
             text += QLatin1Char('\n') + tr("Gemini is used only for Explain This Sentence (Settings > Translation).");
         // Nothing answered, and a free download would have: say where to get it (the dictionary for a word, the
         // offline translator for Spanish sentences).
@@ -1309,7 +1363,7 @@ void ReaderView::onTranslated(int id, const core::TranslationResult& r, const QS
         m_translate->showNothing(text);
         if (m_lookupKind == core::TranslationRequest::Kind::Lookup) {
             updateLookupHighlight();
-            m_translate->setAskGemini(canAskGemini(QString()));
+            m_translate->setGeminiButton(geminiButton(QString()), original);
         }
     } else if (m_lookupKind == core::TranslationRequest::Kind::Explain) {
         // An explanation isn't vocabulary: shown, not logged.
@@ -1318,22 +1372,16 @@ void ReaderView::onTranslated(int id, const core::TranslationResult& r, const QS
         // A word: the Dictionary card (no "in this sentence": Explain This Sentence is for that). A passage: the
         // translation pop-up.
         if (m_lookupIsWord) {
-            m_offerGemini = canAskGemini(r.provider);
+            m_geminiMode = geminiButton(r.provider);
             showWordCard(r);
-            m_offerGemini = false;
+            m_geminiMode = GeminiButton::Hidden;
         } else {
             m_translate->showResult(r, m_dictionaryFirst);
-            m_translate->setAskGemini(canAskGemini(r.provider));
+            m_translate->setGeminiButton(geminiButton(r.provider), original);
         }
         updateLookupHighlight();
         // Kept for a highlight of the same words right after (its meaning in the word log).
         m_lastLookupResult = r;
-        // A lookup goes to the word log only when chosen (Practice > Add Looked-Up Words): by default the Word List
-        // is what was highlighted (the owner's choice, 2026-11-26), with the place it was seen.
-        if (m_words && m_bookId && m_settings.practiceLookups) {
-            m_words->record(r, wordPlace(m_lookupSpine, m_lookupStart, m_lookupEnd, m_lookupSentence));
-            emit wordLogged();
-        }
     }
 }
 

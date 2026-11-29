@@ -174,11 +174,14 @@ Drawer {
                 }
                 // Another engine answered (or none did) while Gemini is kept for Explain This Sentence: the same
                 // words asked of Gemini (the owner's request, 2026-11-28).
+                // After Gemini answered: Show Original (the first answer again) and Show Gemini, without asking again.
                 Button {
                     objectName: "askGemini"
-                    visible: sheet.r.askGemini === true && sheet.r.loading !== true
+                    visible: (sheet.r.askGemini === true || (sheet.r.geminiButton || "").length > 0) && sheet.r.loading !== true
                     flat: true
-                    text: qsTr("Ask Gemini")
+                    text: sheet.r.geminiButton === "original" ? qsTr("Show Original")
+                        : sheet.r.geminiButton === "gemini" ? qsTr("Show Gemini")
+                        : qsTr("Ask Gemini")
                     onClicked: sheet.app.askGemini()
                 }
                 Button {

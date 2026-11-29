@@ -298,10 +298,10 @@ void TranslationPopup::showResult(const core::TranslationResult& r, bool diction
     place();
 }
 
-void TranslationPopup::setAskGemini(bool on)
+void TranslationPopup::setGeminiButton(GeminiButton mode, const QString& original)
 {
-    if (m_askGemini->isHidden() != on) return;
-    m_askGemini->setVisible(on);
+    if (mode == GeminiButton::Hidden && m_askGemini->isHidden()) return;
+    HeadButtons::setGemini(m_askGemini, mode, original, m_theme.fg);
     if (isVisible()) place();
 }
 

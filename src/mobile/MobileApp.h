@@ -274,7 +274,9 @@ public:
     // Looks up the page's selection (a word, a phrase or a sentence); the answer arrives in `lookup`.
     Q_INVOKABLE void lookUp(QObject* page);   // a BookPage
     // Ask Gemini: the last lookup again, asked of Gemini alone (offered as `askGemini` in the lookup when another
-    // engine answered, or none did, while Gemini is kept for Explain This Sentence).
+    // engine answered, or none did, while Gemini is kept for Explain This Sentence). Once Gemini answered, the lookup
+    // has `geminiButton`: "original" (Show Original) or "gemini" (Show Gemini), and askGemini() turns between the two
+    // answers without asking again.
     Q_INVOKABLE void askGemini();
     Q_INVOKABLE void closeLookup();
     Q_INVOKABLE void explain(QObject* page);   // Explain This Sentence: the selection's sentence, with notes
@@ -631,5 +633,8 @@ private:
         QString sentence;
     } m_asked;
     core::TranslationRequest m_lastRequest;   // the last word or passage looked up (Ask Gemini asks it again)
+    bool m_askingGemini = false;              // the lookup running is Ask Gemini's
+    QVariantMap m_firstLookup, m_geminiLookup;   // the lookup's first answer and Gemini's (Show Original / Show Gemini)
+    void forgetGeminiAnswer();
     bool canAskGemini(const QString& answeredBy) const;
 };

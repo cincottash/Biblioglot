@@ -1,5 +1,7 @@
 #include "HeadButtons.h"
 
+#include "Icons.h"
+
 #include <QHBoxLayout>
 #include <QPushButton>
 
@@ -24,6 +26,32 @@ QPushButton* HeadButtons::button(const QString& text, const char* testId)
     b->setStyleSheet(QStringLiteral("QPushButton { padding: 2px 10px; font-size: 12px; }"));
     b->hide();
     return b;
+}
+
+void HeadButtons::setGemini(QPushButton* b, GeminiButton mode, const QString& original, const QColor& fg)
+{
+    switch (mode) {
+    case GeminiButton::Hidden:
+        b->hide();
+        return;
+    case GeminiButton::Ask:
+        b->setText(QObject::tr("Ask Gemini"));
+        b->setIcon(icons::sparkle());
+        b->setToolTip(QObject::tr("Translate this again with Gemini (Gemini is otherwise kept for Explain This Sentence)"));
+        break;
+    case GeminiButton::ShowOriginal:
+        b->setText(QObject::tr("Show Original"));
+        b->setIcon(icons::icon("undo", fg, 16));
+        b->setToolTip(original.isEmpty() ? QObject::tr("Back to the first answer")
+                                         : QObject::tr("Back to the answer from %1").arg(original));
+        break;
+    case GeminiButton::ShowGemini:
+        b->setText(QObject::tr("Show Gemini"));
+        b->setIcon(icons::sparkle());
+        b->setToolTip(QObject::tr("Gemini's answer again (not asked again)"));
+        break;
+    }
+    b->show();
 }
 
 void HeadButtons::add(QPushButton* b)

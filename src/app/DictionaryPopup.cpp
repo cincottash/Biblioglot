@@ -285,7 +285,7 @@ void DictionaryPopup::showCard(const core::DictionaryCard& card, const QString& 
     m_body->setText(m_html);
     m_full->setVisible(m_url.isValid());
     m_translate->setVisible(m_translateLink);
-    m_askGemini->setVisible(m_askGeminiLink);
+    HeadButtons::setGemini(m_askGemini, m_geminiMode, m_geminiOriginal, m_theme.fg);
     m_getDefinitions->setVisible(offerDefinitions);
     m_source->setText(source);
     m_source->setVisible(!source.isEmpty());
@@ -316,7 +316,7 @@ void DictionaryPopup::showSide(const Side& s)
     m_body->setText(m_html);
     m_full->setVisible(m_url.isValid());
     m_translate->setVisible(m_translateLink);
-    m_askGemini->setVisible(m_askGeminiLink);
+    HeadButtons::setGemini(m_askGemini, m_geminiMode, m_geminiOriginal, m_theme.fg);
     m_getDefinitions->setVisible(s.card.isEmpty() && s.offerDefinitions);
     m_source->setText(s.source);
     m_source->setVisible(!s.source.isEmpty());

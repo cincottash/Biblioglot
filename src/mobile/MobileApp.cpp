@@ -1261,6 +1261,7 @@ void MobileApp::lookUp(QObject* object)
     m_lookup = QVariantMap{{QStringLiteral("text"), text}, {QStringLiteral("loading"), true}, {QStringLiteral("isWord"), r.isWord()}};
     emit lookupChanged();
     m_lastRequest = r;
+    forgetGeminiAnswer();
     m_translator->setOfflineOnly(bookOffline());   // Keep This Book Offline: Gemini isn't asked about it
     m_lookupId = m_translator->translate(r);
 }
@@ -1274,6 +1275,14 @@ bool MobileApp::canAskGemini(const QString& answeredBy) const
 void MobileApp::askGemini()
 {
     if (!m_translator || m_lastRequest.text.isEmpty()) return;
+    if (!m_geminiLookup.isEmpty()) {
+        // Show Original / Show Gemini: the other answer, from memory (Gemini isn't asked again).
+        const bool showingGemini = m_lookup.value(QStringLiteral("geminiButton")).toString() == QLatin1String("original");
+        m_lookup = showingGemini ? m_firstLookup : m_geminiLookup;
+        emit lookupChanged();
+        return;
+    }
+    m_askingGemini = true;
     core::TranslationRequest r = m_lastRequest;
     r.onlyProvider = m_gemini->name();
     m_lookup = QVariantMap{{QStringLiteral("text"), r.text}, {QStringLiteral("loading"), true}, {QStringLiteral("isWord"), r.isWord()}};
@@ -1302,6 +1311,7 @@ void MobileApp::explain(QObject* object)
     m_lookup = QVariantMap{{QStringLiteral("text"), text}, {QStringLiteral("loading"), true}, {QStringLiteral("isWord"), false},
                            {QStringLiteral("explain"), true}};
     emit lookupChanged();
+    forgetGeminiAnswer();
     m_translator->setOfflineOnly(bookOffline());
     m_lookupId = m_translator->translate(r);
 }
@@ -1310,7 +1320,15 @@ void MobileApp::closeLookup()
 {
     m_lookupId = -1;
     m_lookup.clear();
+    forgetGeminiAnswer();
     emit lookupChanged();
+}
+
+void MobileApp::forgetGeminiAnswer()
+{
+    m_askingGemini = false;
+    m_firstLookup.clear();
+    m_geminiLookup.clear();
 }
 
 void MobileApp::translateText(const QString& text, const QString& from, const QString& to, bool askGemini)
@@ -1401,7 +1419,7 @@ void MobileApp::onTranslated(int id, const core::TranslationResult& r, const QSt
         else if (bookOffline() && m_settings.useGemini)
             text += QLatin1Char('\n') + tr("This book is kept offline, so Gemini isn't asked.");
         else if (!translatingDictionary()->info().ok) text += QLatin1Char('\n') + tr("Tip: add a Gemini key, or download the offline dictionary, in Settings.");
-        if (!explaining && m_settings.useGemini && m_settings.geminiExplainOnly)
+        if (!explaining && !m_askingGemini && m_settings.useGemini && m_settings.geminiExplainOnly)
             text += QLatin1Char('\n') + tr("Gemini is used only for Explain This Sentence (Settings).");
         m[QStringLiteral("nothing")] = text;
         m[QStringLiteral("askGemini")] = !explaining && canAskGemini(QString());
@@ -1442,6 +1460,21 @@ void MobileApp::onTranslated(int id, const core::TranslationResult& r, const QSt
             place.chapter = chapterTitleAt(at);
             m_words->record(r, place);
             emit wordsChanged();
+        }
+    }
+    if (!explaining) {
+        // Both answers kept: after Ask Gemini, the same button shows the first one again (Show Original) and then
+        // Gemini's (Show Gemini), without asking again (the owner's request, 2026-11-28).
+        if (m_askingGemini) {
+            m_askingGemini = false;
+            m[QStringLiteral("askGemini")] = false;
+            m[QStringLiteral("geminiButton")] = QStringLiteral("original");
+            m_geminiLookup = m;
+            m_firstLookup[QStringLiteral("askGemini")] = false;
+            m_firstLookup[QStringLiteral("geminiButton")] = QStringLiteral("gemini");
+        } else {
+            m_firstLookup = m;
+            m_geminiLookup.clear();
         }
     }
     m_lookup = m;

@@ -4,6 +4,7 @@
 // keys keep turning pages.
 #pragma once
 
+#include "HeadButtons.h"
 #include "Theme.h"
 
 #include "core/translate/LanguagePacks.h"
@@ -46,9 +47,11 @@ public:
     // color used last, without the right-click menu; Remove Highlight once they are. Hidden when `available` is off
     // (no book's words: an explanation).
     void setHighlight(bool available, bool highlighted, const QColor& color);
-    // Ask Gemini, beside Copy: the answer came from another engine while Gemini is kept for Explain This Sentence
+    // Ask Gemini, beside Highlight: the answer came from another engine while Gemini is kept for Explain This Sentence
     // (the owner's request, 2026-11-28). Set after showing an answer (or why there is none); hidden by the next lookup.
-    void setAskGemini(bool on);
+    void setAskGemini(bool on) { setGeminiButton(on ? GeminiButton::Ask : GeminiButton::Hidden); }
+    // The same button after Gemini answered: Show Original / Show Gemini (`original`: who gave the first answer).
+    void setGeminiButton(GeminiButton mode, const QString& original = QString());
 
 signals:
     void settingsRequested();

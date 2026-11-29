@@ -5,6 +5,7 @@
 // takes the keyboard focus, so the arrow keys keep turning pages.
 #pragma once
 
+#include "HeadButtons.h"
 #include "Theme.h"
 
 #include "core/translate/OfflineDictionary.h"
@@ -45,7 +46,13 @@ public:
     void setTranslateLink(bool on) { m_translateLink = on; }
     // Ask Gemini: a lookup's card answered by another engine while Gemini is kept for Explain This Sentence (the
     // owner's request, 2026-11-28). Set before showing.
-    void setAskGemini(bool on) { m_askGeminiLink = on; }
+    void setAskGemini(bool on) { setGeminiButton(on ? GeminiButton::Ask : GeminiButton::Hidden); }
+    // Ask Gemini, or after Gemini answered Show Original / Show Gemini (`original`: who gave the first answer).
+    void setGeminiButton(GeminiButton mode, const QString& original = QString())
+    {
+        m_geminiMode = mode;
+        m_geminiOriginal = original;
+    }
     // Hear Pronunciation: the word and its language (the book's), for the speaker button.
     void setSpeech(const QString& text, const QString& language);
     void showSpeechProblem(const QString& text, bool canOpenSettings);
@@ -107,5 +114,6 @@ private:
     QPushButton* m_speechSettings;
     QString m_speakText, m_speakLanguage;
     bool m_translateLink = true;
-    bool m_askGeminiLink = false;
+    GeminiButton m_geminiMode = GeminiButton::Hidden;
+    QString m_geminiOriginal;
 };
