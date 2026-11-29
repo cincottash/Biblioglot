@@ -181,8 +181,35 @@ Page {
                 text: settings.app.options.syncDeviceName || ""
                 onEditingFinished: settings.app.setOption("syncDeviceName", text)
             }
+            // The books themselves: uploaded once, downloaded when opened or all; on Wi-Fi unless mobile data is allowed.
+            Switch {
+                objectName: "syncUploadBooks"
+                visible: settings.app.sync.signedIn === true
+                text: qsTr("Upload Books")
+                checked: settings.app.options.syncUploadBooks === true
+                onToggled: settings.app.setOption("syncUploadBooks", checked)
+            }
+            Switch {
+                objectName: "syncDownloadAll"
+                visible: settings.app.sync.signedIn === true
+                text: qsTr("Download All Books")
+                checked: settings.app.options.syncDownloadAll === true
+                onToggled: settings.app.setOption("syncDownloadAll", checked)
+            }
+            Switch {
+                objectName: "syncMobileData"
+                visible: settings.app.sync.signedIn === true
+                text: qsTr("Use Mobile Data for Books")
+                checked: settings.app.options.syncMobileData === true
+                onToggled: settings.app.setOption("syncMobileData", checked)
+            }
             Note {
-                text: qsTr("A book added on another device shows here once the same book file is added on this one too; its place and notes then come with it.")
+                objectName: "syncBooksStatus"
+                visible: text.length > 0
+                text: settings.app.sync.books || ""
+            }
+            Note {
+                text: qsTr("Books from your other devices show in the library marked On Google Drive; tapping one downloads it. Without mobile data, books move only on Wi-Fi (one being opened always comes).")
             }
 
             Section { text: qsTr("GEMINI (GOOGLE, ONLINE)") }

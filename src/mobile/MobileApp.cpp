@@ -22,6 +22,7 @@
 #include "core/services/GoogleAccount.h"
 #include "core/services/GoogleDrive.h"
 #include "core/services/SyncController.h"
+#include "core/services/BookFiles.h"
 #include "core/services/WordLog.h"
 #include "core/practice/Answer.h"
 #include "core/translate/AiProviders.h"
@@ -49,6 +50,7 @@
 #include <QFileInfo>
 #include <QLocale>
 #include <QNetworkAccessManager>
+#include <QNetworkInformation>
 #include <QPointer>
 #include <QQuickImageProvider>
 #include <cmath>
@@ -154,15 +156,25 @@ QVariant BookListModel::data(const QModelIndex& index, int role) const
     case PageCountRole: return r.pageCount;
     case FinishedRole: return r.finished;
     case MissingRole: return r.missing;
+    case OnDriveRole: return r.onDrive;
     default: return {};
     }
+}
+
+void BookListModel::setDriveLabel(int bookId, const QString& label)
+{
+    for (int i = 0; i < m_rows.size(); ++i)
+        if (m_rows[i].id == bookId && m_rows[i].onDrive != label) {
+            m_rows[i].onDrive = label;
+            emit dataChanged(index(i), index(i), {OnDriveRole});
+        }
 }
 
 QHash<int, QByteArray> BookListModel::roleNames() const
 {
     return {{IdRole, "bookId"}, {TitleRole, "title"}, {AuthorRole, "author"}, {ProgressRole, "progress"},
             {HasCoverRole, "hasCover"}, {LanguageRole, "language"}, {PageRole, "page"}, {PageCountRole, "pageCount"},
-            {FinishedRole, "finished"}, {MissingRole, "missing"}};
+            {FinishedRole, "finished"}, {MissingRole, "missing"}, {OnDriveRole, "onDrive"}};
 }
 
 void BookListModel::setView(const QString& filter, const QString& search, const QString& sort)
@@ -178,7 +190,7 @@ void BookListModel::refresh()
     beginResetModel();
     m_rows.clear();
     if (m_library) {
-        QList<core::LibraryBook> books = m_library->books();
+        QList<core::LibraryBook> books = m_library->books(m_showDrive && m_showDrive());
         const QString search = core::foldForSearch(m_search.simplified(), false, false);
         const QHash<int, QSet<int>> members = m_filter.startsWith(QLatin1String("collection:")) ? m_library->collectionMembers() : QHash<int, QSet<int>>();
         auto shown = [&](const core::LibraryBook& b) {
@@ -206,9 +218,11 @@ void BookListModel::refresh()
             return c != 0 ? c < 0 : collator.compare(a.title, b.title) < 0;
         });
         for (const core::LibraryBook& b : books)
-            if (shown(b))
+            if (shown(b)) {
+                const bool onDrive = b.path.startsWith(QLatin1String("sync:"));
                 m_rows.append({b.id, b.title, b.author, b.language, b.pageLabel, b.pageCount, b.progress, b.hasCover, b.finished(),
-                               !QFileInfo::exists(b.path)});
+                               !onDrive && !QFileInfo::exists(b.path), onDrive && m_driveLabel ? m_driveLabel(b) : QString()});
+            }
     }
     endResetModel();
 }
@@ -409,6 +423,71 @@ MobileApp::MobileApp(const QString& dataFolder, QObject* parent) : QObject(paren
     m_syncTimer->setInterval(5 * 60 * 1000);
     connect(m_syncTimer, &QTimer::timeout, this, &MobileApp::syncIfAutomatic);
     m_syncTimer->start();
+
+    // The books themselves (as on the desktop): uploaded once, downloaded when opened, or all by a setting; on the
+    // phone only over Wi-Fi unless mobile data is allowed (a book being opened always comes).
+    m_bookFiles = new core::BookFiles(m_library.get(), m_drive, this);
+    m_bookFiles->setFolder(QDir(m_folder).filePath(QStringLiteral("Books from Google Drive")));
+    m_bookFiles->setUploads(m_settings.syncUploadBooks);
+    m_bookFiles->setDownloadAll(m_settings.syncDownloadAll);
+    m_bookFiles->setAllowed([this] { return m_settings.syncMobileData || !onMobileData(); });
+    if (QNetworkInformation::loadBackendByFeatures(QNetworkInformation::Feature::Metered))
+        connect(QNetworkInformation::instance(), &QNetworkInformation::isMeteredChanged, this, [this](bool metered) {
+            if (!metered && m_sync) m_bookFiles->update(m_sync->lastListing());   // on Wi-Fi again: what waited
+        });
+    m_model->setDriveBooks([this] { return m_account && m_account->signedIn(); },
+                           [this](const core::LibraryBook& b) { return driveLabel(b); });
+    connect(m_sync, &core::SyncController::finished, this, [this](const core::sync::MergeResult& r) {
+        if (!r.ok && m_sync->lastListing().isEmpty()) return;
+        m_bookFiles->update(m_sync->lastListing());
+        refreshLibrary();   // the books only on Drive say so now, with their size
+    });
+    connect(m_bookFiles, &core::BookFiles::downloaded, this, [this](int id, const QString&) {
+        refreshLibrary();
+        if (id != m_openAfterDownload) return;
+        m_openAfterDownload = 0;
+        openBook(id);
+    });
+    connect(m_bookFiles, &core::BookFiles::downloadFailed, this, [this](int id, const QString& error) {
+        m_model->setDriveLabel(id, driveLabel(m_library->book(id)));
+        if (id != m_openAfterDownload) return;
+        m_openAfterDownload = 0;
+        setMessage(tr("The book couldn't be downloaded: %1").arg(error));
+    });
+    connect(m_bookFiles, &core::BookFiles::progress, this, [this](const QString&, double fraction) {
+        if (const int id = m_bookFiles->downloadingBook())
+            m_model->setDriveLabel(id, fraction >= 0 ? tr("Downloading… %1").arg(QString::number(int(fraction * 100)) + QStringLiteral(" %"))
+                                                     : tr("Downloading…"));
+        emit syncChanged();
+    });
+    auto* covers = new QTimer(this);
+    covers->setSingleShot(true);
+    covers->setInterval(400);
+    connect(covers, &QTimer::timeout, this, &MobileApp::refreshLibrary);
+    connect(m_bookFiles, &core::BookFiles::coverArrived, covers, qOverload<>(&QTimer::start));
+    connect(m_account, &core::google::AccessTokens::signedInChanged, this, [this] {
+        if (!m_account->signedIn()) m_bookFiles->cancel();
+        refreshLibrary();
+    });
+}
+
+bool MobileApp::onMobileData() const
+{
+    if (m_meteredForTests >= 0) return m_meteredForTests == 1;
+    const QNetworkInformation* ni = QNetworkInformation::instance();
+    return ni && ni->supports(QNetworkInformation::Feature::Metered) && ni->isMetered();
+}
+
+QString MobileApp::driveLabel(const core::LibraryBook& b) const
+{
+    if (!b.path.startsWith(QLatin1String("sync:"))) return {};
+    if (m_bookFiles && m_bookFiles->downloadingBook() == b.id) return tr("Downloading…");
+    const QString hash = m_library->contentHash(b.id);
+    if (m_bookFiles && m_bookFiles->isOnDrive(hash)) {
+        const qint64 size = m_bookFiles->sizeOnDrive(hash);
+        return size > 0 ? tr("On Google Drive · %1").arg(QLocale().formattedDataSize(size, 1)) : tr("On Google Drive");
+    }
+    return tr("On Another Device");
 }
 
 QVariantMap MobileApp::syncInfo() const
@@ -438,6 +517,13 @@ QVariantMap MobileApp::syncInfo() const
         else last = tr("Not synced yet.");
     }
     m[QStringLiteral("last")] = last;
+    // The books moving now ("Uploading Niebla (2 of 9)…"), or the last problem.
+    QString books;
+    if (in && m_bookFiles) {
+        books = m_bookFiles->status();
+        if (books.isEmpty() && !m_bookFiles->lastError().isEmpty()) books = tr("A book couldn't be moved: %1").arg(m_bookFiles->lastError());
+    }
+    m[QStringLiteral("books")] = books;
     return m;
 }
 
@@ -454,6 +540,7 @@ void MobileApp::signInGoogle()
 
 void MobileApp::signOutGoogle()
 {
+    if (m_bookFiles) m_bookFiles->cancel();
 #ifdef Q_OS_ANDROID
     m_androidAccount->signOut();
 #else
@@ -1182,6 +1269,17 @@ void MobileApp::openBook(int id)
     if (!m_library) return;
     const core::LibraryBook b = m_library->book(id);
     if (b.id == 0) return;
+    if (b.path.startsWith(QLatin1String("sync:"))) {
+        // From another device: downloaded first (even on mobile data: it was asked for), then opened.
+        if (m_bookFiles && m_bookFiles->download(id)) {
+            m_openAfterDownload = id;
+            m_model->setDriveLabel(id, tr("Downloading…"));
+            setMessage(tr("Downloading \"%1\" from Google Drive…").arg(b.title));
+        } else {
+            setMessage(tr("\"%1\" isn't on Google Drive yet. The device that has it uploads it at its next sync.").arg(b.title));
+        }
+        return;
+    }
     if (!QFileInfo::exists(b.path)) {
         setMessage(tr("The book's file is missing."));
         return;
@@ -2061,6 +2159,9 @@ QVariantMap MobileApp::options() const
             {QStringLiteral("geminiExplainOnly"), s.geminiExplainOnly},
             {QStringLiteral("syncAuto"), s.syncAuto},
             {QStringLiteral("syncDeviceName"), s.syncDeviceName},
+            {QStringLiteral("syncUploadBooks"), s.syncUploadBooks},
+            {QStringLiteral("syncDownloadAll"), s.syncDownloadAll},
+            {QStringLiteral("syncMobileData"), s.syncMobileData},
             {QStringLiteral("geminiModel"), s.geminiModel.isEmpty() ? QString::fromLatin1(core::GeminiProvider::kDefaultModel) : s.geminiModel},
             {QStringLiteral("geminiWaitSec"), s.geminiWaitMs / 1000.0},
             {QStringLiteral("useDictionary"), s.useDictionary},
@@ -2158,6 +2259,18 @@ void MobileApp::setOption(const QString& key, const QVariant& value)
     else if (key == QLatin1String("geminiExplainOnly")) s.geminiExplainOnly = value.toBool();
     else if (key == QLatin1String("syncAuto")) {
         s.syncAuto = value.toBool();
+        emit syncChanged();
+    } else if (key == QLatin1String("syncUploadBooks") || key == QLatin1String("syncDownloadAll") || key == QLatin1String("syncMobileData")) {
+        const bool on = value.toBool();
+        if (key == QLatin1String("syncUploadBooks")) s.syncUploadBooks = on;
+        else if (key == QLatin1String("syncDownloadAll")) s.syncDownloadAll = on;
+        else s.syncMobileData = on;
+        if (m_bookFiles) {
+            m_bookFiles->setUploads(s.syncUploadBooks);
+            m_bookFiles->setDownloadAll(s.syncDownloadAll);
+            if (key == QLatin1String("syncUploadBooks") && !on) m_bookFiles->cancel();
+            if (m_sync && m_account && m_account->signedIn()) m_bookFiles->update(m_sync->lastListing());
+        }
         emit syncChanged();
     } else if (key == QLatin1String("syncDeviceName")) {
         s.syncDeviceName = value.toString().trimmed();

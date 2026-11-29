@@ -72,6 +72,7 @@ public:
     LibraryBook book(int id) const;
     int bookIdForPath(const QString& path) const;
     QByteArray cover(int bookId) const;
+    void setCover(int bookId, const QByteArray& png);   // a book only on Google Drive: its cover from there (Sync)
     bool removeBook(int bookId);                        // from the library only; the file is never touched
     bool setPath(int bookId, const QString& path);      // after the file was moved (Locate…)
     void setFinished(int bookId, bool finished);

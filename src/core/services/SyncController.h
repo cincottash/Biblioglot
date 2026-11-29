@@ -26,6 +26,8 @@ public:
     bool isRunning() const { return m_running; }
     QDateTime lastSynced() const { return m_lastSynced; }   // local time of the last sync that finished well
     QString lastError() const { return m_lastError; }       // the last sync's problem; empty when it went well
+    // The app folder's files as the last sync listed them (the book files' plan starts from it).
+    QList<google::DriveFile> lastListing() const { return m_listing; }
     // Forget what was merged and uploaded (after signing out, or another account): the next sync reads everything.
     void reset();
 
@@ -47,7 +49,7 @@ private:
     QHash<QString, QString> m_merged;   // a device file's Drive id -> the checksum merged last
     QString m_ownId;                    // this device's file on Drive
     QString m_uploaded;                 // what this device's file held when uploaded last (content fingerprint)
-    QList<google::DriveFile> m_queue;
+    QList<google::DriveFile> m_queue, m_listing;
     sync::MergeResult m_result;
 };
 

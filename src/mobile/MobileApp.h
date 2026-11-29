@@ -34,6 +34,8 @@ class QTextToSpeech;
 
 namespace core {
 class BookEngine;
+class BookFiles;
+struct LibraryBook;
 class DictionaryDownload;
 class GeminiProvider;
 class LmStudioProvider;
@@ -66,7 +68,7 @@ class BookListModel : public QAbstractListModel {
     Q_OBJECT
 public:
     enum Role { IdRole = Qt::UserRole + 1, TitleRole, AuthorRole, ProgressRole, HasCoverRole, LanguageRole, PageRole,
-                FinishedRole, MissingRole, PageCountRole };
+                FinishedRole, MissingRole, PageCountRole, OnDriveRole };
     explicit BookListModel(core::Library* library, QObject* parent = nullptr);
     int rowCount(const QModelIndex& parent = QModelIndex()) const override;
     QVariant data(const QModelIndex& index, int role) const override;
@@ -76,15 +78,26 @@ public:
     QString filter() const { return m_filter; }
     QString search() const { return m_search; }
     QString sort() const { return m_sort; }
+    // Sync's book files: books only on Google Drive are listed too while `show` says so, with `label` ("On Google
+    // Drive · 12 MB", "Downloading… 40%") where the others show their progress.
+    void setDriveBooks(std::function<bool()> show, std::function<QString(const core::LibraryBook&)> label)
+    {
+        m_showDrive = std::move(show);
+        m_driveLabel = std::move(label);
+    }
+    void setDriveLabel(int bookId, const QString& label);   // one book's label, without listing them all again
 
 private:
     core::Library* m_library;
     QString m_filter = QStringLiteral("all"), m_search, m_sort = QStringLiteral("recent");
+    std::function<bool()> m_showDrive;
+    std::function<QString(const core::LibraryBook&)> m_driveLabel;
     struct Row {
         int id = 0;
         QString title, author, language, page, pageCount;
         double progress = 0;
         bool hasCover = false, finished = false, missing = false;
+        QString onDrive;
     };
     QList<Row> m_rows;
 };
@@ -230,6 +243,9 @@ public:
     Q_INVOKABLE void goToSyncedPlace();
     Q_INVOKABLE void dismissSyncedPlace();
     core::SyncController* syncController() const { return m_sync; }
+    core::BookFiles* bookFiles() const { return m_bookFiles; }
+    // Tests: whether the phone is on mobile data (1), on Wi-Fi (0), or as the system says (-1).
+    void setMobileDataForTests(int metered) { m_meteredForTests = metered; }
     // Off Android (tests): where Sign In With Google opens Google's page.
     void setBrowserForTests(std::function<void(const QUrl&)> open) { m_openBrowser = std::move(open); }
 
@@ -627,6 +643,11 @@ private:
     core::google::DriveAppFolder* m_drive = nullptr;
     core::SyncController* m_sync = nullptr;
     QTimer* m_syncTimer = nullptr;
+    core::BookFiles* m_bookFiles = nullptr;
+    int m_openAfterDownload = 0;   // the book opened once its download finishes
+    int m_meteredForTests = -1;
+    bool onMobileData() const;
+    QString driveLabel(const core::LibraryBook& b) const;
     QString m_syncProblem;
     QVariantMap m_syncedPlace;
     core::Position m_syncedTarget{-1, 0};

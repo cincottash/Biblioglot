@@ -23,6 +23,7 @@
 #include "core/services/GoogleDrive.h"
 #include "core/services/Secrets.h"
 #include "core/services/SyncController.h"
+#include "core/services/BookFiles.h"
 #include "core/services/WordLog.h"
 #include "SyncPanel.h"
 #include <QDesktopServices>
@@ -280,6 +281,22 @@ MainWindow::MainWindow(Settings& settings, core::Library* library, bool interact
         if (m_interactive) QDesktopServices::openUrl(url);
     };
     connect(m_sync, &core::SyncController::finished, this, &MainWindow::onSynced);
+    // The books themselves: uploaded once, downloaded when opened (or all, by a setting), after each sync.
+    m_bookFiles = new core::BookFiles(m_library, m_drive, this);
+    m_bookFiles->setFolder(QDir(appdata::folder()).filePath(QStringLiteral("Books from Google Drive")));
+    m_bookFiles->setUploads(m_settings.syncUploadBooks);
+    m_bookFiles->setDownloadAll(m_settings.syncDownloadAll);
+    m_start->setBookFiles(m_bookFiles, [this] { return m_googleAccount->signedIn(); });
+    connect(m_sync, &core::SyncController::finished, this, [this](const core::sync::MergeResult& r) {
+        if (!r.ok && m_sync->lastListing().isEmpty()) return;
+        m_bookFiles->update(m_sync->lastListing());
+        m_start->refreshSoon();   // the books only on Drive say so now, with their size
+    });
+    connect(m_bookFiles, &core::BookFiles::coverArrived, this, [this] { m_start->refreshSoon(); });
+    connect(m_googleAccount, &core::google::AccessTokens::signedInChanged, this, [this] {
+        if (!m_googleAccount->signedIn()) m_bookFiles->cancel();
+        m_start->refresh();
+    });
     m_syncTimer = new QTimer(this);
     m_syncTimer->setInterval(kSyncEveryMs);
     connect(m_syncTimer, &QTimer::timeout, this, &MainWindow::syncIfAutomatic);
@@ -877,6 +894,7 @@ void MainWindow::ensureSettingsDialog()
         m_settingsDialog->setDictionaryFor(QStringLiteral("en-es"), m_dictionaryEnEs, dictionaryFile(QStringLiteral("en-es")));
         m_settingsDialog->setInterfaceLanguage(m_builtLanguage);
         auto* syncPanel = new SyncPanel(m_settings, m_googleAccount, m_sync, [this](const QUrl& url) { m_openBrowser(url); });
+        syncPanel->setBookFiles(m_bookFiles);
         connect(syncPanel, &SyncPanel::settingsChanged, this, &MainWindow::saveSettingsSoon);
         m_settingsDialog->setSyncPanel(syncPanel);
         // Settings > General > Language > Restart Now: the window again, in the language chosen.

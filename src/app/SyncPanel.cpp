@@ -2,6 +2,7 @@
 
 #include "Settings.h"
 
+#include "core/services/BookFiles.h"
 #include "core/services/GoogleAccount.h"
 #include "core/services/SyncController.h"
 
@@ -109,9 +110,44 @@ SyncPanel::SyncPanel(Settings& settings, core::google::DesktopSignIn* account, c
     nameRow->addWidget(nameLabel);
     nameRow->addWidget(m_name, 1);
     lay->addLayout(nameRow);
-    lay->addWidget(muted(tr("A book added on another device shows here once the same book file is added on this one "
-                            "too; its place and notes then come with it.")));
+    // The books themselves (the owner's request, 2026-11-27: "everything should be saved even the books themselves").
+    lay->addSpacing(8);
+    lay->addWidget(heading(tr("BOOKS")));
+    m_uploadBooks = new QCheckBox(tr("Upload Books"));
+    m_uploadBooks->setProperty("testId", "syncUploadBooks");
+    m_uploadBooks->setToolTip(tr("Each book in this library goes to the same hidden Drive folder once, so your other "
+                                 "devices can open it. Large PDFs and comics use Drive space."));
+    lay->addWidget(m_uploadBooks);
+    m_downloadAll = new QCheckBox(tr("Download All Books"));
+    m_downloadAll->setProperty("testId", "syncDownloadAll");
+    m_downloadAll->setToolTip(tr("Every book from your other devices comes to this one at once. Off: a book comes when "
+                                 "you open it."));
+    lay->addWidget(m_downloadAll);
+    m_books = muted(QString());
+    m_books->setProperty("testId", "syncBooksStatus");
+    lay->addWidget(m_books);
+    lay->addWidget(muted(tr("Books from your other devices show in the library marked On Google Drive; opening one "
+                            "downloads it.")));
     lay->addStretch(1);
+    connect(m_uploadBooks, &QCheckBox::toggled, this, [this](bool on) {
+        if (m_settings.syncUploadBooks == on) return;
+        m_settings.syncUploadBooks = on;
+        if (m_files) {
+            m_files->setUploads(on);
+            if (on) m_files->update(m_sync->lastListing());
+            else m_files->cancel();
+        }
+        emit settingsChanged();
+    });
+    connect(m_downloadAll, &QCheckBox::toggled, this, [this](bool on) {
+        if (m_settings.syncDownloadAll == on) return;
+        m_settings.syncDownloadAll = on;
+        if (m_files) {
+            m_files->setDownloadAll(on);
+            m_files->update(m_sync->lastListing());
+        }
+        emit settingsChanged();
+    });
 
     connect(m_signIn, &QPushButton::clicked, this, &SyncPanel::signIn);
     connect(m_cancel, &QPushButton::clicked, this, [this] {
@@ -162,8 +198,28 @@ void SyncPanel::signIn()
     refresh();
 }
 
+void SyncPanel::setBookFiles(core::BookFiles* files)
+{
+    m_files = files;
+    if (m_files) connect(m_files, &core::BookFiles::progress, this, [this](const QString&, double) { showBooks(); });
+    showBooks();
+}
+
+void SyncPanel::showBooks()
+{
+    if (!m_books) return;
+    QString text;
+    if (m_files && m_account->signedIn()) {
+        if (!m_files->status().isEmpty()) text = m_files->status();
+        else if (!m_files->lastError().isEmpty()) text = tr("A book couldn't be moved: %1").arg(m_files->lastError());
+    }
+    m_books->setText(text);
+    m_books->setVisible(!text.isEmpty());
+}
+
 void SyncPanel::signOut()
 {
+    if (m_files) m_files->cancel();
     m_account->signOut();
     m_sync->reset();
     m_settings.syncAccountName.clear();
@@ -199,6 +255,14 @@ void SyncPanel::refresh()
         m_auto->setChecked(m_settings.syncAuto);
     }
     if (!m_name->hasFocus()) m_name->setText(m_settings.syncDeviceName);
+    m_uploadBooks->setEnabled(in);
+    m_downloadAll->setEnabled(in);
+    {
+        const QSignalBlocker a(m_uploadBooks), b(m_downloadAll);
+        m_uploadBooks->setChecked(m_settings.syncUploadBooks);
+        m_downloadAll->setChecked(m_settings.syncDownloadAll);
+    }
+    showBooks();
     if (!in) m_last->setText(QString());
     else if (m_sync->isRunning()) m_last->setText(tr("Syncing…"));
     else if (!m_sync->lastError().isEmpty()) m_last->setText(tr("The last sync didn't finish: %1").arg(m_sync->lastError()));

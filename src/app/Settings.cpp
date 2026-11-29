@@ -54,6 +54,9 @@ void fields(Settings& s, F&& f)
     f("sync_device_name", s.syncDeviceName);
     f("sync_account_name", s.syncAccountName);
     f("sync_account_email", s.syncAccountEmail);
+    f("sync_upload_books", s.syncUploadBooks);
+    f("sync_download_all", s.syncDownloadAll);
+    f("sync_mobile_data", s.syncMobileData);
     f("use_dictionary", s.useDictionary);
     f("use_offline_translator", s.useOfflineTranslator);
     f("reader_language", s.readerLanguage);

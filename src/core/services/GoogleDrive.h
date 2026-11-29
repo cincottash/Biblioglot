@@ -12,6 +12,7 @@
 #include <functional>
 
 class QNetworkAccessManager;
+class QNetworkReply;
 
 namespace core::google {
 
@@ -34,6 +35,18 @@ public:
     void upload(const QString& name, const QString& id, const QByteArray& data,
                 std::function<void(const DriveFile& file, const QString& error)> done);
     void remove(const QString& id, std::function<void(const QString& error)> done);
+
+    // Book files (Sync): a whole file, however big, without holding it in memory. Upload: Drive's resumable upload,
+    // in chunks read from the file one at a time; download: written to `toPath` as it arrives (a ".part" file,
+    // renamed when complete; nothing is left behind when it fails). `progress`: bytes so far and in all.
+    using Progress = std::function<void(qint64 done, qint64 total)>;
+    void uploadFile(const QString& name, const QString& path, Progress progress,
+                    std::function<void(const DriveFile& file, const QString& error)> done);
+    void downloadFile(const QString& id, const QString& toPath, Progress progress,
+                      std::function<void(const QString& error)> done);
+    // Stops the file transfer running now; its `done` is told "Stopped.".
+    void cancelTransfer();
+    static int chunkSize() { return 4 * 1024 * 1024; }   // a multiple of 256 KiB, as Drive asks
     // The signed-in account's name and email address (shown in Settings).
     void account(std::function<void(const QString& name, const QString& email, const QString& error)> done);
 
@@ -41,11 +54,21 @@ private:
     using Reply = std::function<void(int status, const QByteArray& body, const QString& error)>;
     void send(const QByteArray& verb, const QUrl& url, const QByteArray& body, const QByteArray& contentType, Reply done,
               bool retried = false);
+    // The same with more request headers, and the answer's headers (a resumable upload's Location and Range). A 308
+    // (Drive: "the rest of the file, please") isn't an error here.
+    using Headers = QList<QPair<QByteArray, QByteArray>>;
+    using FullReply = std::function<void(int status, const QByteArray& body, const QString& error, const Headers& headers)>;
+    void sendFull(const QByteArray& verb, const QUrl& url, const QByteArray& body, const Headers& headers, FullReply done,
+                  bool retried = false);
+    void putChunk(const QUrl& session, const QString& path, qint64 offset, qint64 total, Progress progress,
+                  std::function<void(const DriveFile&, const QString&)> done);
     void listPage(const QString& pageToken, QList<DriveFile> soFar,
                   std::function<void(const QList<DriveFile>&, const QString&)> done);
 
     QNetworkAccessManager* m_net;
     QPointer<AccessTokens> m_tokens;
+    QPointer<QNetworkReply> m_transfer;   // the file transfer's request running now
+    bool m_cancelled = false;
 };
 
 DriveFile driveFileFrom(const QJsonObject& o);

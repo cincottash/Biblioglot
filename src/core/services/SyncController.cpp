@@ -38,6 +38,7 @@ void SyncController::syncNow()
             return;
         }
         const QString own = self->m_engine.fileName();
+        self->m_listing = files;
         self->m_queue.clear();
         self->m_ownId.clear();
         for (const google::DriveFile& f : files) {

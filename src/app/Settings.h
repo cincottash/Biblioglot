@@ -60,6 +60,11 @@ struct Settings {
     bool syncAuto = true;
     QString syncDeviceName;           // empty: this computer's name
     QString syncAccountName, syncAccountEmail;
+    // The books themselves (Sync step 4): each book's file uploaded once to the same Drive folder (Upload Books), and
+    // a book from another device downloaded when opened, or all of them at once (Download All Books).
+    bool syncUploadBooks = true;
+    bool syncDownloadAll = false;
+    bool syncMobileData = false;      // the phone: books also move over mobile data (off: only on Wi-Fi)
     bool useDictionary = true;        // the offline dictionary, when one is installed
     bool useOfflineTranslator = true; // the offline sentence translator (Bergamot), when downloaded
 
