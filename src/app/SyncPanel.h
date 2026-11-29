@@ -14,6 +14,7 @@ class QPushButton;
 struct Settings;
 
 namespace core {
+class BookFiles;
 class SyncController;
 namespace google {
 class DesktopSignIn;
@@ -26,6 +27,8 @@ public:
     SyncPanel(Settings& settings, core::google::DesktopSignIn* account, core::SyncController* sync,
               std::function<void(const QUrl&)> openBrowser, QWidget* parent = nullptr);
     void refresh();
+    // The book files (Upload Books, Download All Books, and what is moving now).
+    void setBookFiles(core::BookFiles* files);
 
     // The name this device has on the others: the one chosen, else this computer's.
     static QString deviceName(const Settings& s);
@@ -50,4 +53,9 @@ private:
     QLineEdit* m_name;
     QCheckBox* m_auto;
     QLabel* m_problem;
+    void showBooks();
+    core::BookFiles* m_files = nullptr;
+    QCheckBox* m_uploadBooks = nullptr;
+    QCheckBox* m_downloadAll = nullptr;
+    QLabel* m_books = nullptr;
 };

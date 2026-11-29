@@ -137,6 +137,7 @@ add_library(freereader_core STATIC
     src/core/services/GoogleAccount.cpp
     src/core/services/GoogleDrive.cpp
     src/core/services/SyncController.cpp
+    src/core/services/BookFiles.cpp
     src/core/practice/Scheduler.cpp
     src/core/practice/Answer.cpp
     src/core/practice/Session.cpp

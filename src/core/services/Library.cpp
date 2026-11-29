@@ -386,6 +386,16 @@ QByteArray Library::cover(int bookId) const
     return q.exec() && q.next() ? q.value(0).toByteArray() : QByteArray();
 }
 
+void Library::setCover(int bookId, const QByteArray& png)
+{
+    if (!m_open || png.isEmpty()) return;
+    QSqlQuery q(QSqlDatabase::database(m_connection));
+    q.prepare(QStringLiteral("INSERT INTO covers (book_id, png) VALUES (?,?) ON CONFLICT(book_id) DO UPDATE SET png=excluded.png"));
+    q.addBindValue(bookId);
+    q.addBindValue(png);
+    q.exec();
+}
+
 bool Library::removeBook(int bookId)
 {
     if (!m_open) return false;

@@ -30,6 +30,7 @@ class StatisticsView;
 
 namespace core {
 class BookEngine;
+class BookFiles;
 class Library;
 class GeminiProvider;
 class LmStudioProvider;
@@ -164,6 +165,7 @@ public:
     // its own (Sync Automatically) at the start, when a book opens or closes, every 5 minutes and on closing.
     core::google::DesktopSignIn* googleAccount() const { return m_googleAccount; }
     core::SyncController* sync() const { return m_sync; }
+    core::BookFiles* bookFiles() const { return m_bookFiles; }
     void syncIfAutomatic();
     // Where Sign In With Google opens Google's page (the browser; tests answer it themselves).
     void setBrowserForTests(std::function<void(const QUrl&)> open) { m_openBrowser = std::move(open); }
@@ -174,6 +176,7 @@ private:
     core::google::DesktopSignIn* m_googleAccount = nullptr;
     core::google::DriveAppFolder* m_drive = nullptr;
     core::SyncController* m_sync = nullptr;
+    core::BookFiles* m_bookFiles = nullptr;
     QTimer* m_syncTimer = nullptr;
     std::function<void(const QUrl&)> m_openBrowser;
 

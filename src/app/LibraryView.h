@@ -25,6 +25,7 @@ class QTreeView;
 struct Settings;
 
 namespace core {
+class BookFiles;
 class Importer;
 }
 
@@ -69,6 +70,11 @@ public:
     QList<int> visibleBookIds() const;               // in display order
     void openBookById(int id);
     void locateBook(int id, const QString& newPath); // after "File Not Found"
+    // Sync's book files: books only on Google Drive show too (marked On Google Drive, while `available`: signed in);
+    // opening one downloads it first, then opens it.
+    void setBookFiles(core::BookFiles* files, std::function<bool()> available = {});
+    void refreshSoon();                              // a cover arrived: refreshed once the arrivals pause
+    QString driveLabelShown(int bookId) const;       // what a book's tile says instead of its progress (tests)
     void removeBook(int id);
     void addToCollection(int collectionId, const QList<int>& bookIds);
     void setFinished(int id, bool finished);
@@ -141,4 +147,10 @@ private:
     class QStyledItemDelegate* m_coverDelegate = nullptr;
     int m_zoomWheel = 0;
     bool m_quietImport = false;   // the folder check at start
+    QString driveLabel(const core::LibraryBook& b) const;
+    void updateDriveLabel(int id);
+    core::BookFiles* m_files = nullptr;
+    std::function<bool()> m_driveAvailable;
+    int m_openAfterDownload = 0;   // the book opened when its download finishes
+    class QTimer* m_refreshTimer = nullptr;
 };

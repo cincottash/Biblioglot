@@ -4,6 +4,7 @@
 #include "Settings.h"
 
 #include "core/format/FormatPlugin.h"
+#include "core/services/BookFiles.h"
 #include "core/services/Importer.h"
 #include "core/translate/LanguagePacks.h"
 
@@ -33,6 +34,7 @@
 #include <QStackedWidget>
 #include <QStandardItemModel>
 #include <QStyledItemDelegate>
+#include <QTimer>
 #include <QToolButton>
 #include <QTreeView>
 #include <QUrl>
@@ -57,7 +59,10 @@ enum Role {
     RoleAdded,
     RoleHasCover,
     RoleCollections,
+    RoleOnDrive,   // a book only on Google Drive (Sync): what its tile says instead of its progress
 };
+
+bool onlyOnDrive(const QString& path) { return path.startsWith(QLatin1String("sync:")); }
 
 // Lowercase without accents, so "quijote" finds "Quijote" and "cancion" finds "canción".
 QString folded(const QString& s)
@@ -281,11 +286,13 @@ public:
             p->fillPath(path, bg);
         }
         const bool missing = i.data(RoleMissing).toBool();
+        const QString onDrive = i.data(RoleOnDrive).toString();
         const QString title = i.data(Qt::DisplayRole).toString(), author = i.data(RoleAuthor).toString();
         const int kW = tileW();
         QRectF coverRect(r.left() + (kW - coverW()) / 2.0, r.top() + 10, coverW(), coverH());
         const QImage img = i.data(RoleHasCover).toBool() ? cover(i.data(RoleId).toInt()) : QImage();
         if (missing) p->setOpacity(0.35);
+        else if (!onDrive.isEmpty()) p->setOpacity(0.6);   // not here yet: a little faded
         if (!img.isNull()) {
             QSizeF s = img.size();
             s.scale(coverRect.size(), Qt::KeepAspectRatio);
@@ -343,7 +350,10 @@ public:
         p->drawText(QRect(textR.left(), y, textR.width(), am.height()), Qt::AlignLeft, am.elidedText(author, Qt::ElideRight, textR.width()));
         y += am.height() + 6;
         const double prog = i.data(RoleProgress).toDouble();
-        if (missing) {
+        if (!onDrive.isEmpty()) {
+            p->setPen(theme->accent);
+            p->drawText(QRect(textR.left(), y - 3, textR.width(), am.height()), Qt::AlignLeft, am.elidedText(onDrive, Qt::ElideRight, textR.width()));
+        } else if (missing) {
             p->setPen(theme->accent);
             p->drawText(QRect(textR.left(), y - 3, textR.width(), am.height()), Qt::AlignLeft, QObject::tr("File Not Found"));
         } else if (i.data(RoleFinished).toBool()) {
@@ -712,7 +722,8 @@ bool LibraryView::isImporting() const { return m_importer->isBusy(); }
 
 void LibraryView::refresh()
 {
-    m_books = m_library ? m_library->books() : QList<core::LibraryBook>();
+    // Books only on Google Drive too, while signed in (Sync's book files).
+    m_books = m_library ? m_library->books(m_files && (!m_driveAvailable || m_driveAvailable())) : QList<core::LibraryBook>();
     m_members = m_library ? m_library->collectionMembers() : QHash<int, QSet<int>>();
     if (auto* d = dynamic_cast<CoverDelegate*>(m_grid->itemDelegate())) d->covers.clear();
     m_model->removeRows(0, m_model->rowCount());
@@ -726,13 +737,15 @@ void LibraryView::refresh()
         it->setData(b.progress, RoleProgress);
         it->setData(b.finished(), RoleFinished);
         it->setData(b.progress > 0.0005, RoleStarted);
-        it->setData(!QFileInfo::exists(b.path), RoleMissing);
+        it->setData(!onlyOnDrive(b.path) && !QFileInfo::exists(b.path), RoleMissing);
+        it->setData(driveLabel(b), RoleOnDrive);
         it->setData(primaryLanguage(b.language), RoleLang);
         it->setData(folded(title + QLatin1Char(' ') + b.author), RoleSearch);
         it->setData(b.lastOpened.isValid() ? b.lastOpened.toMSecsSinceEpoch() : -1 - (QDateTime::currentMSecsSinceEpoch() - b.added.toMSecsSinceEpoch()), RoleRecent);
         it->setData(b.added.toMSecsSinceEpoch(), RoleAdded);
         it->setData(b.hasCover, RoleHasCover);
-        it->setToolTip(title + (b.author.isEmpty() ? QString() : QStringLiteral("\n") + b.author) + QStringLiteral("\n") + QDir::toNativeSeparators(b.path));
+        it->setToolTip(title + (b.author.isEmpty() ? QString() : QStringLiteral("\n") + b.author) + QStringLiteral("\n") +
+                       (onlyOnDrive(b.path) ? tr("On Google Drive: opening it downloads it") : QDir::toNativeSeparators(b.path)));
         QList<QStandardItem*> row{it};
         row << new QStandardItem(b.author) << new QStandardItem(languageName(b.language))
             << new QStandardItem(b.finished() ? tr("Finished") : b.progress > 0.0005 ? loc.toString(int(std::floor(b.progress * 100 + 1e-6))) + QStringLiteral("%") : tr("New"))
@@ -818,7 +831,8 @@ void LibraryView::updateContinue()
     m_continueId = 0;
     const core::LibraryBook* best = nullptr;
     for (const core::LibraryBook& b : m_books)
-        if (b.lastOpened.isValid() && !b.finished() && QFileInfo::exists(b.path) && (!best || b.lastOpened > best->lastOpened)) best = &b;
+        if (b.lastOpened.isValid() && !b.finished() && (QFileInfo::exists(b.path) || onlyOnDrive(b.path)) && (!best || b.lastOpened > best->lastOpened))
+            best = &b;
     m_continueBar->setVisible(best != nullptr);
     if (!best) return;
     m_continueId = best->id;
@@ -893,12 +907,88 @@ void LibraryView::openBookById(int id)
 {
     const core::LibraryBook* b = bookById(id);
     if (!b) return;
+    if (onlyOnDrive(b->path)) {
+        // From another device: downloaded first, then opened.
+        if (m_files && m_files->download(id)) {
+            m_openAfterDownload = id;
+            setMessage(tr("Downloading \"%1\" from Google Drive…").arg(b->title));
+        } else {
+            setMessage(tr("\"%1\" isn't on Google Drive yet. The device that has it uploads it at its next sync (Settings > Sync > "
+                          "Upload Books).").arg(b->title));
+        }
+        return;
+    }
     if (!QFileInfo::exists(b->path)) {
         setMessage(tr("The file of \"%1\" isn't at %2 any more. Right-click the book to locate it or remove it from the library.")
                        .arg(b->title, QDir::toNativeSeparators(b->path)));
         return;
     }
     emit openRequested(b->path);
+}
+
+void LibraryView::setBookFiles(core::BookFiles* files, std::function<bool()> available)
+{
+    m_files = files;
+    m_driveAvailable = std::move(available);
+    if (!m_files) return;
+    connect(m_files, &core::BookFiles::downloaded, this, [this](int id, const QString& path) {
+        refresh();
+        if (id != m_openAfterDownload) return;
+        m_openAfterDownload = 0;
+        setMessage(QString());
+        emit openRequested(path);
+    });
+    connect(m_files, &core::BookFiles::downloadFailed, this, [this](int id, const QString& error) {
+        updateDriveLabel(id);
+        if (id != m_openAfterDownload) return;
+        m_openAfterDownload = 0;
+        const core::LibraryBook* b = bookById(id);
+        setMessage(tr("\"%1\" couldn't be downloaded: %2").arg(b ? b->title : QString(), error));
+    });
+    connect(m_files, &core::BookFiles::progress, this, [this](const QString&, double) {
+        if (const int id = m_files->downloadingBook()) updateDriveLabel(id);
+    });
+}
+
+QString LibraryView::driveLabel(const core::LibraryBook& b) const
+{
+    if (!onlyOnDrive(b.path)) return {};
+    if (m_files && m_files->downloadingBook() == b.id) return tr("Downloading…");
+    const QString hash = m_library ? m_library->contentHash(b.id) : QString();
+    if (m_files && m_files->isOnDrive(hash)) {
+        const qint64 size = m_files->sizeOnDrive(hash);
+        return size > 0 ? tr("On Google Drive · %1").arg(QLocale().formattedDataSize(size, 1)) : tr("On Google Drive");
+    }
+    return tr("On Another Device");
+}
+
+void LibraryView::updateDriveLabel(int id)
+{
+    const core::LibraryBook* b = bookById(id);
+    if (!b) return;
+    QString label = driveLabel(*b);
+    if (m_files && m_files->downloadingBook() == id && m_files->fraction() >= 0)
+        label = tr("Downloading… %1").arg(QLocale().toString(int(m_files->fraction() * 100)) + QStringLiteral("%"));
+    for (int r = 0; r < m_model->rowCount(); ++r)
+        if (QStandardItem* it = m_model->item(r); it && it->data(RoleId).toInt() == id) it->setData(label, RoleOnDrive);
+}
+
+QString LibraryView::driveLabelShown(int bookId) const
+{
+    for (int r = 0; r < m_model->rowCount(); ++r)
+        if (QStandardItem* it = m_model->item(r); it && it->data(RoleId).toInt() == bookId) return it->data(RoleOnDrive).toString();
+    return {};
+}
+
+void LibraryView::refreshSoon()
+{
+    if (!m_refreshTimer) {
+        m_refreshTimer = new QTimer(this);
+        m_refreshTimer->setSingleShot(true);
+        m_refreshTimer->setInterval(400);
+        connect(m_refreshTimer, &QTimer::timeout, this, &LibraryView::refresh);
+    }
+    m_refreshTimer->start();
 }
 
 void LibraryView::locateBook(int id, const QString& newPath)
@@ -1009,14 +1099,15 @@ void LibraryView::showBookMenu(const QPoint& globalPos, const QModelIndex& index
     if (ids.isEmpty()) ids << id;
 
     QMenu menu(this);
-    const bool missing = !QFileInfo::exists(b->path);
-    if (!missing) menu.addAction(tr("Open"), this, [this, id] { openBookById(id); });
+    const bool onDrive = onlyOnDrive(b->path);
+    const bool missing = !onDrive && !QFileInfo::exists(b->path);
+    if (!missing) menu.addAction(onDrive ? tr("Download and Open") : tr("Open"), this, [this, id] { openBookById(id); });
     if (missing)
         menu.addAction(tr("Locate File…"), this, [this, id] {
             const QString f = QFileDialog::getOpenFileName(this, tr("Locate Book File"), m_settings.lastFolder, tr("E-books (*.epub)"));
             locateBook(id, f);
         });
-    else
+    else if (!onDrive)
         menu.addAction(tr("Show File in Folder"), this, [b] { QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(b->path).absolutePath())); });
     QMenu* add = menu.addMenu(tr("Add to Collection"));
     if (m_library)

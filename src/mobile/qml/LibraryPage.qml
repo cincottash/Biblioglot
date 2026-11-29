@@ -237,6 +237,7 @@ Page {
                 required property bool hasCover
                 required property bool finished
                 required property bool missing
+                required property string onDrive
                 width: grid.cellWidth
                 height: grid.cellHeight
                 Column {
@@ -250,7 +251,7 @@ Page {
                         color: Qt.hsla((tile.title.length * 37 % 360) / 360, 0.35, page.theme.dark ? 0.3 : 0.7, 1)
                         border.color: page.theme.line
                         clip: true
-                        opacity: tile.missing ? 0.45 : 1
+                        opacity: tile.missing ? 0.45 : tile.onDrive.length > 0 ? 0.6 : 1
                         Image {
                             anchors.fill: parent
                             visible: tile.hasCover
@@ -280,11 +281,12 @@ Page {
                     Label {
                         width: parent.width
                         text: tile.missing ? qsTr("File Not Found")
+                              : tile.onDrive.length > 0 ? tile.onDrive
                               : tile.finished ? qsTr("Finished") + (tile.author ? "  ·  " + tile.author : "")
                               : tile.progress > 0.0005 ? Math.round(tile.progress * 100) + " %  ·  " + tile.author : tile.author
                         elide: Text.ElideRight
                         font.pixelSize: 12
-                        color: tile.missing ? "#C0392B" : page.theme.muted
+                        color: tile.missing ? "#C0392B" : tile.onDrive.length > 0 ? page.theme.accent : page.theme.muted
                     }
                 }
                 TapHandler {
@@ -313,6 +315,7 @@ Page {
                 required property bool finished
                 required property bool missing
                 required property string language
+                required property string onDrive
                 width: ListView.view.width
                 height: 76
                 contentItem: RowLayout {
@@ -324,7 +327,7 @@ Page {
                         color: Qt.hsla((row.title.length * 37 % 360) / 360, 0.35, page.theme.dark ? 0.3 : 0.7, 1)
                         border.color: page.theme.line
                         clip: true
-                        opacity: row.missing ? 0.45 : 1
+                        opacity: row.missing ? 0.45 : row.onDrive.length > 0 ? 0.6 : 1
                         Image {
                             anchors.fill: parent
                             visible: row.hasCover
@@ -340,10 +343,11 @@ Page {
                         Label { Layout.fillWidth: true; text: row.author; elide: Text.ElideRight; font.pixelSize: page.theme.small; color: page.theme.muted }
                         Label {
                             Layout.fillWidth: true
-                            text: row.missing ? qsTr("File Not Found") : row.finished ? qsTr("Finished")
+                            text: row.missing ? qsTr("File Not Found") : row.onDrive.length > 0 ? row.onDrive
+                                  : row.finished ? qsTr("Finished")
                                   : row.progress > 0.0005 ? Math.round(row.progress * 100) + " %" : qsTr("Not Started")
                             font.pixelSize: 12
-                            color: row.missing ? "#C0392B" : page.theme.muted
+                            color: row.missing ? "#C0392B" : row.onDrive.length > 0 ? page.theme.accent : page.theme.muted
                         }
                     }
                 }

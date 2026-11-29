@@ -1,11 +1,16 @@
 #include "GoogleDrive.h"
 
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QRandomGenerator>
 #include <QUrlQuery>
+
+#include <memory>
 
 namespace core::google {
 
@@ -40,6 +45,231 @@ DriveFile driveFileFrom(const QJsonObject& o)
 DriveAppFolder::DriveAppFolder(QNetworkAccessManager* net, AccessTokens* tokens, QObject* parent)
     : QObject(parent), m_net(net), m_tokens(tokens)
 {
+}
+
+void DriveAppFolder::sendFull(const QByteArray& verb, const QUrl& url, const QByteArray& body, const Headers& headers, FullReply done,
+                              bool retried)
+{
+    if (!m_tokens) {
+        done(0, {}, tr("Not signed in with Google."), {});
+        return;
+    }
+    if (m_cancelled) {
+        done(0, {}, tr("Stopped."), {});
+        return;
+    }
+    QPointer<DriveAppFolder> self(this);
+    m_tokens->accessToken([self, verb, url, body, headers, done, retried](const QString& token, const QString& error) {
+        if (!self) return;
+        if (!error.isEmpty() || self->m_cancelled) {
+            done(0, {}, error.isEmpty() ? tr("Stopped.") : error, {});
+            return;
+        }
+        QNetworkRequest req(url);
+        req.setRawHeader("Authorization", "Bearer " + token.toUtf8());
+        for (const auto& [name, value] : headers) req.setRawHeader(name, value);
+        req.setTransferTimeout(120000);   // nothing moving for 2 minutes
+        QNetworkReply* reply = self->m_net->sendCustomRequest(req, verb, body);
+        self->m_transfer = reply;
+        QObject::connect(reply, &QNetworkReply::finished, self, [self, reply, verb, url, body, headers, done, retried] {
+            reply->deleteLater();
+            const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+            const QByteArray data = reply->readAll();
+            if (self && self->m_cancelled) {
+                done(0, {}, tr("Stopped."), {});
+                return;
+            }
+            if (status == 401 && !retried && self) {
+                self->m_tokens->forget();
+                self->sendFull(verb, url, body, headers, done, true);
+                return;
+            }
+            Headers answer;
+            for (const auto& pair : reply->rawHeaderPairs()) answer << pair;
+            if ((status >= 200 && status < 300) || status == 308) done(status, data, QString(), answer);
+            else done(status, data, driveError(status, data, reply->error() != QNetworkReply::NoError ? reply->errorString() : QString()), answer);
+        });
+    });
+}
+
+namespace {
+
+QByteArray header(const QList<QPair<QByteArray, QByteArray>>& headers, const QByteArray& name)
+{
+    for (const auto& [n, v] : headers)
+        if (n.compare(name, Qt::CaseInsensitive) == 0) return v;
+    return {};
+}
+
+}  // namespace
+
+void DriveAppFolder::uploadFile(const QString& name, const QString& path, Progress progress,
+                                std::function<void(const DriveFile& file, const QString& error)> done)
+{
+    m_cancelled = false;
+    const qint64 total = QFileInfo(path).size();
+    if (!QFileInfo(path).isFile()) {
+        done({}, tr("The file isn't there any more: %1").arg(QDir::toNativeSeparators(path)));
+        return;
+    }
+    // 1. A session for the file (its name and place); Drive answers with the address its contents go to.
+    QUrl url(Endpoints::current().upload.toString() + QStringLiteral("/files"));
+    url.setQuery(QStringLiteral("uploadType=resumable&fields=") + kFields);
+    const QByteArray meta = QJsonDocument(QJsonObject{{"name", name}, {"parents", QJsonArray{"appDataFolder"}}}).toJson(QJsonDocument::Compact);
+    const Headers headers{{"Content-Type", "application/json; charset=UTF-8"},
+                          {"X-Upload-Content-Type", "application/octet-stream"},
+                          {"X-Upload-Content-Length", QByteArray::number(total)}};
+    QPointer<DriveAppFolder> self(this);
+    sendFull("POST", url, meta, headers, [self, path, total, progress, done](int, const QByteArray&, const QString& error, const Headers& answer) {
+        if (!self) return;
+        if (!error.isEmpty()) {
+            done({}, error);
+            return;
+        }
+        const QUrl session(QString::fromLatin1(header(answer, "Location")));
+        if (!session.isValid() || session.isEmpty()) {
+            done({}, tr("Google Drive didn't start the upload."));
+            return;
+        }
+        // 2. The contents, a chunk at a time.
+        self->putChunk(session, path, 0, total, progress, done);
+    });
+}
+
+void DriveAppFolder::putChunk(const QUrl& session, const QString& path, qint64 offset, qint64 total, Progress progress,
+                              std::function<void(const DriveFile&, const QString&)> done)
+{
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly) || !f.seek(offset)) {
+        done({}, tr("The file couldn't be read: %1").arg(QDir::toNativeSeparators(path)));
+        return;
+    }
+    const QByteArray chunk = f.read(qMin<qint64>(chunkSize(), total - offset));
+    f.close();
+    if (chunk.size() != qMin<qint64>(chunkSize(), total - offset)) {
+        done({}, tr("The file changed while it was sent: %1").arg(QDir::toNativeSeparators(path)));
+        return;
+    }
+    const QByteArray range = total == 0 ? QByteArray("bytes */0")
+                                        : "bytes " + QByteArray::number(offset) + '-' + QByteArray::number(offset + chunk.size() - 1) + '/' +
+                                              QByteArray::number(total);
+    QPointer<DriveAppFolder> self(this);
+    sendFull("PUT", session, chunk, {{"Content-Range", range}, {"Content-Type", "application/octet-stream"}},
+             [self, session, path, offset, total, progress, done, sent = qint64(chunk.size())](int status, const QByteArray& body,
+                                                                                                  const QString& error, const Headers& answer) {
+                 if (!self) return;
+                 if (!error.isEmpty()) {
+                     done({}, error);
+                     return;
+                 }
+                 if (status == 308) {
+                     // More, please: from where Drive says it has the file up to ("bytes=0-4194303").
+                     const QByteArray has = header(answer, "Range");
+                     const qint64 next = has.isEmpty() ? 0 : has.mid(has.indexOf('-') + 1).toLongLong() + 1;
+                     if (progress) progress(next, total);
+                     if (next <= offset && sent > 0) {
+                         done({}, tr("Google Drive didn't take the file."));
+                         return;
+                     }
+                     self->putChunk(session, path, next, total, progress, done);
+                     return;
+                 }
+                 if (progress) progress(total, total);
+                 done(driveFileFrom(QJsonDocument::fromJson(body).object()), QString());
+             });
+}
+
+void DriveAppFolder::downloadFile(const QString& id, const QString& toPath, Progress progress, std::function<void(const QString& error)> done)
+{
+    m_cancelled = false;
+    if (!m_tokens) {
+        done(tr("Not signed in with Google."));
+        return;
+    }
+    QUrl url(Endpoints::current().drive.toString() + QStringLiteral("/files/") + QString::fromLatin1(QUrl::toPercentEncoding(id)));
+    url.setQuery(QStringLiteral("alt=media"));
+    const QString part = toPath + QStringLiteral(".part");
+    QDir().mkpath(QFileInfo(toPath).absolutePath());
+    QPointer<DriveAppFolder> self(this);
+    auto attempt = std::make_shared<std::function<void(bool)>>();
+    *attempt = [self, url, part, toPath, progress, done, attempt](bool retried) {
+        if (!self) return;
+        self->m_tokens->accessToken([self, url, part, toPath, progress, done, attempt, retried](const QString& token, const QString& error) {
+            if (!self) return;
+            if (!error.isEmpty() || self->m_cancelled) {
+                done(error.isEmpty() ? tr("Stopped.") : error);
+                return;
+            }
+            auto file = std::make_shared<QFile>(part);
+            if (!file->open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+                done(tr("The book couldn't be saved in %1.").arg(QDir::toNativeSeparators(QFileInfo(toPath).absolutePath())));
+                return;
+            }
+            QNetworkRequest req(url);
+            req.setRawHeader("Authorization", "Bearer " + token.toUtf8());
+            req.setTransferTimeout(120000);
+            QNetworkReply* reply = self->m_net->get(req);
+            self->m_transfer = reply;
+            auto writeFailed = std::make_shared<bool>(false);
+            QObject::connect(reply, &QNetworkReply::readyRead, reply, [reply, file, writeFailed] {
+                const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+                if (status != 200) return;   // an error's text is read at the end
+                const QByteArray data = reply->readAll();
+                if (file->write(data) != data.size()) *writeFailed = true;
+            });
+            if (progress)
+                QObject::connect(reply, &QNetworkReply::downloadProgress, reply, [progress](qint64 got, qint64 total) { progress(got, total); });
+            QObject::connect(reply, &QNetworkReply::finished, self, [self, reply, file, part, toPath, done, attempt, retried, writeFailed] {
+                reply->deleteLater();
+                const bool failedWrite = *writeFailed;
+                const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+                const bool cut = reply->error() != QNetworkReply::NoError;
+                QByteArray rest;
+                if (status == 200 && !cut) {
+                    rest = reply->readAll();
+                    file->write(rest);
+                }
+                const QByteArray errorBody = status != 200 ? reply->readAll() : QByteArray();
+                const bool flushed = file->flush();
+                file->close();
+                if (self && self->m_cancelled) {
+                    QFile::remove(part);
+                    done(tr("Stopped."));
+                    return;
+                }
+                if (status == 401 && !retried && self) {
+                    QFile::remove(part);
+                    self->m_tokens->forget();
+                    (*attempt)(true);
+                    return;
+                }
+                if (status != 200 || cut) {
+                    QFile::remove(part);
+                    done(driveError(status, errorBody, cut ? reply->errorString() : QString()));
+                    return;
+                }
+                if (failedWrite || !flushed) {
+                    QFile::remove(part);
+                    done(tr("The book couldn't be saved (is the disk full?)."));
+                    return;
+                }
+                QFile::remove(toPath);
+                if (!QFile::rename(part, toPath)) {
+                    QFile::remove(part);
+                    done(tr("The book couldn't be saved as %1.").arg(QDir::toNativeSeparators(toPath)));
+                    return;
+                }
+                done(QString());
+            });
+        });
+    };
+    (*attempt)(false);
+}
+
+void DriveAppFolder::cancelTransfer()
+{
+    m_cancelled = true;
+    if (m_transfer) m_transfer->abort();
 }
 
 void DriveAppFolder::send(const QByteArray& verb, const QUrl& url, const QByteArray& body, const QByteArray& contentType, Reply done,
