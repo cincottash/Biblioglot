@@ -66,6 +66,7 @@ void fields(Settings& s, F&& f)
     f("speech_volume_pct", s.speechVolumePct);
     f("speech_voices", s.speechVoices);
     f("tap_selects_word", s.tapSelectsWord);
+    f("practice_translate_engine", s.practiceTranslateEngine);
     f("practice_directions", s.practiceDirections);
     f("practice_typed", s.practiceTyped);
     f("practice_sentence_front", s.practiceSentenceFront);

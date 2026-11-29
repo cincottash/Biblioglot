@@ -3,6 +3,8 @@
 #include "core/services/Library.h"
 #include "OfflineDictionary.h"
 
+#include <algorithm>
+
 #include <QLocale>
 #include <QTimeZone>
 #include <QTimer>
@@ -37,9 +39,18 @@ QString flightKey(const TranslationRequest& request)
 
 bool TranslationService::canAsk(const QString& provider) const
 {
+    // Any of the engines with that name (the offline dictionaries share one).
     for (TranslationProvider* p : m_providers)
-        if (p && p->name() == provider) return p->isSetUp() && !(m_offlineOnly && p->sendsTextOnline());
+        if (p && p->name() == provider && p->isSetUp() && !(m_offlineOnly && p->sendsTextOnline())) return true;
     return false;
+}
+
+QStringList TranslationService::engines() const
+{
+    QStringList out;
+    for (TranslationProvider* p : m_providers)
+        if (p && p->isSetUp() && !out.contains(p->name())) out << p->name();
+    return out;
 }
 
 int TranslationService::translate(const TranslationRequest& request)
@@ -125,7 +136,12 @@ void TranslationService::next(int id, const TranslationRequest& request, size_t 
         if (!p) continue;
         const bool chosen = !request.onlyProvider.isEmpty();
         if (chosen && p->name() != request.onlyProvider) continue;
-        if (!p->isSetUp() || (!chosen && !p->handles(request))) continue;
+        // Asked by name, an engine answers even what it would otherwise leave to others (Gemini kept for Explain);
+        // but of several with that name (the offline dictionaries), only the one for these languages.
+        const bool namesake = chosen && std::count_if(m_providers.begin(), m_providers.end(), [&](TranslationProvider* o) {
+                                            return o && o->name() == request.onlyProvider;
+                                        }) > 1;
+        if (!p->isSetUp() || ((!chosen || namesake) && !p->handles(request))) continue;
         if (m_offlineOnly && p->sendsTextOnline()) continue;
         if (const QDateTime until = pausedUntil(p->name()); until.isValid()) {
             why << QStringLiteral("%1: %2").arg(p->name(), m_status.value(p->name()));

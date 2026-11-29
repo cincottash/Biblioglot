@@ -45,6 +45,8 @@ public:
     // An engine (by name) that a lookup naming it (TranslationRequest::onlyProvider) would ask now: set up, and not
     // held back by Keep This Book Offline.
     bool canAsk(const QString& provider) const;
+    // The engines set up now, by name, in their order (each name once).
+    QStringList engines() const;
     // The offline dictionary's answer for a word or short phrase, at once and without any lookup online; empty
     // when no dictionary is installed and on, or it doesn't know the word.
     TranslationResult offlineMeaning(const QString& text, const QString& from) const;

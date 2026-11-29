@@ -6,6 +6,7 @@
 #include "LibraryView.h"
 #include "PracticeView.h"
 #include "StartupTrace.h"
+#include "TranslateTool.h"
 #include "LibrarySearchView.h"
 #include "StatisticsView.h"
 
@@ -801,6 +802,9 @@ void MainWindow::applyTranslationSettings()
     m_translator->setWait(m_gemini->name(), qMax(0, m_settings.geminiWaitMs));
     m_translator->setWait(m_lmStudio->name(), qMax(0, m_settings.lmStudioWaitMs));
     m_translator->clearPauses();
+    // Translate's engine drop-down lists the engines set up now.
+    for (PracticeView* v : {m_practice, m_practiceSide})
+        if (v && v->translateTool()) v->translateTool()->refreshEngines();
     syncChecks();
 }
 

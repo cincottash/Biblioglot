@@ -188,8 +188,8 @@ private:
     QStackedWidget* m_stack;
     LibraryView* m_start;   // the library
     ReaderView* m_reader;
-    PracticeView* m_practice;
-    PracticeView* m_practiceSide;   // the practice workspace beside the page (in the reader)
+    PracticeView* m_practice = nullptr;
+    PracticeView* m_practiceSide = nullptr;   // the practice workspace beside the page (in the reader)
     HelpPanel* m_help = nullptr;
     QWidget* m_body = nullptr;            // the central widget: the screens and the guide
     class QHBoxLayout* m_bodyLay = nullptr;
