@@ -75,6 +75,17 @@ Page {
             Slider { Layout.fillWidth: true; from: 60; to: 250; stepSize: 10; value: settings.app.textSize; onMoved: settings.app.textSize = value }
             Label { text: qsTr("Margins: %1 px").arg(settings.app.margins); color: settings.theme.fg }
             Slider { Layout.fillWidth: true; from: 8; to: 80; stepSize: 4; value: settings.app.margins; onMoved: settings.app.margins = value }
+            Switch {
+                objectName: "optTapSelectsWord"
+                text: qsTr("Tap a Word to Select It")
+                checked: settings.app.options.tapSelectsWord === true
+                onToggled: settings.app.setOption("tapSelectsWord", checked)
+            }
+            Note {
+                text: settings.app.options.tapSelectsWord === true
+                      ? qsTr("Tap a word to select it; press and hold, then drag, for several words. Tap where there are no words for the menu.")
+                      : qsTr("Press and hold a word to select it (drag for several). A tap shows the menu.")
+            }
             // The theme: one line with the current one, folded by default; a tap opens every theme (the owner's
             // request, 2026-11-27: the whole list was in the way of the settings below it).
             ItemDelegate {

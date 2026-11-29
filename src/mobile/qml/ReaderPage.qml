@@ -14,6 +14,9 @@ Page {
     property bool chrome: false
     property bool selecting: false
     property real pressY: 0
+    // When a tap last closed the selection's bar (it closes on a press outside it): that tap does nothing more, or it
+    // would select the word under it again (Tap a Word to Select It) or open the menu.
+    property double dismissedAt: 0
     signal settingsRequested()
     signal closeRequested()
 
@@ -53,11 +56,25 @@ Page {
         TapHandler {
             enabled: !reader.selecting
             onTapped: (point) => {
+                if (Date.now() - reader.dismissedAt < 500) return   // this tap closed the selection's bar
                 if (sheet.opened) { sheet.close(); return }
                 if (card.opened) { card.close(); return }
-                if (book.hasSelection) { book.clearSelection(); return }
+                if (book.hasSelection) {
+                    // The selection goes, and its bar with it (left open, it took the next tap).
+                    book.clearSelection()
+                    if (selectionBar.opened) selectionBar.close()
+                    return
+                }
                 // A link (a footnote, another chapter, a web page) or a picture.
                 if (book.tapAt(point.position.x, point.position.y)) return
+                // Tap a Word to Select It (on by default; the owner's request, 2026-11-29): the word, felt, and what to
+                // do with it. A long press and drag still takes several words.
+                if (reader.app.options.tapSelectsWord === true && book.selectWordAt(point.position.x, point.position.y)) {
+                    reader.chrome = false
+                    reader.app.haptic("tick")
+                    selectionBar.show(point.position.y)
+                    return
+                }
                 // Anywhere else on the page: the menu. Pages turn only by swiping.
                 reader.chrome = !reader.chrome
             }
@@ -66,6 +83,7 @@ Page {
                     reader.selecting = true
                     reader.chrome = false
                     reader.pressY = point.position.y
+                    reader.app.haptic("tick")   // felt: a word is selected (the finger covers it)
                 }
             }
         }
@@ -496,6 +514,7 @@ Page {
         app: reader.app
         theme: reader.theme
         page: book
+        onClosed: reader.dismissedAt = Date.now()
         onNoteRequested: note.edit()
         onDictionaryRequested: {
             // No dictionary knows the word: the translation sheet, as on the desktop.

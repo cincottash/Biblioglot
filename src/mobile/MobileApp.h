@@ -313,6 +313,21 @@ public:
     // The screens' text is read again when the language changes.
     void setQmlEngine(QQmlEngine* engine) { m_qml = engine; }
 
+    // Android's Back button (the owner's rule, 2026-11-29: back a screen at a time; on the library only a second press
+    // closes the app). A sheet, menu or dialog that is open takes the press first (as Qt gives it the Back key); else
+    // backRequested() goes back a screen, and on the library backAtStart() decides.
+    Q_INVOKABLE void handleBack();
+    // Back on the library: the first press says "Press Back again to close" and returns false; a second within 2 s
+    // returns true (the caller closes the app).
+    Q_INVOKABLE bool backAtStart();
+    // Closes the app (Back twice on the library). Tests: counted instead (setExitForTests).
+    Q_INVOKABLE void exitApp();
+    void setExitForTests(std::function<void()> exit) { m_exitForTests = std::move(exit); }
+    // A short vibration as feedback (the owner's request, 2026-11-29: "I know it's done highlighting"): "confirm" (a
+    // highlight saved), "tick" (a word selected). Nothing off the phone, or when the phone's touch feedback is off.
+    Q_INVOKABLE void haptic(const QString& kind);
+    QStringList hapticsForTests() const { return m_haptics; }
+
     // Statistics (as on the desktop): {today, week, streak, finished, words, learned, reviewsToday, retention,
     // summary, empty, days [{label, minutes, words, reviews}], books [{id, title, time, pages, words, progress}]}.
     Q_INVOKABLE QVariantMap statistics() const;
@@ -513,6 +528,7 @@ public:
 signals:
     void booksChanged();
     void voicesChanged();
+    void backRequested();   // Back that nothing open took: the window goes back a screen (or asks backAtStart)
     void languageChanged();
     void libraryChanged();
     void highlightImportChanged();
@@ -654,6 +670,9 @@ private:
     core::SyncController* m_sync = nullptr;
     QTimer* m_syncTimer = nullptr;
     core::BookFiles* m_bookFiles = nullptr;
+    QElapsedTimer m_backArmed;              // the first Back on the library (a second within 2 s closes)
+    std::function<void()> m_exitForTests;
+    QStringList m_haptics;                  // tests: the feedback given
     int m_openAfterDownload = 0;   // the book opened once its download finishes
     int m_meteredForTests = -1;
     bool onMobileData() const;

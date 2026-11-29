@@ -14,6 +14,9 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
     <!-- %%INSERT_FEATURES -->
+    <!-- enableOnBackInvokedCallback (below): Back goes to the app's own handler (BackHandler.java) on every Android from
+         13 on, as Android 16 does anyway for apps built for it: the same path on every phone. -->
+
     <supports-screens
         android:anyDensity="true"
         android:largeScreens="true"
@@ -25,7 +28,8 @@
         android:label="Biblioglot"
         android:icon="@mipmap/ic_launcher"
         android:allowBackup="true"
-        android:fullBackupOnly="false">
+        android:fullBackupOnly="false"
+        android:enableOnBackInvokedCallback="true">
         <activity
             android:name="org.qtproject.qt.android.bindings.QtActivity"
             android:configChanges="orientation|uiMode|screenLayout|screenSize|smallestScreenSize|layoutDirection|locale|fontScale|keyboard|keyboardHidden|navigation|mcc|mnc|density"

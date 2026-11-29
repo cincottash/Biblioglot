@@ -79,6 +79,10 @@ struct Settings {
     int speechVolumePct = 100;        // 0..100
     QStringList speechVoices;         // "es=Microsoft Sabina Desktop": a language's voice; none: the system's choice
 
+    // The phone: a tap on a word selects it (a long press and drag still selects several); off, a tap shows the menu as
+    // before (the owner's request, 2026-11-29: tap rather than tap-and-hold, by default).
+    bool tapSelectsWord = true;
+
     // Practice (flashcards)
     QStringList practiceDirections = {QStringLiteral("recognize"), QStringLiteral("recall")};
     bool practiceTyped = false;       // type the answer instead of flipping the card
