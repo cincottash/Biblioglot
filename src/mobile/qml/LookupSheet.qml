@@ -17,6 +17,14 @@ Drawer {
     width: parent ? parent.width : 400
     height: Math.min(content.implicitHeight + 40, (parent ? parent.height : 800) * 0.6) + bottomPadding
     interactive: opened
+    onOpened: highlightButton.refresh()
+    // A new lookup while the sheet is open: Highlight for its words.
+    Connections {
+        target: sheet.app
+        function onLookupChanged() {
+            if (sheet.r.loading === true) highlightButton.refresh()
+        }
+    }
     background: Rectangle {
         color: sheet.theme.pop
         radius: 14
@@ -64,6 +72,16 @@ Drawer {
                     font.family: sheet.theme.serif
                     font.pixelSize: 16
                     color: sheet.theme.muted
+                }
+                // Highlight (as on the desktop's translation pop-up): not for Explain This Sentence (not words to keep).
+                HighlightButton {
+                    id: highlightButton
+                    objectName: "lookupHighlight"
+                    Layout.alignment: Qt.AlignTop
+                    app: sheet.app
+                    theme: sheet.theme
+                    page: sheet.page
+                    visible: sheet.r.explain !== true && page !== null && (page.hasSelection || done)
                 }
                 // Hear Pronunciation: the word in the phone's voice for the book's language.
                 IconButton {

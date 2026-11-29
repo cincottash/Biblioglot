@@ -9,6 +9,7 @@ Drawer {
     id: sheet
     property MobileApp app
     property Theme theme
+    property BookPage page   // the looked-up words, for Highlight
     readonly property var c: app ? app.card : ({})
     signal translateRequested()
     signal settingsRequested()
@@ -18,6 +19,7 @@ Drawer {
     width: parent ? parent.width : 400
     height: Math.min(content.implicitHeight + 48, (parent ? parent.height : 800) * 0.7) + bottomPadding
     interactive: opened
+    onOpened: cardHighlight.refresh()
     onClosed: if (app) app.closeCard()
     background: Rectangle {
         color: sheet.theme.bg
@@ -56,6 +58,15 @@ Drawer {
                     font.letterSpacing: 1
                     color: sheet.theme.muted
                     wrapMode: Text.Wrap
+                }
+                // Highlight, as on the desktop's dictionary card.
+                HighlightButton {
+                    id: cardHighlight
+                    objectName: "cardHighlight"
+                    Layout.alignment: Qt.AlignTop
+                    app: sheet.app
+                    theme: sheet.theme
+                    page: sheet.page
                 }
                 // Hear Pronunciation (the phone's voice for the book's language).
                 IconButton {

@@ -110,10 +110,23 @@ ApplicationWindow {
         }
     }
 
-    onClosing: (close) => {
+    // Back (the owner's rule, 2026-11-29): a screen back at a time; on the library, only a second press within 2 s closes
+    // the app ("Press Back again to close" after the first). Android 13 and later: MobileApp.handleBack, after any open
+    // sheet took its turn. Older Android: Qt closes the window on Back, which lands here.
+    function goBack() {
         if (stack.depth > 1) {
-            close.accepted = false
             stack.pop()
+            return false
         }
+        return win.app.backAtStart()
+    }
+    Connections {
+        target: win.app
+        function onBackRequested() {
+            if (win.goBack()) win.app.exitApp()
+        }
+    }
+    onClosing: (close) => {
+        close.accepted = win.goBack()
     }
 }

@@ -46,7 +46,9 @@ public:
                       std::function<void(const QString& error)> done);
     // Stops the file transfer running now; its `done` is told "Stopped.".
     void cancelTransfer();
-    static int chunkSize() { return 4 * 1024 * 1024; }   // a multiple of 256 KiB, as Drive asks
+    static int chunkSize() { return s_chunkSize; }   // 4 MiB: a multiple of 256 KiB, as Drive asks
+    // Tests: smaller chunks (256 KiB, the smallest Drive takes), so a book of a few chunks is small and quick.
+    static void setChunkSizeForTests(int bytes) { s_chunkSize = bytes; }
     // The signed-in account's name and email address (shown in Settings).
     void account(std::function<void(const QString& name, const QString& email, const QString& error)> done);
 
@@ -68,6 +70,7 @@ private:
     QNetworkAccessManager* m_net;
     QPointer<AccessTokens> m_tokens;
     QPointer<QNetworkReply> m_transfer;   // the file transfer's request running now
+    static inline int s_chunkSize = 4 * 1024 * 1024;
     bool m_cancelled = false;
 };
 

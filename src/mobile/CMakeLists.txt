@@ -1,6 +1,8 @@
 # Biblioglot for phones and tablets: a Qt Quick touch interface over the same core as the desktop app (books,
 # layout, library, word log, translation). Android builds this; desktops can build it for testing.
 find_package(Qt6 6.5 REQUIRED COMPONENTS Quick QuickControls2)
+# Qt's GUI internals (Qt 6.9 and later ask for them by name; earlier ones bring them with Gui).
+find_package(Qt6 QUIET COMPONENTS GuiPrivate)
 
 qt_add_executable(freereader_mobile
     main.cpp
@@ -21,9 +23,9 @@ if(ANDROID)
     set_target_properties(freereader_mobile PROPERTIES OUTPUT_NAME FreeReader)
     # Google's consent screen returns to the app through Qt's activity results (Sync's sign-in, AndroidSignIn.cpp).
     target_link_libraries(freereader_mobile PRIVATE Qt6::CorePrivate)
-    # Android 16's Back button reaches the app as Qt's Back key (AndroidBack.cpp, through Qt's window system input).
-    target_link_libraries(freereader_mobile PRIVATE Qt6::GuiPrivate)
 endif()
+# Android's Back button reaches open sheets as Qt's Back key (MobileApp::handleBack, through Qt's window system input).
+target_link_libraries(freereader_mobile PRIVATE Qt6::GuiPrivate)
 
 qt_add_qml_module(freereader_mobile
     URI FreeReaderMobile
@@ -53,6 +55,7 @@ qt_add_qml_module(freereader_mobile
         qml/WelcomePage.qml
         qml/TranslatePane.qml
         qml/PullRefresh.qml
+        qml/HighlightButton.qml
     SOURCES
         BookPage.h
         MobileApp.h

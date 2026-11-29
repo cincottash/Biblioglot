@@ -53,6 +53,11 @@
 #include <QNetworkInformation>
 #include <QPointer>
 #include <QQuickImageProvider>
+#include <QQuickWindow>
+#include <qpa/qwindowsysteminterface.h>
+#ifdef Q_OS_ANDROID
+#include <QJniObject>
+#endif
 #include <cmath>
 #ifdef HAVE_TEXT_TO_SPEECH
 #include <QTextToSpeech>
@@ -570,6 +575,58 @@ void MobileApp::syncNow()
     }
     savePosition();   // this phone's place goes with it
     m_sync->syncNow();
+}
+
+void MobileApp::handleBack()
+{
+    // First to what is open: a sheet, menu or dialog takes Back the way Qt delivers it from the phone (the key press;
+    // an open popup closes on it). Only the press is sent: a release nobody took would make Qt close the window.
+    QWindow* window = nullptr;
+    for (QWindow* w : QGuiApplication::topLevelWindows())
+        if (qobject_cast<QQuickWindow*>(w) && w->isVisible()) {
+            window = w;
+            break;
+        }
+    // Qt's popups close on Back only in its Android build; elsewhere (the desktop build the tests use) on Escape.
+#ifdef Q_OS_ANDROID
+    const int key = Qt::Key_Back;
+#else
+    const int key = Qt::Key_Escape;
+#endif
+    const bool taken = window && QWindowSystemInterface::handleKeyEvent<QWindowSystemInterface::SynchronousDelivery>(
+                                     window, QEvent::KeyPress, key, Qt::NoModifier);
+    if (!taken) emit backRequested();
+}
+
+bool MobileApp::backAtStart()
+{
+    if (m_backArmed.isValid() && m_backArmed.elapsed() < 2000) {
+        m_backArmed.invalidate();
+        return true;
+    }
+    m_backArmed.start();
+    setMessage(tr("Press Back again to close"));
+    return false;
+}
+
+void MobileApp::exitApp()
+{
+    if (m_exitForTests) {
+        m_exitForTests();
+        return;
+    }
+    QCoreApplication::quit();
+}
+
+void MobileApp::haptic(const QString& kind)
+{
+    m_haptics << kind;
+#ifdef Q_OS_ANDROID
+    QJniObject activity = QNativeInterface::QAndroidApplication::context();
+    if (activity.isValid())
+        QJniObject::callStaticMethod<void>("org/cincottash/freereader/Haptics", "feedback", "(Landroid/app/Activity;Ljava/lang/String;)V",
+                                           activity.object(), QJniObject::fromString(kind).object<jstring>());
+#endif
 }
 
 void MobileApp::refreshNow()
@@ -2178,6 +2235,7 @@ QVariantMap MobileApp::options() const
             {QStringLiteral("practiceHighlights"), s.practiceHighlights},
             {QStringLiteral("practiceLookups"), s.practiceLookups},
             {QStringLiteral("practiceTyped"), s.practiceTyped},
+            {QStringLiteral("tapSelectsWord"), s.tapSelectsWord},
             {QStringLiteral("practiceSentenceFront"), s.practiceSentenceFront},
             {QStringLiteral("practicePassages"), s.practicePassages},
             {QStringLiteral("practiceDirections"), s.practiceDirections},
@@ -2354,6 +2412,7 @@ void MobileApp::setOption(const QString& key, const QVariant& value)
     else if (key == QLatin1String("speechRate")) s.speechRatePct = qBound(-100, value.toInt(), 100);
     else if (key == QLatin1String("speechVolume")) s.speechVolumePct = qBound(0, value.toInt(), 100);
     else if (key == QLatin1String("practiceTyped")) s.practiceTyped = value.toBool();
+    else if (key == QLatin1String("tapSelectsWord")) s.tapSelectsWord = value.toBool();
     else if (key == QLatin1String("practiceSentenceFront")) s.practiceSentenceFront = value.toBool();
     else if (key == QLatin1String("practicePassages")) s.practicePassages = value.toBool();
     else if (key == QLatin1String("practiceDirections")) {
@@ -2905,6 +2964,8 @@ int MobileApp::highlight(QObject* object, const QString& color)
     }
     page->clearSelection();
     emit annotationsChanged();
+    // Felt when it's done (the finger covers the words): a highlight made or recolored; none when one was taken away.
+    if (c.id) haptic(QStringLiteral("confirm"));
     return c.id;
 }
 
