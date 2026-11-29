@@ -8,6 +8,7 @@ qt_add_executable(freereader_mobile
     BookPage.cpp
     AndroidSystem.cpp
     AndroidSignIn.cpp
+    AndroidBack.cpp
     ../app/Settings.cpp
     ../app/Appearance.cpp
     ../app/ThemeCore.cpp
@@ -20,6 +21,8 @@ if(ANDROID)
     set_target_properties(freereader_mobile PROPERTIES OUTPUT_NAME FreeReader)
     # Google's consent screen returns to the app through Qt's activity results (Sync's sign-in, AndroidSignIn.cpp).
     target_link_libraries(freereader_mobile PRIVATE Qt6::CorePrivate)
+    # Android 16's Back button reaches the app as Qt's Back key (AndroidBack.cpp, through Qt's window system input).
+    target_link_libraries(freereader_mobile PRIVATE Qt6::GuiPrivate)
 endif()
 
 qt_add_qml_module(freereader_mobile
@@ -49,6 +52,7 @@ qt_add_qml_module(freereader_mobile
         qml/GuidePage.qml
         qml/WelcomePage.qml
         qml/TranslatePane.qml
+        qml/PullRefresh.qml
     SOURCES
         BookPage.h
         MobileApp.h

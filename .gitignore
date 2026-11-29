@@ -6,6 +6,9 @@ dist/
 CMakeUserPresets.json
 CMakeLists.txt.user*
 compile_commands.json
+# Gradle's own files, made when an editor (VS Code's Java extension) opens the android folder as a project
+.gradle/
+android/build/
 
 # Editors
 .vscode/

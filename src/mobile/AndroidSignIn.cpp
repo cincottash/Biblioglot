@@ -124,6 +124,11 @@ void AndroidSignIn::answer(const QString& token, const QString& error, bool need
         why = tr("Google wants you to sign in again: Settings > Sync.");
     } else if (error == QLatin1String("cancelled")) {
         why = tr("Sign-in was cancelled.");
+    } else if (error == QLatin1String("developer-error")) {
+        // Google's DEVELOPER_ERROR (10): this copy of the app isn't one Google knows (its package or signing key isn't
+        // registered for Biblioglot's sign-in). It showed as "cancelled" before (the owner's report, 2026-11-29).
+        why = tr("Google doesn't recognize this copy of the app (error 10: its signing key isn't registered for Biblioglot's "
+                 "sign-in). Please report this; nothing is wrong with your account.");
     } else {
         why = tr("Google sign-in didn't finish: %1").arg(error);
     }

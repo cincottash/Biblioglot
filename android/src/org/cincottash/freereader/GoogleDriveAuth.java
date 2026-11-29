@@ -11,6 +11,8 @@ import android.content.Intent;
 import com.google.android.gms.auth.api.identity.AuthorizationRequest;
 import com.google.android.gms.auth.api.identity.AuthorizationResult;
 import com.google.android.gms.auth.api.identity.Identity;
+import com.google.android.gms.common.api.ApiException;
+import com.google.android.gms.common.api.CommonStatusCodes;
 import com.google.android.gms.common.api.Scope;
 
 import java.util.Collections;
@@ -46,16 +48,17 @@ public class GoogleDriveAuth {
                             onToken(token == null ? "" : token, token == null ? "Google gave no access." : "", false);
                         }
                     })
-                    .addOnFailureListener(e -> onToken("", String.valueOf(e.getMessage()), false));
+                    .addOnFailureListener(e -> onToken("", describe(e), false));
         } catch (Exception e) {
-            onToken("", String.valueOf(e.getMessage()), false);
+            onToken("", describe(e), false);
         }
     }
 
-    // Google's consent screen closed: its answer.
+    // Google's consent screen closed: its answer. Read also when it didn't say OK: Google puts its reason in the
+    // result (DEVELOPER_ERROR, a network error...), which used to show only as "cancelled" (2026-11-29).
     public static void handleResult(Activity activity, int resultCode, Intent data) {
-        if (resultCode != Activity.RESULT_OK || data == null) {
-            onToken("", "cancelled", false);
+        if (data == null) {
+            onToken("", resultCode == Activity.RESULT_OK ? "Google gave no answer." : "cancelled", false);
             return;
         }
         try {
@@ -63,8 +66,21 @@ public class GoogleDriveAuth {
             String token = result.getAccessToken();
             onToken(token == null ? "" : token, token == null ? "Google gave no access." : "", false);
         } catch (Exception e) {
-            onToken("", String.valueOf(e.getMessage()), false);
+            onToken("", describe(e), false);
         }
+    }
+
+    // Google's reason, for the app: "cancelled" (the user said no or backed out), "developer-error" (this copy's
+    // package or signing key isn't registered with Google), else Google's code and words.
+    private static String describe(Exception e) {
+        if (e instanceof ApiException) {
+            int code = ((ApiException) e).getStatusCode();
+            if (code == CommonStatusCodes.CANCELED || code == 12501) return "cancelled";
+            if (code == CommonStatusCodes.DEVELOPER_ERROR) return "developer-error";
+            String message = e.getMessage();
+            return "code " + code + (message == null || message.isEmpty() ? "" : ": " + message);
+        }
+        return String.valueOf(e.getMessage());
     }
 
     // The name the user gave this phone (Settings > About phone), else its model.

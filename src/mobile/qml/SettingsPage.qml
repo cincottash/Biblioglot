@@ -98,7 +98,12 @@ Page {
                         }
                         color: settings.theme.accent
                     }
-                    Label { text: themeToggle.open ? "▴" : "▾"; color: settings.theme.muted }
+                    Icon {
+                        name: themeToggle.open ? "chevronUp" : "chevronDown"
+                        color: settings.theme.muted
+                        implicitWidth: 18
+                        implicitHeight: 18
+                    }
                 }
                 background: Rectangle { color: themeToggle.pressed ? Qt.rgba(0.5, 0.5, 0.5, 0.15) : "transparent"; radius: 6 }
             }
@@ -441,7 +446,8 @@ Page {
                         Layout.fillWidth: true
                         textRole: "detail"
                         valueRole: "name"
-                        model: settings.app.voicesFor(modelData.code)
+                        // Again once the phone's voices are known (read after the screen opens).
+                        model: { settings.app.voicesRevision; return settings.app.voicesFor(modelData.code) }
                         currentIndex: { const v = settings.app.voiceFor(modelData.code); for (let i = 0; i < count; ++i) if (model[i].name === v) return i; return 0 }
                         onActivated: (i) => settings.app.setVoice(modelData.code, model[i].name)
                     }

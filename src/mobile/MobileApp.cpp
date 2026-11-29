@@ -572,6 +572,12 @@ void MobileApp::syncNow()
     m_sync->syncNow();
 }
 
+void MobileApp::refreshNow()
+{
+    refreshLibrary();
+    if (m_account && m_account->signedIn()) syncNow();
+}
+
 void MobileApp::syncIfAutomatic()
 {
     if (m_settings.syncAuto) syncNow();
@@ -1084,6 +1090,9 @@ void MobileApp::readHighlightsData(const QByteArray& data)
     if (plan.notFound) {
         warning = plan.notFound == 1 ? tr("⚠ 1 highlight didn't match this book's text exactly")
                                      : tr("⚠ %1 highlights didn't match this book's text exactly").arg(loc.toString(plan.notFound));
+        // The phone's fonts lack ⚠ (a box, 2026-11-29): the same words without it (the desktop keeps it).
+        warning.remove(QChar(0x26A0));
+        warning = warning.trimmed();
         if (notesAffected) warning += notesAffected == 1 ? tr(" (1 with a note)") : tr(" (%1 with notes)").arg(loc.toString(notesAffected));
         warning += QStringLiteral(". ");
         warning += equivalents ? (nb ? tr("They'll go on the closest equivalent in orange, with the file's words as a note: %1 the same word in another form, %2 at the matching spot. Check the list below before importing.")
@@ -2211,22 +2220,46 @@ QVariantList MobileApp::voicesFor(const QString& language)
 {
     // {name, detail}: the voices this phone has for the language; first "the phone's choice".
     QVariantList out{QVariantMap{{QStringLiteral("name"), QString()}, {QStringLiteral("detail"), tr("The Phone's Choice")}}};
-#ifdef HAVE_TEXT_TO_SPEECH
-    startSpeechEngine();
-    if (!m_speech) return out;
+    // Read once, after the screen is up (the speech engine starts slowly, and a phone can have hundreds of voices).
+    if (!m_voicesAsked) {
+        m_voicesAsked = true;
+        QTimer::singleShot(400, this, &MobileApp::readVoices);
+    }
     const QLocale want(language);
-    for (const QVoice& v : m_speech->findVoices())
-        if (v.locale().language() == want.language())
-            out << QVariantMap{{QStringLiteral("name"), v.name()},
-                               {QStringLiteral("detail"), QStringLiteral("%1 (%2)").arg(v.name(), QLocale::territoryToString(v.locale().territory()))}};
-#else
-    Q_UNUSED(language);
-#endif
+    for (const VoiceInfo& v : std::as_const(m_voiceList))
+        if (v.language == want.language())
+            out << QVariantMap{{QStringLiteral("name"), v.name},
+                               {QStringLiteral("detail"), QStringLiteral("%1 (%2)").arg(v.name, QLocale::territoryToString(v.territory))}};
     const QString chosen = chosenVoice(language);
     bool listed = chosen.isEmpty();
     for (const QVariant& v : out) listed = listed || v.toMap().value(QStringLiteral("name")).toString() == chosen;
     if (!listed) out << QVariantMap{{QStringLiteral("name"), chosen}, {QStringLiteral("detail"), chosen}};   // one that is gone
     return out;
+}
+
+void MobileApp::readVoices()
+{
+#ifdef HAVE_TEXT_TO_SPEECH
+    startSpeechEngine();
+    if (!m_speech) return;
+    if (m_speech->state() != QTextToSpeech::Ready) {
+        // The engine is still starting: once it's ready (or it failed: nothing to list).
+        auto* once = new QObject(this);
+        connect(m_speech, &QTextToSpeech::stateChanged, once, [this, once](QTextToSpeech::State s) {
+            if (s == QTextToSpeech::Ready) {
+                once->deleteLater();
+                readVoices();
+            } else if (s == QTextToSpeech::Error) {
+                once->deleteLater();
+            }
+        });
+        return;
+    }
+    m_voiceList.clear();
+    for (const QVoice& v : m_speech->findVoices()) m_voiceList.append({v.name(), v.locale().language(), v.locale().territory()});
+    ++m_voicesRevision;
+    emit voicesChanged();
+#endif
 }
 
 QString MobileApp::voiceFor(const QString& language) const { return chosenVoice(language); }
