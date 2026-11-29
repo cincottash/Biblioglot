@@ -1422,48 +1422,87 @@ PlaceChoice placeToOpen(const Library* library, int bookId)
         return p;
     };
     const QString cols = QStringLiteral("spine, offset, cfi, progress, COALESCE(page_label, ''), COALESCE(page_count, '')");
-    // This device's place read, and when.
-    SavedPosition best;
-    bool found = false;
-    QString ownReadTime;
+    auto differs = [](const SavedPosition& a, const SavedPosition& b) {
+        return a.position.spine != b.position.spine || qAbs(a.position.offset - b.position.offset) >= 200;
+    };
     QSqlQuery q(db);
+    // This device's place read, and when; and a page jumped to since (not read yet), and when.
+    SavedPosition ownRead, jump;
+    bool hasRead = false, hasJump = false;
+    QString readTime, jumpTime;
     q.prepare(QStringLiteral("SELECT %1, sync_modified FROM positions WHERE book_id=?").arg(cols));
     q.addBindValue(bookId);
     if (q.exec() && q.next()) {
-        best = read(q, 0);
-        ownReadTime = q.value(6).toString();
-        found = true;
+        ownRead = read(q, 0);
+        readTime = q.value(6).toString();
+        hasRead = true;
     }
-    // Another device's place read since then, when it is further on.
+    q.prepare(QStringLiteral("SELECT %1, updated FROM positions_jump WHERE book_id=?").arg(cols));
+    q.addBindValue(bookId);
+    if (q.exec() && q.next()) {
+        jump = read(q, 0);
+        jump.read = false;
+        jumpTime = q.value(6).toString();
+        hasJump = true;
+    }
+    // The other devices' places read: the furthest one read since this device read (the furthest of all when it
+    // never read here), and the furthest one read since this device was last here at all.
+    SavedPosition furthest, furthestSinceLast;
+    QString furthestDevice, sinceLastDevice;
+    bool hasFurthest = false, hasSinceLast = false;
     q.prepare(QStringLiteral("SELECT %1, r.sync_modified, COALESCE(NULLIF(d.name, ''), r.device) FROM positions_remote r "
                              "LEFT JOIN sync_devices d ON d.device_id=r.device WHERE r.book_id=? AND r.device<>(SELECT device_id FROM sync_state WHERE id=1)")
                   .arg(QStringLiteral("r.spine, r.offset, r.cfi, r.progress, COALESCE(r.page_label, ''), COALESCE(r.page_count, '')")));
     q.addBindValue(bookId);
+    const QString lastTime = hasJump ? jumpTime : readTime;
     if (q.exec())
         while (q.next()) {
-            if (!ownReadTime.isEmpty() && q.value(6).toString() <= ownReadTime) continue;
             const SavedPosition p = read(q, 0);
-            if (!found || best.position < p.position) {
-                best = p;
-                c.openDevice = q.value(7).toString();
-                found = true;
+            const QString when = q.value(6).toString();
+            if (hasRead && when <= readTime) continue;
+            if (hasRead && !(ownRead.position < p.position)) continue;   // not further than this device read
+            if (!hasFurthest || furthest.position < p.position) {
+                furthest = p;
+                furthestDevice = q.value(7).toString();
+                hasFurthest = true;
+            }
+            if (when > lastTime && (!hasSinceLast || furthestSinceLast.position < p.position)) {
+                furthestSinceLast = p;
+                sinceLastDevice = q.value(7).toString();
+                hasSinceLast = true;
             }
         }
-    SavedPosition last;
-    const bool hasLast = library->loadPosition(bookId, &last);
-    if (!found) {
-        // Only a place jumped to here: there, as before.
-        if (!hasLast) return c;
+    // The furthest place read anywhere that counts: this device's, or another's further on since.
+    const bool readHere = hasRead || hasFurthest;
+    const SavedPosition bestRead = hasFurthest ? furthest : ownRead;
+
+    if (hasJump) {
+        // This device was last at a page jumped to: there, with Back to the place read; unless another device has read
+        // further since, which then opens, with Back to the page jumped to.
+        if (hasSinceLast) {
+            c.found = true;
+            c.open = furthestSinceLast;
+            c.openDevice = sinceLastDevice;
+            c.hasBack = true;
+            c.back = jump;
+            return c;
+        }
         c.found = true;
-        c.open = last;
+        c.open = jump;
+        if (readHere && differs(bestRead, jump)) {
+            c.hasBack = true;
+            c.back = bestRead;
+        }
         return c;
     }
+    if (!readHere) return c;   // no place anywhere: the book's start
     c.found = true;
-    c.open = best;
-    // This device was last somewhere else (a jump not read yet, or a place behind): offered as Back to Page …
-    if (hasLast && (last.position.spine != best.position.spine || qAbs(last.position.offset - best.position.offset) >= 200)) {
+    c.open = bestRead;
+    c.openDevice = hasFurthest ? furthestDevice : QString();
+    // Another device's place opens: this device's own is offered as Back to Page …
+    if (hasFurthest && hasRead && differs(ownRead, bestRead)) {
         c.hasBack = true;
-        c.back = last;
+        c.back = ownRead;
     }
     return c;
 }

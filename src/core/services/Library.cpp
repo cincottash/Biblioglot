@@ -53,8 +53,10 @@ QString primaryLanguage(const QString& tag) { return tag.section(QLatin1Char('-'
 
 const char* kBookColumns =
     "SELECT b.id, b.path, b.title, b.author, b.language, b.added, b.last_opened, b.finished, "
-    "COALESCE(p.progress, 0), COALESCE(p.page_label, ''), COALESCE(p.page_count, ''), (c.book_id IS NOT NULL) "
-    "FROM books b LEFT JOIN positions p ON p.book_id = b.id LEFT JOIN covers c ON c.book_id = b.id ";
+    // Where this device was last (a page jumped to included, as loadPosition says).
+    "COALESCE(j.progress, p.progress, 0), COALESCE(j.page_label, p.page_label, ''), COALESCE(j.page_count, p.page_count, ''), (c.book_id IS NOT NULL) "
+    "FROM books b LEFT JOIN positions p ON p.book_id = b.id LEFT JOIN positions_jump j ON j.book_id = b.id "
+    "LEFT JOIN covers c ON c.book_id = b.id ";
 
 LibraryBook readBook(const QSqlQuery& q)
 {
@@ -442,8 +444,9 @@ void Library::savePosition(int bookId, const SavedPosition& pos)
     QSqlQuery q(QSqlDatabase::database(m_connection));
     if (!pos.read) {
         // Jumped to, not read yet: this device's own place to come back to, never sent to the others.
+        // Its time in the change times' own format (milliseconds), so it compares with the places read (Sync).
         q.prepare(QStringLiteral("INSERT OR REPLACE INTO positions_jump (book_id, spine, offset, cfi, progress, page_label, page_count, updated) "
-                                 "VALUES (?,?,?,?,?,?,?,?)"));
+                                 "VALUES (?,?,?,?,?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now'))"));
         q.addBindValue(bookId);
         q.addBindValue(pos.position.spine);
         q.addBindValue(pos.position.offset);
@@ -451,7 +454,6 @@ void Library::savePosition(int bookId, const SavedPosition& pos)
         q.addBindValue(pos.progress);
         q.addBindValue(pos.pageLabel);
         q.addBindValue(pos.pageCount);
-        q.addBindValue(nowIso());
         q.exec();
         return;
     }

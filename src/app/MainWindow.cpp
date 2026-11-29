@@ -1083,8 +1083,8 @@ void MainWindow::onOpened()
         if (!cover.isEmpty()) m_library->addBook(path, book->metadata, cover);
     }
     core::Position start;
-    // The furthest place read, here or on another device since (Sync.h); this computer's own last place, when that is
-    // elsewhere, as Back to Page …
+    // Where this computer was last, or a place read further on another device since (Sync.h); the other one as Back
+    // to Page …
     const core::sync::PlaceChoice place = core::sync::placeToOpen(m_library, id);
     if (place.found) {
         // The CFI survives changes to the app and the book file; the stored offset is the fallback.
@@ -1094,6 +1094,7 @@ void MainWindow::onOpened()
     setWindowTitle(book->metadata.title + QStringLiteral(" – ") + QStringLiteral(APP_DISPLAY_NAME));
     m_stack->setCurrentWidget(m_reader);
     m_reader->showBook(id, start);
+    if (place.found && !place.open.read) m_reader->openedAtJump();
     if (m_pendingJump.spine >= 0) applyPendingJump();
     else if (place.hasBack) m_reader->offerReturn(place.back);
     if (m_settingsDialog) m_settingsDialog->refreshOfflineBooks();   // its Keep This Book Offline names the book

@@ -25,9 +25,10 @@
 // - Undo Last Sync: what a sync removed or replaced of the highlights, notes and bookmarks is kept, and put back as a
 //   new change (so it goes to the other devices too). A safety copy of the whole library is also made once a day,
 //   before the first sync that merges anything (the last 7 kept).
-// - Each device keeps its own place: another device's place never replaces this one's. A book opens at the furthest
-//   place actually read (pages turned there, not only jumped to) on this device or on another device since; this
-//   device's own last place, when it is somewhere else, is offered as Back to Page …
+// - Each device keeps its own place: another device's place never replaces this one's, and a page only jumped to (no
+//   pages turned there yet) never leaves the device. A book opens where this device was last; at a page jumped to,
+//   Back to Page … goes to the place read. Another device's place read opens instead when it was read since and is
+//   further on; this device's own place is then offered as Back to Page …
 #pragma once
 
 #include "Library.h"
@@ -102,7 +103,7 @@ struct PlaceChoice {
     bool found = false;
     SavedPosition open;
     QString openDevice;            // the device that read there (its name); empty: this device
-    bool hasBack = false;          // this device's own last place is elsewhere: offered as Back to Page …
+    bool hasBack = false;          // the place read (opened at a jump), or this device's own (opened at another's)
     SavedPosition back;
 };
 
@@ -163,8 +164,8 @@ QList<DeletedNote> recentlyDeleted(const Library* library, int limit = 1000);
 // Back in its book, and on every device. False when its book isn't in the library.
 bool restoreDeleted(Library* library, const QString& uid);
 
-// Where a book opens: the furthest place read, on this device or on another one since this device read last; this
-// device's own last place as Back when that is elsewhere. found false: no place anywhere (the book's start).
+// Where a book opens (see the guards above); open.read false: a page jumped to. found false: no place anywhere (the
+// book's start).
 PlaceChoice placeToOpen(const Library* library, int bookId);
 
 // A folder the devices share (tests, or a folder another program keeps the same on each device): merges every other

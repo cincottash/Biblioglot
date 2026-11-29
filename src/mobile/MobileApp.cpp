@@ -1455,14 +1455,14 @@ void MobileApp::onOpened()
     m_title = book->metadata.title;
     emit directionChanged();
     m_start = {};
-    // The furthest place read, here or on another device since (Sync.h); this phone's own last place, when that is
-    // elsewhere, as Back to Page …
+    // Where this phone was last, or a place read further on another device since (Sync.h); the other one as Back to
+    // Page …
     const core::sync::PlaceChoice place = core::sync::placeToOpen(m_library.get(), m_bookId);
     if (place.found) {
         if (place.open.cfi.isEmpty() || !m_engine->positionForCfi(place.open.cfi, &m_start)) m_start = place.open.position;
     }
     if (m_start.spine < 0 || m_start.spine >= int(book->spine.size())) m_start = {};
-    m_turnsHere = kTurnsToRead;   // opened where it was read: reading on from there
+    m_turnsHere = place.found && !place.open.read ? 0 : kTurnsToRead;   // at a page jumped to: not read there yet
     core::Position back{-1, 0};
     if (place.hasBack) {
         back = place.back.position;

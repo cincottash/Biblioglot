@@ -114,9 +114,9 @@ public:
     // Page 52, Read on Galaxy"); nothing moves on its own. Hidden when the place is the one showing.
     void offerSyncedPosition(const core::SavedPosition& p, const QString& device);
     QPushButton* syncChip() const { return m_syncChip; }
-    // The book opened at the furthest place read (Sync's placeToOpen), and this computer was last somewhere else:
-    // Back to Page … goes there.
+    // The other place Sync's placeToOpen names (the place read, or this computer's own): Back to Page … goes there.
     void offerReturn(const core::SavedPosition& p);
+    void openedAtJump() { m_turnsHere = 0; }   // opened at a page jumped to: not read there yet
     // Pages turned forward since the last jump: a place counts as read (and goes to the other devices) after two.
     static constexpr int kTurnsToRead = 2;
     int turnsHere() const { return m_turnsHere; }
