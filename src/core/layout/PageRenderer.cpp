@@ -281,7 +281,10 @@ Hit hitTest(const ChapterLayout& cl, int page, const QPointF& pos)
     const qreal x = pos.x() - best->off.x();
     const int cursor = best->lines->F(line.xToCursor(x, QTextLine::CursorBetweenCharacters));
     hit.offset = best->block->start + cursor;
-    const bool onText = bestDist == 0 && x >= line.x() && x <= line.x() + line.naturalTextWidth();
+    // Where the line's text really ends: a justified line spreads its words to the margin, past its natural width (the
+    // last word of such a line, "au-" of "au-mentaba", didn't select on a double-click; the owner's report, 2026-11-29).
+    const qreal textRight = qMax(line.x() + line.naturalTextWidth(), line.cursorToX(line.textStart() + line.textLength()));
+    const bool onText = bestDist == 0 && x >= line.x() && x <= textRight;
     if (onText) {
         const int c = best->lines->F(qBound(line.textStart(), line.xToCursor(x, QTextLine::CursorOnCharacter), line.textStart() + qMax(0, line.textLength() - 1)));
         hit.charOffset = best->block->start + c;
