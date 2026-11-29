@@ -121,6 +121,76 @@ void MergeResult::add(const MergeResult& other)
     removed += other.removed;
     booksChanged += other.booksChanged;
     settingsChanged = settingsChanged || other.settingsChanged;
+    held += other.held;
+}
+
+bool installGuards(QSqlDatabase& db, QString* error)
+{
+    QSqlQuery q(db);
+    auto run = [&](const QString& sql) {
+        if (q.exec(sql)) return true;
+        if (error) *error = q.lastError().text();
+        return false;
+    };
+    // The sync being applied (Undo Last Sync's group) and the device whose file it is (Recently Deleted's "by").
+    for (const QString& c : {QStringLiteral("run"), QStringLiteral("merging")})
+        if (!hasColumn(db, QStringLiteral("sync_state"), c) &&
+            !run(QStringLiteral("ALTER TABLE sync_state ADD COLUMN %1 TEXT NOT NULL DEFAULT ''").arg(c)))
+            return false;
+    const QString noteCols = columns(kAnnotationCols);
+    // Recently Deleted: a copy of every highlight, note and bookmark deleted, with its book's fingerprint and title.
+    if (!run(QStringLiteral("CREATE TABLE IF NOT EXISTS annotations_trash (uid TEXT PRIMARY KEY, book_id INTEGER NOT NULL DEFAULT 0,"
+                            " book_hash TEXT NOT NULL DEFAULT '', book_title TEXT NOT NULL DEFAULT '', kind INTEGER, spine INTEGER,"
+                            " sel_start INTEGER, sel_end INTEGER, cfi TEXT, text TEXT, color TEXT, note TEXT, page_label TEXT, chapter TEXT,"
+                            " created TEXT, modified TEXT, deleted TEXT NOT NULL, by_device TEXT NOT NULL DEFAULT '', run TEXT NOT NULL DEFAULT '')")))
+        return false;
+    // Undo Last Sync: each highlight's version before a sync replaced it (the first one, per sync).
+    if (!run(QStringLiteral("CREATE TABLE IF NOT EXISTS sync_undo (run TEXT NOT NULL, uid TEXT NOT NULL, book_id INTEGER NOT NULL DEFAULT 0,"
+                            " book_hash TEXT NOT NULL DEFAULT '', kind INTEGER, spine INTEGER, sel_start INTEGER, sel_end INTEGER, cfi TEXT,"
+                            " text TEXT, color TEXT, note TEXT, page_label TEXT, chapter TEXT, created TEXT, modified TEXT, PRIMARY KEY (run, uid))")))
+        return false;
+    // Deletions held back until the owner says Delete or Keep.
+    if (!run(QStringLiteral("CREATE TABLE IF NOT EXISTS sync_held (kind TEXT NOT NULL, key TEXT NOT NULL, deleted TEXT NOT NULL,"
+                            " device TEXT NOT NULL DEFAULT '', PRIMARY KEY (kind, key))")))
+        return false;
+    // The other devices' own places, one per device and book.
+    if (!run(QStringLiteral("CREATE TABLE IF NOT EXISTS positions_remote (device TEXT NOT NULL,"
+                            " book_id INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE, spine INTEGER NOT NULL, offset INTEGER NOT NULL,"
+                            " cfi TEXT, progress REAL, updated TEXT, page_label TEXT, page_count TEXT, sync_modified TEXT NOT NULL,"
+                            " PRIMARY KEY (device, book_id))")))
+        return false;
+    // A place another device read, kept before this version as this device's: that device's place too.
+    if (!run(QStringLiteral("INSERT OR IGNORE INTO positions_remote (device, book_id, %1, sync_modified) "
+                            "SELECT sync_device, book_id, %1, sync_modified FROM positions WHERE sync_device<>''")
+                 .arg(columns(kPositionCols))))
+        return false;
+
+    // Who deleted it (a sync: that device) and in which sync.
+    const QString by = QStringLiteral("(SELECT CASE WHEN applying<>0 THEN merging ELSE '' END FROM sync_state WHERE id=1)");
+    const QString inRun = QStringLiteral("(SELECT CASE WHEN applying<>0 THEN run ELSE '' END FROM sync_state WHERE id=1)");
+    const QString put = QStringLiteral("INSERT OR REPLACE INTO annotations_trash (uid, book_id, book_hash, book_title, %1, deleted, by_device, run) ").arg(noteCols);
+    // A book removed: its highlights first, while the book still says what it is.
+    if (!run(QStringLiteral("CREATE TRIGGER IF NOT EXISTS trash_book_notes BEFORE DELETE ON books BEGIN %1"
+                            "SELECT uid, book_id, OLD.content_hash, COALESCE(OLD.title, ''), %2, %3, %4, %5 FROM annotations "
+                            "WHERE book_id=OLD.id AND uid IS NOT NULL; END")
+                 .arg(put, noteCols, kNow, by, inRun)))
+        return false;
+    // Any highlight deleted (by hand, by a sync, or with its book).
+    if (!run(QStringLiteral("CREATE TRIGGER IF NOT EXISTS trash_notes AFTER DELETE ON annotations WHEN OLD.uid IS NOT NULL BEGIN %1"
+                            "VALUES (OLD.uid, OLD.book_id, COALESCE((SELECT NULLIF(content_hash, '') FROM books WHERE id=OLD.book_id),"
+                            " (SELECT book_hash FROM annotations_trash WHERE uid=OLD.uid), ''),"
+                            " COALESCE((SELECT title FROM books WHERE id=OLD.book_id), (SELECT book_title FROM annotations_trash WHERE uid=OLD.uid), ''),"
+                            " %2, %3, %4, %5); END")
+                 .arg(put, columns(kAnnotationCols, QStringLiteral("OLD.")), kNow, by, inRun)))
+        return false;
+    // A highlight a sync replaces: its version before, once per sync.
+    if (!run(QStringLiteral("CREATE TRIGGER IF NOT EXISTS undo_notes BEFORE UPDATE ON annotations "
+                            "WHEN (SELECT applying FROM sync_state WHERE id=1)<>0 AND OLD.uid IS NOT NULL BEGIN "
+                            "INSERT OR IGNORE INTO sync_undo (run, uid, book_id, book_hash, %1) SELECT s.run, OLD.uid, OLD.book_id, "
+                            "COALESCE((SELECT content_hash FROM books WHERE id=OLD.book_id), ''), %2 FROM sync_state s WHERE s.id=1 AND s.run<>''; END")
+                 .arg(noteCols, columns(kAnnotationCols, QStringLiteral("OLD.")))))
+        return false;
+    return true;
 }
 
 bool installSchema(QSqlDatabase& db, QString* error)
@@ -228,6 +298,66 @@ void resetApplying(QSqlDatabase& db)
     q.exec(QStringLiteral("UPDATE sync_state SET applying=0 WHERE applying<>0"));
 }
 
+namespace {
+
+// A highlight from Recently Deleted (or a version Undo Last Sync keeps) back into its book, as a change made now: it
+// then wins over its deletion on every device. False when its book isn't here. `table`: annotations_trash or sync_undo.
+bool putBack(QSqlDatabase& db, const QString& table, const QString& uid, const QString& run = QString())
+{
+    QSqlQuery q(db);
+    q.prepare(QStringLiteral("SELECT book_id, book_hash, %1 FROM %2 WHERE uid=?%3")
+                  .arg(columns(kAnnotationCols), table, run.isEmpty() ? QString() : QStringLiteral(" AND run=?")));
+    q.addBindValue(uid);
+    if (!run.isEmpty()) q.addBindValue(run);
+    if (!q.exec() || !q.next()) return false;
+    // Its book: by fingerprint (the same book, whatever its row here), else the row it was in.
+    const QString hash = q.value(1).toString();
+    QSqlQuery b(db);
+    if (!hash.isEmpty()) {
+        b.prepare(QStringLiteral("SELECT id FROM books WHERE content_hash=? ORDER BY id LIMIT 1"));
+        b.addBindValue(hash);
+    } else {
+        b.prepare(QStringLiteral("SELECT id FROM books WHERE id=? AND content_hash=''"));
+        b.addBindValue(q.value(0));
+    }
+    if (!b.exec() || !b.next()) return false;
+    const int bookId = b.value(0).toInt();
+    QJsonObject o;
+    putColumns(o, q, kAnnotationCols, 2);
+    QSqlQuery s(db);
+    s.prepare(QStringLiteral("SELECT id FROM annotations WHERE uid=?"));
+    s.addBindValue(uid);
+    QSqlQuery w(db);
+    if (s.exec() && s.next()) {
+        w.prepare(QStringLiteral("UPDATE annotations SET book_id=?, %1 WHERE id=?").arg(assignments(kAnnotationCols)));
+        w.addBindValue(bookId);
+        bindColumns(w, o, kAnnotationCols);
+        w.addBindValue(s.value(0));
+        // The same content again changes nothing (and no change time): made a change, so it wins everywhere.
+        if (!w.exec()) return false;
+        QSqlQuery t(db);
+        t.prepare(QStringLiteral("UPDATE annotations SET sync_modified=%1 WHERE id=?").arg(kNow));
+        t.addBindValue(s.value(0));
+        t.exec();
+    } else {
+        w.prepare(QStringLiteral("INSERT INTO annotations (uid, book_id, %1) VALUES (?,?,%2)").arg(columns(kAnnotationCols), marks(int(kAnnotationCols.size()))));
+        w.addBindValue(uid);
+        w.addBindValue(bookId);
+        bindColumns(w, o, kAnnotationCols);
+        if (!w.exec()) return false;
+    }
+    QSqlQuery d(db);
+    d.prepare(QStringLiteral("DELETE FROM sync_tombstones WHERE kind='annotation' AND key=?"));
+    d.addBindValue(uid);
+    d.exec();
+    d.prepare(QStringLiteral("DELETE FROM annotations_trash WHERE uid=?"));
+    d.addBindValue(uid);
+    d.exec();
+    return true;
+}
+
+}  // namespace
+
 SyncEngine::SyncEngine(Library* library) : m_connection(library ? library->connectionName() : QString()) {}
 
 bool SyncEngine::isReady() const
@@ -302,15 +432,29 @@ QByteArray SyncEngine::exportState(QString* contentHash) const
     root[QStringLiteral("books")] = books;
 
     QJsonArray positions;
+    // This device's own place in each book (the place read; one only jumped to stays here).
     if (q.exec(QStringLiteral("SELECT book_id, sync_modified, sync_device, %1 FROM positions").arg(columns(kPositionCols)))) {
         while (q.next()) {
             const QString hash = hashOf.value(q.value(0).toInt());
-            if (hash.isEmpty()) continue;
+            if (hash.isEmpty() || !q.value(2).toString().isEmpty()) continue;   // another device's, from before version 11
             QJsonObject o;
             o[QStringLiteral("book")] = hash;
             o[QStringLiteral("m")] = q.value(1).toString();
-            const QString by = q.value(2).toString();
-            o[QStringLiteral("by")] = by.isEmpty() ? me.id : by;
+            o[QStringLiteral("by")] = me.id;
+            putColumns(o, q, kPositionCols, 3);
+            positions.append(o);
+        }
+    }
+    // The other devices' places known here, so they travel through this file too (and an older version, which keeps
+    // the newest place per book, still finds the newest).
+    if (q.exec(QStringLiteral("SELECT book_id, sync_modified, device, %1 FROM positions_remote").arg(columns(kPositionCols)))) {
+        while (q.next()) {
+            const QString hash = hashOf.value(q.value(0).toInt());
+            if (hash.isEmpty() || q.value(2).toString() == me.id) continue;
+            QJsonObject o;
+            o[QStringLiteral("book")] = hash;
+            o[QStringLiteral("m")] = q.value(1).toString();
+            o[QStringLiteral("by")] = q.value(2).toString();
             putColumns(o, q, kPositionCols, 3);
             positions.append(o);
         }
@@ -493,6 +637,8 @@ MergeResult SyncEngine::merge(const QByteArray& file)
     };
     QSqlQuery q(db), s(db);
     q.exec(QStringLiteral("UPDATE sync_state SET applying=1 WHERE id=1"));
+    // Whose file this is (Recently Deleted says so), and the sync it belongs to (Undo Last Sync).
+    exec(s, QStringLiteral("UPDATE sync_state SET merging=?, run=CASE WHEN run='' THEN %1 ELSE run END WHERE id=1").arg(kNow), {from.id});
 
     QHash<QString, int> bookIds;   // fingerprint -> book id here
     if (q.exec(QStringLiteral("SELECT id, content_hash FROM books WHERE content_hash<>'' ORDER BY id DESC")))
@@ -531,12 +677,72 @@ MergeResult SyncEngine::merge(const QByteArray& file)
     };
     auto obj = [&](const char* name) { return root.value(QLatin1String(name)).toArray(); };
 
+    // 0. A pause before big deletions: more than the limit of highlights, notes and bookmarks, or any book, wait for
+    //    the owner (held, and not kept as deletions here until then). What this device held from that file before is
+    //    worked out again from the file as it is now.
+    exec(s, QStringLiteral("DELETE FROM sync_held WHERE device=?"), {from.id});
+    QSet<QString> held;   // kind + key
+    {
+        QSet<QString> notes, heldBooks;
+        QStringList titles;
+        QList<QStringList> candidates;   // kind, key, deleted
+        for (const QJsonValue& v : obj("tombstones")) {
+            const QJsonObject t = v.toObject();
+            const QString kind = t.value(QStringLiteral("kind")).toString(), k = t.value(QStringLiteral("key")).toString();
+            const QString deleted = t.value(QStringLiteral("deleted")).toString();
+            if (k.isEmpty() || deleted.isEmpty()) continue;
+            QSqlQuery f(db);
+            if (kind == QLatin1String("annotation")) {
+                f.prepare(QStringLiteral("SELECT sync_modified FROM annotations WHERE uid=?"));
+                f.addBindValue(k);
+                if (f.exec() && f.next() && f.value(0).toString() < deleted) {
+                    notes.insert(k);
+                    candidates.append({kind, k, deleted});
+                }
+            } else if (kind == QLatin1String("book")) {
+                const int bid = bookIds.value(k);
+                f.prepare(QStringLiteral("SELECT sync_modified, COALESCE(NULLIF(title, ''), path) FROM books WHERE id=?"));
+                f.addBindValue(bid);
+                if (bid && f.exec() && f.next() && f.value(0).toString() < deleted) {
+                    titles << f.value(1).toString();
+                    heldBooks.insert(k);
+                    candidates.append({kind, k, deleted});
+                    QSqlQuery a(db);
+                    a.prepare(QStringLiteral("SELECT uid FROM annotations WHERE book_id=? AND uid IS NOT NULL"));
+                    a.addBindValue(bid);
+                    if (a.exec())
+                        while (a.next()) notes.insert(a.value(0).toString());
+                }
+            }
+        }
+        if (int(notes.size()) > m_deletionLimit || !titles.isEmpty()) {
+            // The held books' places in collections stay too (their deletions came with the book's).
+            for (const QJsonValue& v : obj("tombstones")) {
+                const QJsonObject t = v.toObject();
+                const QStringList part = t.value(QStringLiteral("key")).toString().split(kSep);
+                if (t.value(QStringLiteral("kind")).toString() == QLatin1String("member") && part.size() == 2 && heldBooks.contains(part[1]))
+                    candidates.append({QStringLiteral("member"), t.value(QStringLiteral("key")).toString(), t.value(QStringLiteral("deleted")).toString()});
+            }
+            for (const QStringList& c : candidates) {
+                held.insert(key({c[0], c[1]}));
+                exec(s, QStringLiteral("INSERT OR REPLACE INTO sync_held (kind, key, deleted, device) VALUES (?,?,?,?)"), {c[0], c[1], c[2], from.id});
+            }
+            HeldDeletions h;
+            h.deviceId = from.id;
+            h.deviceName = from.name;
+            h.notes = int(notes.size());
+            h.books = titles;
+            r.held << h;
+        }
+    }
+
     // 1. Deletions made there: a record here goes when it is older than its deletion.
     for (const QJsonValue& v : obj("tombstones")) {
         const QJsonObject t = v.toObject();
         const QString kind = t.value(QStringLiteral("kind")).toString(), k = t.value(QStringLiteral("key")).toString();
         const QString deleted = t.value(QStringLiteral("deleted")).toString();
         if (kind.isEmpty() || k.isEmpty() || deleted.isEmpty()) continue;
+        if (held.contains(key({kind, k}))) continue;   // waits for the owner
         const QStringList part = k.split(kSep);
         QVariant id;
         QString modified;
@@ -675,29 +881,26 @@ MergeResult SyncEngine::merge(const QByteArray& file)
         if (action == 1) ++r.added;   // an existing membership has nothing to replace
     }
 
-    // 4. Where each book was read last.
+    // 4. Where each device read each book: kept per device, never over this device's own place (placeToOpen chooses).
+    //    A file carries the places it knows of the other devices too ("by"), so they travel through it.
     for (const QJsonValue& v : obj("positions")) {
         const QJsonObject o = v.toObject();
         const QString hash = o.value(QStringLiteral("book")).toString(), m = o.value(QStringLiteral("m")).toString();
         const int bid = bookIds.value(hash);
-        if (!bid) continue;
-        QVariant id;
+        QString by = o.value(QStringLiteral("by")).toString();
+        if (by.isEmpty()) by = from.id;
+        if (!bid || by == me) continue;   // this device's own place is this device's to say
         QString modified;
-        const bool exists = find(QStringLiteral("SELECT book_id, sync_modified FROM positions WHERE book_id=?"), {bid}, &id, &modified);
-        const int action = decide(exists, modified, m, QStringLiteral("position"), hash);
+        const bool exists = find(QStringLiteral("SELECT book_id, sync_modified FROM positions_remote WHERE device=? AND book_id=?"), {by, bid}, nullptr,
+                                 &modified);
+        const int action = exists ? (m > modified ? 2 : 0) : 1;
         if (action) {
-            const QString by = o.value(QStringLiteral("by")).toString();
             QSqlQuery up(db);
-            up.prepare(QStringLiteral("INSERT INTO positions (book_id, sync_modified, sync_device, %1) VALUES (?,?,?,%2) ON CONFLICT(book_id) DO UPDATE SET "
-                                      "sync_modified=excluded.sync_modified, sync_device=excluded.sync_device, %3")
-                           .arg(columns(kPositionCols), marks(int(kPositionCols.size())), [] {
-                               QStringList set;
-                               for (const QString& c : kPositionCols) set << c + QStringLiteral("=excluded.") + c;
-                               return set.join(QStringLiteral(", "));
-                           }()));
+            up.prepare(QStringLiteral("INSERT OR REPLACE INTO positions_remote (device, book_id, sync_modified, %1) VALUES (?,?,?,%2)")
+                           .arg(columns(kPositionCols), marks(int(kPositionCols.size()))));
+            up.addBindValue(by);
             up.addBindValue(bid);
             up.addBindValue(m);
-            up.addBindValue(by == me ? QString() : by);
             bindColumns(up, o, kPositionCols);
             if (!up.exec() && sqlError.isEmpty()) sqlError = up.lastError().text();
             r.booksChanged.insert(hash);
@@ -881,7 +1084,7 @@ MergeResult SyncEngine::merge(const QByteArray& file)
     exec(s, QStringLiteral("INSERT INTO sync_devices (device_id, name, platform, written, merged) VALUES (?,?,?,?,?) ON CONFLICT(device_id) DO UPDATE SET "
                            "name=excluded.name, platform=excluded.platform, written=excluded.written, merged=excluded.merged"),
          {from.id, from.name, from.platform, root.value(QStringLiteral("written")).toString(), stamp()});
-    q.exec(QStringLiteral("UPDATE sync_state SET applying=0 WHERE id=1"));
+    q.exec(QStringLiteral("UPDATE sync_state SET applying=0, merging='' WHERE id=1"));
 
     if (!sqlError.isEmpty()) {
         db.rollback();
@@ -959,18 +1162,355 @@ QList<DeviceInfo> SyncEngine::otherDevices() const
     return out;
 }
 
-QString SyncEngine::positionFrom(int bookId) const
+QList<HeldDeletions> SyncEngine::heldDeletions() const
+{
+    QList<HeldDeletions> out;
+    if (!isReady()) return out;
+    QSqlDatabase db = QSqlDatabase::database(m_connection);
+    QSqlQuery q(db);
+    QStringList devices;
+    if (q.exec(QStringLiteral("SELECT DISTINCT device FROM sync_held ORDER BY device")))
+        while (q.next()) devices << q.value(0).toString();
+    for (const QString& device : devices) {
+        HeldDeletions h;
+        h.deviceId = device;
+        QSqlQuery n(db);
+        n.prepare(QStringLiteral("SELECT name FROM sync_devices WHERE device_id=?"));
+        n.addBindValue(device);
+        if (n.exec() && n.next()) h.deviceName = n.value(0).toString();
+        // Still here: the highlights named, and those in the books named.
+        n.prepare(QStringLiteral("SELECT COUNT(*) FROM annotations a WHERE a.uid IN (SELECT key FROM sync_held WHERE device=? AND kind='annotation') "
+                                 "OR a.book_id IN (SELECT b.id FROM books b JOIN sync_held s ON s.key=b.content_hash AND s.kind='book' AND s.device=?)"));
+        n.addBindValue(device);
+        n.addBindValue(device);
+        if (n.exec() && n.next()) h.notes = n.value(0).toInt();
+        n.prepare(QStringLiteral("SELECT COALESCE(NULLIF(b.title, ''), b.path) FROM books b JOIN sync_held s ON s.key=b.content_hash "
+                                 "AND s.kind='book' AND s.device=? ORDER BY b.title"));
+        n.addBindValue(device);
+        if (n.exec())
+            while (n.next()) h.books << n.value(0).toString();
+        if (h.any()) out << h;
+    }
+    return out;
+}
+
+void SyncEngine::keepHeld()
+{
+    if (!isReady()) return;
+    QSqlDatabase db = QSqlDatabase::database(m_connection);
+    db.transaction();
+    QSqlQuery q(db);
+    // Changed now, so newer than their deletion: they come back on the device that deleted them.
+    const QString books = QStringLiteral("(SELECT id FROM books WHERE content_hash IN (SELECT key FROM sync_held WHERE kind='book'))");
+    q.exec(QStringLiteral("UPDATE annotations SET sync_modified=%1 WHERE uid IN (SELECT key FROM sync_held WHERE kind='annotation') OR book_id IN %2")
+               .arg(kNow, books));
+    q.exec(QStringLiteral("UPDATE books SET sync_modified=%1 WHERE id IN %2").arg(kNow, books));
+    q.exec(QStringLiteral("UPDATE positions SET sync_modified=%1 WHERE book_id IN %2").arg(kNow, books));
+    q.exec(QStringLiteral("UPDATE collection_books SET sync_modified=%1 WHERE book_id IN %2").arg(kNow, books));
+    q.exec(QStringLiteral("DELETE FROM sync_held"));
+    db.commit();
+}
+
+void SyncEngine::deleteHeld()
+{
+    if (!isReady()) return;
+    beginSync();   // Undo Last Sync can still put them back
+    QSqlDatabase db = QSqlDatabase::database(m_connection);
+    QList<QStringList> rows;
+    QSqlQuery q(db);
+    if (q.exec(QStringLiteral("SELECT kind, key, deleted, device FROM sync_held")))
+        while (q.next()) rows.append({q.value(0).toString(), q.value(1).toString(), q.value(2).toString(), q.value(3).toString()});
+    db.transaction();
+    q.exec(QStringLiteral("UPDATE sync_state SET applying=1 WHERE id=1"));
+    for (const QStringList& row : rows) {
+        const QString &kind = row[0], &k = row[1], &deleted = row[2];
+        QSqlQuery s(db);
+        s.prepare(QStringLiteral("UPDATE sync_state SET merging=? WHERE id=1"));
+        s.addBindValue(row[3]);
+        s.exec();
+        if (kind == QLatin1String("annotation")) {
+            s.prepare(QStringLiteral("DELETE FROM annotations WHERE uid=? AND sync_modified<?"));
+            s.addBindValue(k);
+            s.addBindValue(deleted);
+            s.exec();
+        } else if (kind == QLatin1String("book")) {
+            s.prepare(QStringLiteral("SELECT id FROM books WHERE content_hash=? AND sync_modified<?"));
+            s.addBindValue(k);
+            s.addBindValue(deleted);
+            QList<int> ids;
+            if (s.exec())
+                while (s.next()) ids << s.value(0).toInt();
+            for (int id : ids) {
+                QSqlQuery d(db);
+                d.prepare(QStringLiteral("DELETE FROM books WHERE id=?"));
+                d.addBindValue(id);
+                d.exec();
+                d.prepare(QStringLiteral("DELETE FROM appearance_layers WHERE scope=?"));
+                d.addBindValue(QStringLiteral("book:%1").arg(id));
+                d.exec();
+            }
+        } else if (kind == QLatin1String("member")) {
+            const QStringList part = k.split(kSep);
+            if (part.size() == 2) {
+                s.prepare(QStringLiteral("DELETE FROM collection_books WHERE sync_modified<? AND collection_id IN (SELECT id FROM collections WHERE lower(name)=?) "
+                                         "AND book_id IN (SELECT id FROM books WHERE content_hash=?)"));
+                s.addBindValue(deleted);
+                s.addBindValue(part[0]);
+                s.addBindValue(part[1]);
+                s.exec();
+            }
+        }
+        s.prepare(QStringLiteral("INSERT INTO sync_tombstones (kind, key, deleted) VALUES (?,?,?) "
+                                 "ON CONFLICT(kind, key) DO UPDATE SET deleted=max(deleted, excluded.deleted)"));
+        s.addBindValue(kind);
+        s.addBindValue(k);
+        s.addBindValue(deleted);
+        s.exec();
+    }
+    q.exec(QStringLiteral("DELETE FROM sync_held"));
+    q.exec(QStringLiteral("UPDATE sync_state SET applying=0, merging='' WHERE id=1"));
+    db.commit();
+}
+
+void SyncEngine::beginSync()
+{
+    if (!isReady()) return;
+    QSqlQuery q(QSqlDatabase::database(m_connection));
+    q.exec(QStringLiteral("UPDATE sync_state SET run=%1 WHERE id=1").arg(kNow));
+    // What the last 20 syncs replaced is kept; older versions go (what they deleted stays in Recently Deleted).
+    q.exec(QStringLiteral("DELETE FROM sync_undo WHERE run NOT IN (SELECT DISTINCT run FROM sync_undo ORDER BY run DESC LIMIT 20)"));
+}
+
+namespace {
+
+// The latest sync that removed or replaced a highlight still there to put back; empty when none.
+QString lastChangingRun(QSqlDatabase& db)
+{
+    QSqlQuery q(db);
+    q.exec(QStringLiteral("SELECT MAX(run) FROM (SELECT run FROM sync_undo UNION ALL SELECT run FROM annotations_trash WHERE run<>'' "
+                          "AND uid NOT IN (SELECT uid FROM annotations WHERE uid IS NOT NULL))"));
+    return q.next() ? q.value(0).toString() : QString();
+}
+
+}  // namespace
+
+LastSyncChanges SyncEngine::lastSyncChanges() const
+{
+    LastSyncChanges c;
+    if (!isReady()) return c;
+    QSqlDatabase db = QSqlDatabase::database(m_connection);
+    const QString run = lastChangingRun(db);
+    if (run.isEmpty()) return c;
+    QSqlQuery q(db);
+    q.prepare(QStringLiteral("SELECT (SELECT COUNT(*) FROM sync_undo WHERE run=?) + (SELECT COUNT(*) FROM annotations_trash WHERE run=? "
+                             "AND uid NOT IN (SELECT uid FROM annotations WHERE uid IS NOT NULL))"));
+    q.addBindValue(run);
+    q.addBindValue(run);
+    if (q.exec() && q.next()) c.notes = q.value(0).toInt();
+    c.when = QDateTime::fromString(run, Qt::ISODateWithMs).toLocalTime();
+    return c;
+}
+
+int SyncEngine::undoLastSync()
+{
+    if (!isReady()) return 0;
+    QSqlDatabase db = QSqlDatabase::database(m_connection);
+    const QString run = lastChangingRun(db);
+    if (run.isEmpty()) return 0;
+    QStringList replaced, removed;
+    QSqlQuery q(db);
+    q.prepare(QStringLiteral("SELECT uid FROM sync_undo WHERE run=?"));
+    q.addBindValue(run);
+    if (q.exec())
+        while (q.next()) replaced << q.value(0).toString();
+    q.prepare(QStringLiteral("SELECT uid FROM annotations_trash WHERE run=? AND uid NOT IN (SELECT uid FROM annotations WHERE uid IS NOT NULL)"));
+    q.addBindValue(run);
+    if (q.exec())
+        while (q.next()) removed << q.value(0).toString();
+    db.transaction();
+    int done = 0;
+    // Put back as changes made now (tracked like any edit here), so the other devices get them back too.
+    for (const QString& uid : replaced)
+        if (putBack(db, QStringLiteral("sync_undo"), uid, run)) ++done;
+    for (const QString& uid : removed)
+        if (putBack(db, QStringLiteral("annotations_trash"), uid)) ++done;
+    q.prepare(QStringLiteral("DELETE FROM sync_undo WHERE run=?"));
+    q.addBindValue(run);
+    q.exec();
+    q.prepare(QStringLiteral("UPDATE annotations_trash SET run='' WHERE run=?"));   // what couldn't come back stays in Recently Deleted
+    q.addBindValue(run);
+    q.exec();
+    db.commit();
+    return done;
+}
+
+QString SyncEngine::safetyCopy(int keep)
 {
     if (!isReady()) return {};
-    QSqlQuery q(QSqlDatabase::database(m_connection));
-    q.prepare(QStringLiteral("SELECT sync_device FROM positions WHERE book_id=?"));
+    QSqlDatabase db = QSqlDatabase::database(m_connection);
+    const QFileInfo file(db.databaseName());
+    if (!file.exists()) return {};
+    QDir dir(file.absoluteDir().filePath(QStringLiteral("Safety Copies")));
+    if (!dir.exists() && !QDir().mkpath(dir.path())) return {};
+    const QString name = QStringLiteral("library-%1.sqlite").arg(QDate::currentDate().toString(QStringLiteral("yyyy-MM-dd")));
+    if (dir.exists(name)) return {};   // today's is made
+    QSqlQuery q(db);
+    q.prepare(QStringLiteral("VACUUM INTO ?"));
+    q.addBindValue(dir.filePath(name));
+    if (!q.exec()) return {};
+    // The newest `keep` stay.
+    const QStringList all = dir.entryList({QStringLiteral("library-*.sqlite")}, QDir::Files, QDir::Name | QDir::Reversed);
+    for (int i = keep; i < int(all.size()); ++i) dir.remove(all[i]);
+    return dir.filePath(name);
+}
+
+QList<DeletedNote> recentlyDeleted(const Library* library, int limit)
+{
+    QList<DeletedNote> out;
+    if (!library || !library->isOpen()) return out;
+    QSqlQuery q(QSqlDatabase::database(library->connectionName()));
+    q.prepare(QStringLiteral(
+        "SELECT t.uid, t.kind, t.text, t.note, t.color, t.page_label, t.chapter, t.book_title, t.deleted, "
+        "CASE WHEN t.by_device='' THEN '' ELSE COALESCE(NULLIF(d.name, ''), t.by_device) END, "
+        "CASE WHEN t.book_hash<>'' THEN EXISTS(SELECT 1 FROM books b WHERE b.content_hash=t.book_hash) "
+        "ELSE EXISTS(SELECT 1 FROM books b WHERE b.id=t.book_id AND b.content_hash='') END "
+        "FROM annotations_trash t LEFT JOIN sync_devices d ON d.device_id=t.by_device "
+        "WHERE t.uid NOT IN (SELECT uid FROM annotations WHERE uid IS NOT NULL) ORDER BY t.deleted DESC LIMIT ?"));
+    q.addBindValue(limit);
+    if (!q.exec()) return out;
+    while (q.next()) {
+        DeletedNote n;
+        n.uid = q.value(0).toString();
+        n.kind = q.value(1).toInt();
+        n.text = q.value(2).toString();
+        n.note = q.value(3).toString();
+        n.color = q.value(4).toString();
+        n.pageLabel = q.value(5).toString();
+        n.chapter = q.value(6).toString();
+        n.bookTitle = q.value(7).toString();
+        n.deleted = QDateTime::fromString(q.value(8).toString(), Qt::ISODateWithMs).toLocalTime();
+        n.by = q.value(9).toString();
+        n.canRestore = q.value(10).toBool();
+        out << n;
+    }
+    return out;
+}
+
+bool restoreDeleted(Library* library, const QString& uid)
+{
+    if (!library || !library->isOpen() || uid.isEmpty()) return false;
+    QSqlDatabase db = QSqlDatabase::database(library->connectionName());
+    db.transaction();
+    const bool ok = putBack(db, QStringLiteral("annotations_trash"), uid);
+    if (ok) db.commit();
+    else db.rollback();
+    return ok;
+}
+
+PlaceChoice placeToOpen(const Library* library, int bookId)
+{
+    PlaceChoice c;
+    if (!library || !library->isOpen() || bookId <= 0) return c;
+    QSqlDatabase db = QSqlDatabase::database(library->connectionName());
+    auto read = [](const QSqlQuery& q, int first) {
+        SavedPosition p;
+        p.position = {q.value(first).toInt(), q.value(first + 1).toInt()};
+        p.cfi = q.value(first + 2).toString();
+        p.progress = q.value(first + 3).toDouble();
+        p.pageLabel = q.value(first + 4).toString();
+        p.pageCount = q.value(first + 5).toString();
+        return p;
+    };
+    const QString cols = QStringLiteral("spine, offset, cfi, progress, COALESCE(page_label, ''), COALESCE(page_count, '')");
+    auto differs = [](const SavedPosition& a, const SavedPosition& b) {
+        return a.position.spine != b.position.spine || qAbs(a.position.offset - b.position.offset) >= 200;
+    };
+    QSqlQuery q(db);
+    // This device's place read, and when; and a page jumped to since (not read yet), and when.
+    SavedPosition ownRead, jump;
+    bool hasRead = false, hasJump = false;
+    QString readTime, jumpTime;
+    q.prepare(QStringLiteral("SELECT %1, sync_modified FROM positions WHERE book_id=?").arg(cols));
     q.addBindValue(bookId);
-    return q.exec() && q.next() ? q.value(0).toString() : QString();
+    if (q.exec() && q.next()) {
+        ownRead = read(q, 0);
+        readTime = q.value(6).toString();
+        hasRead = true;
+    }
+    q.prepare(QStringLiteral("SELECT %1, updated FROM positions_jump WHERE book_id=?").arg(cols));
+    q.addBindValue(bookId);
+    if (q.exec() && q.next()) {
+        jump = read(q, 0);
+        jump.read = false;
+        jumpTime = q.value(6).toString();
+        hasJump = true;
+    }
+    // The other devices' places read: the furthest one read since this device read (the furthest of all when it
+    // never read here), and the furthest one read since this device was last here at all.
+    SavedPosition furthest, furthestSinceLast;
+    QString furthestDevice, sinceLastDevice;
+    bool hasFurthest = false, hasSinceLast = false;
+    q.prepare(QStringLiteral("SELECT %1, r.sync_modified, COALESCE(NULLIF(d.name, ''), r.device) FROM positions_remote r "
+                             "LEFT JOIN sync_devices d ON d.device_id=r.device WHERE r.book_id=? AND r.device<>(SELECT device_id FROM sync_state WHERE id=1)")
+                  .arg(QStringLiteral("r.spine, r.offset, r.cfi, r.progress, COALESCE(r.page_label, ''), COALESCE(r.page_count, '')")));
+    q.addBindValue(bookId);
+    const QString lastTime = hasJump ? jumpTime : readTime;
+    if (q.exec())
+        while (q.next()) {
+            const SavedPosition p = read(q, 0);
+            const QString when = q.value(6).toString();
+            if (hasRead && when <= readTime) continue;
+            if (hasRead && !(ownRead.position < p.position)) continue;   // not further than this device read
+            if (!hasFurthest || furthest.position < p.position) {
+                furthest = p;
+                furthestDevice = q.value(7).toString();
+                hasFurthest = true;
+            }
+            if (when > lastTime && (!hasSinceLast || furthestSinceLast.position < p.position)) {
+                furthestSinceLast = p;
+                sinceLastDevice = q.value(7).toString();
+                hasSinceLast = true;
+            }
+        }
+    // The furthest place read anywhere that counts: this device's, or another's further on since.
+    const bool readHere = hasRead || hasFurthest;
+    const SavedPosition bestRead = hasFurthest ? furthest : ownRead;
+
+    if (hasJump) {
+        // This device was last at a page jumped to: there, with Back to the place read; unless another device has read
+        // further since, which then opens, with Back to the page jumped to.
+        if (hasSinceLast) {
+            c.found = true;
+            c.open = furthestSinceLast;
+            c.openDevice = sinceLastDevice;
+            c.hasBack = true;
+            c.back = jump;
+            return c;
+        }
+        c.found = true;
+        c.open = jump;
+        if (readHere && differs(bestRead, jump)) {
+            c.hasBack = true;
+            c.back = bestRead;
+        }
+        return c;
+    }
+    if (!readHere) return c;   // no place anywhere: the book's start
+    c.found = true;
+    c.open = bestRead;
+    c.openDevice = hasFurthest ? furthestDevice : QString();
+    // Another device's place opens: this device's own is offered as Back to Page …
+    if (hasFurthest && hasRead && differs(ownRead, bestRead)) {
+        c.hasBack = true;
+        c.back = ownRead;
+    }
+    return c;
 }
 
 MergeResult syncWithFolder(SyncEngine& engine, const QString& folder)
 {
     MergeResult total;
+    engine.beginSync();
     QDir dir(folder);
     if (!dir.exists() && !QDir().mkpath(folder)) {
         total.ok = false;

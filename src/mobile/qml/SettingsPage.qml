@@ -9,6 +9,7 @@ Page {
     property MobileApp app
     property Theme theme
     signal closeRequested()
+    signal recentlyDeletedRequested()
 
     background: Rectangle { color: settings.theme.bg }
     header: Rectangle {
@@ -226,6 +227,60 @@ Page {
             }
             Note {
                 text: qsTr("Books from your other devices show in the library marked On Google Drive; tapping one downloads it. Without mobile data, books move only on Wi-Fi (one being opened always comes).")
+            }
+
+            // The guards (the owner's request, 2026-11-29: "no highlights ever get deleted").
+            Section { text: qsTr("SAFETY") }
+            Note {
+                text: qsTr("Highlights, notes and bookmarks deleted on any device stay in Recently Deleted. A sync that would delete more than %1 of them at once, or a book, waits until you say so.").arg(settings.app.sync.deletionLimit || 10)
+            }
+            Label {
+                objectName: "syncHeld"
+                visible: text.length > 0
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                color: settings.theme.fg
+                text: settings.app.sync.held || ""
+            }
+            Flow {
+                visible: (settings.app.sync.held || "").length > 0
+                Layout.fillWidth: true
+                spacing: 8
+                Button {
+                    objectName: "syncDeleteHeld"
+                    text: qsTr("Delete Them Here Too")
+                    onClicked: settings.app.deleteHeld()
+                }
+                Button {
+                    objectName: "syncKeepHeld"
+                    highlighted: true
+                    text: qsTr("Keep Them")
+                    onClicked: settings.app.keepHeld()
+                }
+            }
+            Flow {
+                Layout.fillWidth: true
+                spacing: 8
+                Button {
+                    objectName: "syncRecentlyDeleted"
+                    text: qsTr("Recently Deleted")
+                    onClicked: settings.recentlyDeletedRequested()
+                }
+                Button {
+                    objectName: "syncUndo"
+                    enabled: settings.app.sync.canUndo === true
+                    text: qsTr("Undo Last Sync")
+                    onClicked: undoDone.text = settings.app.undoLastSync()
+                }
+            }
+            Note {
+                id: undoDone
+                objectName: "syncUndoDone"
+                visible: text.length > 0
+            }
+            Note {
+                objectName: "syncUndoText"
+                text: settings.app.sync.undo || ""
             }
 
             Section { text: qsTr("GEMINI (GOOGLE, ONLINE)") }

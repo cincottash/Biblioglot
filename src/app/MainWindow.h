@@ -170,9 +170,16 @@ public:
     // Where Sign In With Google opens Google's page (the browser; tests answer it themselves).
     void setBrowserForTests(std::function<void(const QUrl&)> open) { m_openBrowser = std::move(open); }
     static constexpr int kSyncEveryMs = 5 * 60 * 1000;
+    // Recently Deleted (File > Recently Deleted…, the Notebook, Settings > Sync).
+    void showRecentlyDeleted();
+    class RecentlyDeletedDialog* recentlyDeleted() const;
 
 private:
     void onSynced(const core::sync::MergeResult& r);
+    void notesCameBack();
+    void askAboutHeldDeletions();
+    QPointer<class RecentlyDeletedDialog> m_recentlyDeleted;
+    QPointer<class QMessageBox> m_heldBox;
     core::google::DesktopSignIn* m_googleAccount = nullptr;
     core::google::DriveAppFolder* m_drive = nullptr;
     core::SyncController* m_sync = nullptr;

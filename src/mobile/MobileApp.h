@@ -248,6 +248,19 @@ public:
     Q_INVOKABLE void refreshNow();
     Q_INVOKABLE void goToSyncedPlace();
     Q_INVOKABLE void dismissSyncedPlace();
+    // Sync's guards (core/services/Sync.h): deletions from another device held back (sync.held says which), Undo Last
+    // Sync (sync.undo, sync.canUndo), and Recently Deleted.
+    Q_INVOKABLE void deleteHeld();
+    Q_INVOKABLE void keepHeld();
+    Q_INVOKABLE QString undoLastSync();   // what came back
+    // Each: uid, text ("“…”" or "Bookmark: …"), note, book ("Niebla · page 12"), deleted ("Deleted 11/29/26 10:42 on
+    // Galaxy S26"), color, canRestore.
+    Q_INVOKABLE QVariantList recentlyDeleted() const;
+    Q_INVOKABLE bool restoreDeleted(const QString& uid);
+    Q_INVOKABLE int restoreAllDeleted();
+    // Pages turned forward since the last jump: a place counts as read (and goes to the other devices) after two.
+    static constexpr int kTurnsToRead = 2;
+    int turnsHere() const { return m_turnsHere; }
     core::SyncController* syncController() const { return m_sync; }
     core::BookFiles* bookFiles() const { return m_bookFiles; }
     // Tests: whether the phone is on mobile data (1), on Wi-Fi (0), or as the system says (-1).
@@ -663,6 +676,7 @@ private:
     // Sync.
     void syncIfAutomatic();
     void onSynced(const core::sync::MergeResult& r);
+    void notesCameBack();
     core::google::AccessTokens* m_account = nullptr;        // AndroidSignIn on the phone, DesktopSignIn elsewhere
     class AndroidSignIn* m_androidAccount = nullptr;
     core::google::DesktopSignIn* m_desktopAccount = nullptr;
@@ -722,6 +736,7 @@ private:
     std::function<qint64()> m_readingClock;          // tests
     qint64 m_readingMark = 0, m_pendingReadMs = 0, m_pendingChars = 0;
     int m_pendingPages = 0;
+    int m_turnsHere = 0;
     std::vector<core::Position> m_history;   // where each jump came from, the last one last
     core::Position m_footnoteTarget{-1, 0};
     QImage m_image;

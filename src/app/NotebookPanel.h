@@ -31,6 +31,7 @@ signals:
     void colorRequested(int annotationId, const QString& color);
     void deleteRequested(int annotationId);
     void exportRequested();
+    void recentlyDeletedRequested();
 
 private:
     void fill();
@@ -41,4 +42,5 @@ private:
     QListWidget* m_list;
     QLabel* m_empty;
     QPushButton* m_export;
+    QPushButton* m_deleted;
 };

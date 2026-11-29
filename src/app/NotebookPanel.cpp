@@ -84,6 +84,19 @@ NotebookPanel::NotebookPanel(QWidget* parent) : QFrame(parent)
     m_empty->setProperty("testId", "notebookEmpty");
     lay->addWidget(m_empty);
     lay->addStretch(0);
+    // Nothing deleted is lost (Sync.h): the way back to it, below the list.
+    m_deleted = new QPushButton(tr("Recently Deleted"));
+    m_deleted->setObjectName(QStringLiteral("Link"));
+    m_deleted->setCursor(Qt::PointingHandCursor);
+    m_deleted->setFocusPolicy(Qt::NoFocus);
+    m_deleted->setToolTip(tr("Highlights, notes and bookmarks deleted here or on your other devices, to restore."));
+    m_deleted->setProperty("testId", "notebookRecentlyDeleted");
+    auto* bottom = new QHBoxLayout;
+    bottom->setContentsMargins(16, 0, 16, 0);
+    bottom->addWidget(m_deleted);
+    bottom->addStretch(1);
+    lay->addLayout(bottom);
+    connect(m_deleted, &QPushButton::clicked, this, &NotebookPanel::recentlyDeletedRequested);
 
     connect(m_filter, &QComboBox::currentIndexChanged, this, &NotebookPanel::fill);
     connect(m_export, &QPushButton::clicked, this, &NotebookPanel::exportRequested);

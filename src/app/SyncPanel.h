@@ -2,6 +2,8 @@
 // synced (or what went wrong), this device's name as the other devices show it, and Sync Automatically.
 #pragma once
 
+#include "core/services/Sync.h"
+
 #include <QUrl>
 #include <QWidget>
 
@@ -32,13 +34,25 @@ public:
 
     // The name this device has on the others: the one chosen, else this computer's.
     static QString deviceName(const Settings& s);
+    // "Galaxy S26 deleted 14 highlights, notes and bookmarks and the book “Niebla”. They are still here."
+    static QString heldText(const QList<core::sync::HeldDeletions>& held);
 
 signals:
     void settingsChanged();
+    void recentlyDeletedRequested();
+    void libraryChanged();   // highlights came back or went (Keep, Delete, Undo Last Sync)
 
 private:
     void signIn();
     void signOut();
+    void showSafety(bool undoText = true);
+    QWidget* m_heldArea = nullptr;
+    QLabel* m_held = nullptr;
+    QPushButton* m_deleteHeld = nullptr;
+    QPushButton* m_keepHeld = nullptr;
+    QPushButton* m_recentlyDeleted = nullptr;
+    QPushButton* m_undo = nullptr;
+    QLabel* m_undoText = nullptr;
 
     Settings& m_settings;
     core::google::DesktopSignIn* m_account;

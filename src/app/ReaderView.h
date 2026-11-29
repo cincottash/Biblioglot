@@ -114,6 +114,12 @@ public:
     // Page 52, Read on Galaxy"); nothing moves on its own. Hidden when the place is the one showing.
     void offerSyncedPosition(const core::SavedPosition& p, const QString& device);
     QPushButton* syncChip() const { return m_syncChip; }
+    // The other place Sync's placeToOpen names (the place read, or this computer's own): Back to Page … goes there.
+    void offerReturn(const core::SavedPosition& p);
+    void openedAtJump() { m_turnsHere = 0; }   // opened at a page jumped to: not read there yet
+    // Pages turned forward since the last jump: a place counts as read (and goes to the other devices) after two.
+    static constexpr int kTurnsToRead = 2;
+    int turnsHere() const { return m_turnsHere; }
 
     // Highlights, notes, bookmarks (phase 4).
     void setAnnotations(core::Annotations* a) { m_notes = a; }
@@ -243,6 +249,7 @@ signals:
     void moreThemesRequested(const QPoint& windowPos);   // below-right corner of the button, window coordinates
     void translationSettingsRequested();
     void wordLogged();
+    void recentlyDeletedRequested();   // the Notebook's Recently Deleted
 
 protected:
     void resizeEvent(QResizeEvent*) override;
@@ -384,4 +391,5 @@ private:
     QElapsedTimer m_sinceTurn;
     core::Position m_lastShown;
     int m_lastScreenChars = 0;
+    int m_turnsHere = 0;
 };

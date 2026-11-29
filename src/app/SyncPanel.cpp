@@ -128,6 +128,67 @@ SyncPanel::SyncPanel(Settings& settings, core::google::DesktopSignIn* account, c
     lay->addWidget(m_books);
     lay->addWidget(muted(tr("Books from your other devices show in the library marked On Google Drive; opening one "
                             "downloads it.")));
+    // The guards (the owner's request, 2026-11-29: "no highlights ever get deleted").
+    lay->addSpacing(8);
+    lay->addWidget(heading(tr("SAFETY")));
+    lay->addWidget(muted(tr("Highlights, notes and bookmarks deleted on any device stay in Recently Deleted. A sync that would "
+                            "delete more than %1 of them at once, or a book, waits until you say so.")
+                             .arg(core::sync::SyncEngine::kDeletionLimit)));
+    // Deletions held back: what they are, and Delete or Keep (hidden as one when there are none).
+    m_heldArea = new QWidget;
+    auto* heldLay = new QVBoxLayout(m_heldArea);
+    heldLay->setContentsMargins(0, 0, 0, 0);
+    heldLay->setSpacing(8);
+    m_held = new QLabel;
+    m_held->setWordWrap(true);
+    m_held->setProperty("testId", "syncHeld");
+    heldLay->addWidget(m_held);
+    auto* heldRow = new QHBoxLayout;
+    m_deleteHeld = new QPushButton(tr("Delete Them Here Too"));
+    m_deleteHeld->setProperty("testId", "syncDeleteHeld");
+    m_keepHeld = new QPushButton(tr("Keep Them"));
+    m_keepHeld->setProperty("testId", "syncKeepHeld");
+    m_keepHeld->setToolTip(tr("They stay here, and come back on the device they were deleted on."));
+    heldRow->addWidget(m_deleteHeld);
+    heldRow->addWidget(m_keepHeld);
+    heldRow->addStretch(1);
+    heldLay->addLayout(heldRow);
+    lay->addWidget(m_heldArea);
+    auto* safetyRow = new QHBoxLayout;
+    m_recentlyDeleted = new QPushButton(tr("Recently Deleted…"));
+    m_recentlyDeleted->setProperty("testId", "syncRecentlyDeleted");
+    m_undo = new QPushButton(tr("Undo Last Sync"));
+    m_undo->setProperty("testId", "syncUndo");
+    m_undo->setToolTip(tr("Puts back the highlights, notes and bookmarks the last sync removed or changed, on every device."));
+    safetyRow->addWidget(m_recentlyDeleted);
+    safetyRow->addWidget(m_undo);
+    safetyRow->addStretch(1);
+    lay->addLayout(safetyRow);
+    m_undoText = muted(QString());
+    m_undoText->setProperty("testId", "syncUndoText");
+    lay->addWidget(m_undoText);
+    for (QPushButton* b : {m_deleteHeld, m_keepHeld, m_recentlyDeleted, m_undo}) b->setCursor(Qt::PointingHandCursor);
+    connect(m_recentlyDeleted, &QPushButton::clicked, this, &SyncPanel::recentlyDeletedRequested);
+    connect(m_deleteHeld, &QPushButton::clicked, this, [this] {
+        m_sync->engine().deleteHeld();
+        emit libraryChanged();
+        m_sync->syncNow();
+        refresh();
+    });
+    connect(m_keepHeld, &QPushButton::clicked, this, [this] {
+        m_sync->engine().keepHeld();
+        emit libraryChanged();
+        m_sync->syncNow();
+        refresh();
+    });
+    connect(m_undo, &QPushButton::clicked, this, [this] {
+        const int n = m_sync->engine().undoLastSync();
+        m_undoText->setText(n == 1 ? tr("1 highlight, note or bookmark is back.") : tr("%1 highlights, notes and bookmarks are back.").arg(n));
+        emit libraryChanged();
+        m_sync->syncNow();
+        showSafety(false);
+    });
+    connect(m_sync, &core::SyncController::finished, this, [this] { showSafety(); });
     lay->addStretch(1);
     connect(m_uploadBooks, &QCheckBox::toggled, this, [this](bool on) {
         if (m_settings.syncUploadBooks == on) return;
@@ -269,4 +330,37 @@ void SyncPanel::refresh()
     else if (m_sync->lastSynced().isValid())
         m_last->setText(tr("Last synced at %1.").arg(QLocale().toString(m_sync->lastSynced().time(), QLocale::ShortFormat)));
     else m_last->setText(tr("Not synced yet."));
+    showSafety();
+}
+
+QString SyncPanel::heldText(const QList<core::sync::HeldDeletions>& held)
+{
+    QStringList lines;
+    for (const core::sync::HeldDeletions& h : held) {
+        const QString device = h.deviceName.isEmpty() ? tr("Another device") : h.deviceName;
+        QStringList what;
+        if (h.notes == 1) what << tr("1 highlight, note or bookmark");
+        else if (h.notes > 1) what << tr("%1 highlights, notes and bookmarks").arg(h.notes);
+        if (h.books.size() == 1) what << tr("the book “%1”").arg(h.books.first());
+        else if (h.books.size() > 1) what << tr("%1 books (%2)").arg(h.books.size()).arg(h.books.join(QStringLiteral(", ")));
+        lines << tr("%1 deleted %2. They are still here.").arg(device, what.join(tr(" and ")));
+    }
+    return lines.join(QLatin1Char('\n'));
+}
+
+void SyncPanel::showSafety(bool undoText)
+{
+    const QList<core::sync::HeldDeletions> held = m_sync->engine().heldDeletions();
+    m_held->setText(heldText(held));
+    m_heldArea->setVisible(!held.isEmpty());
+    const core::sync::LastSyncChanges last = m_sync->engine().lastSyncChanges();
+    m_undo->setEnabled(last.notes > 0);
+    if (!undoText) return;
+    if (last.notes <= 0) m_undoText->setText(tr("No sync has removed or changed a highlight, note or bookmark here."));
+    else {
+        const QString when = QLocale().toString(last.when, QLocale::ShortFormat);
+        m_undoText->setText(last.notes == 1 ? tr("The sync of %1 removed or changed 1 highlight, note or bookmark.").arg(when)
+                                            : tr("The sync of %1 removed or changed %2 highlights, notes and bookmarks.")
+                                                  .arg(when, QLocale().toString(last.notes)));
+    }
 }
