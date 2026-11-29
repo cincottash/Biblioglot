@@ -83,6 +83,10 @@ struct Settings {
     // before (the owner's request, 2026-11-29: tap rather than tap-and-hold, by default).
     bool tapSelectsWord = true;
 
+    // Practice > Translate: the engine it asks ("Gemini", "LM Studio", an offline one's name); empty: Automatic, the
+    // order of Settings > Translation. Only there (the owner's request, 2026-11-29).
+    QString practiceTranslateEngine;
+
     // Practice (flashcards)
     QStringList practiceDirections = {QStringLiteral("recognize"), QStringLiteral("recall")};
     bool practiceTyped = false;       // type the answer instead of flipping the card

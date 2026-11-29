@@ -1,7 +1,8 @@
 // Translate, in Practice (the owner's request, 2026-11-28: "a google translate esque tool"): type or paste on one
 // side, the translation appears on the other as you type. Spanish and English either way, with a button to swap them;
 // Copy, Hear (both sides), Add to Word List for a word or a short phrase, and Ask Gemini when Gemini is kept for
-// Explain This Sentence. The same engines and settings as the reader's lookups (Settings > Translation).
+// Explain This Sentence. The same engines and settings as the reader's lookups (Settings > Translation), or one engine
+// chosen in its own drop-down, for Translate only (the owner's request, 2026-11-29).
 #pragma once
 
 #include "Theme.h"
@@ -44,6 +45,10 @@ public:
     void translateNow();
     void swapLanguages();
     void askGemini();
+    // The engine drop-down (Translate only, not the reader's lookups): "" Automatic, else an engine's name.
+    QString engine() const;
+    void setEngine(const QString& name);
+    void refreshEngines();   // the engines set up now (after Settings > Translation changes)
     bool isTranslating() const { return m_lookupId != 0; }
     const core::TranslationResult& result() const { return m_result; }
     static constexpr int kDelayMs = 700;   // after the last key, before asking
@@ -52,6 +57,9 @@ public:
 signals:
     void speakRequested(const QString& text, const QString& language);
     void wordAdded();
+
+protected:
+    void showEvent(QShowEvent* e) override;
 
 private:
     void ask(const QString& onlyProvider);
@@ -72,6 +80,7 @@ private:
     QComboBox* m_from;
     QComboBox* m_to;
     QToolButton* m_swap;
+    QComboBox* m_engine;
     QFrame* m_inBox;
     QFrame* m_outBox;
     QPlainTextEdit* m_input;

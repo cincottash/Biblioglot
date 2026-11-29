@@ -6,6 +6,9 @@
 #include "core/services/Highlighting.h"
 #include "core/services/WordLog.h"
 #include "core/translate/LanguagePacks.h"
+#include "core/translate/OfflineDictionary.h"
+#include "core/translate/OfflineTranslator.h"
+#include "core/translate/SavedWords.h"
 #include "core/translate/TranslationService.h"
 
 #include <QApplication>
@@ -79,6 +82,24 @@ TranslateTool::TranslateTool(Settings& settings, QWidget* parent) : QWidget(pare
     langs->addWidget(m_swap);
     langs->addWidget(m_to, 1);
     lay->addLayout(langs);
+
+    // The engine: Automatic (the order of Settings > Translation), or one chosen for Translate only.
+    auto* engineRow = new QHBoxLayout;
+    engineRow->setSpacing(8);
+    auto* engineLabel = new QLabel(tr("Engine"));
+    engineLabel->setObjectName(QStringLiteral("Muted"));
+    m_engine = new QComboBox;
+    m_engine->setProperty("testId", "translateEngine");
+    m_engine->setFocusPolicy(Qt::NoFocus);
+    m_engine->setToolTip(tr("The engine Translate asks. Automatic asks them in the order of Settings > Translation; "
+                            "the reader's lookups always do."));
+    engineLabel->setBuddy(m_engine);
+    m_engine->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+    m_engine->setMinimumWidth(170);
+    engineRow->addWidget(engineLabel);
+    engineRow->addWidget(m_engine);
+    engineRow->addStretch(1);
+    lay->addLayout(engineRow);
 
     // The two boxes: what is typed, and its translation.
     m_boxes = new QBoxLayout(QBoxLayout::LeftToRight);
@@ -186,6 +207,10 @@ TranslateTool::TranslateTool(Settings& settings, QWidget* parent) : QWidget(pare
         if (code(box) == code(other)) other->setCurrentIndex(other->findData(code(box) == QLatin1String("es") ? QStringLiteral("en") : QStringLiteral("es")));
         if (!m_input->toPlainText().trimmed().isEmpty()) translateNow();
     };
+    connect(m_engine, &QComboBox::activated, this, [this] {
+        m_settings.practiceTranslateEngine = m_engine->currentData().toString();
+        if (!m_input->toPlainText().trimmed().isEmpty()) translateNow();
+    });
     connect(m_from, &QComboBox::activated, this, [this, changed] { changed(m_from, m_to); });
     connect(m_to, &QComboBox::activated, this, [this, changed] { changed(m_to, m_from); });
     connect(m_hearIn, &QToolButton::clicked, this, [this] { emit speakRequested(m_input->toPlainText().trimmed(), fromLanguage()); });
@@ -210,15 +235,50 @@ TranslateTool::TranslateTool(Settings& settings, QWidget* parent) : QWidget(pare
     // The reader's language on the right, the other on the left (a Spanish reader translates English into Spanish).
     const QString mine = core::languages::readerLanguage() == QLatin1String("es") ? QStringLiteral("es") : QStringLiteral("en");
     setLanguages(mine == QLatin1String("es") ? QStringLiteral("en") : QStringLiteral("es"), mine);
+    refreshEngines();
     showResult({}, QString());
     m_count->setText(QStringLiteral("0 / %1").arg(QLocale().toString(kMaxChars)));
     m_clear->hide();
     m_hearIn->hide();
 }
 
+void TranslateTool::showEvent(QShowEvent* e)
+{
+    QWidget::showEvent(e);
+    refreshEngines();   // set up or switched off in Settings meanwhile, or chosen in the other Translate
+}
+
+void TranslateTool::refreshEngines()
+{
+    const QSignalBlocker quiet(m_engine);
+    m_engine->clear();
+    m_engine->addItem(tr("Automatic"), QString());
+    if (m_translator) {
+        const QString wordList = core::SavedWords::tr("Your Word List");   // the Word List isn't an engine to choose
+        for (const QString& name : m_translator->engines()) {
+            if (name == wordList) continue;
+            QString shown = name;
+            if (name == core::OfflineDictionary::providerName()) shown = tr("Offline Dictionary");
+            else if (name == core::OfflineTranslator::tr("Offline translator")) shown = tr("Offline Translator");
+            m_engine->addItem(shown, name);
+        }
+    }
+    // The engine chosen before, while it is set up; Automatic meanwhile (the choice is kept for when it is back).
+    m_engine->setCurrentIndex(qMax(0, m_engine->findData(m_settings.practiceTranslateEngine)));
+}
+
+QString TranslateTool::engine() const { return m_engine->currentData().toString(); }
+
+void TranslateTool::setEngine(const QString& name)
+{
+    m_settings.practiceTranslateEngine = name;
+    refreshEngines();
+}
+
 void TranslateTool::setTranslator(core::TranslationService* service)
 {
     m_translator = service;
+    refreshEngines();
     if (!service) return;
     connect(service, &core::TranslationService::finished, this, [this](int id, const core::TranslationResult& r, const QString& why) {
         if (id != m_lookupId || id == 0) return;
@@ -273,7 +333,7 @@ void TranslateTool::swapLanguages()
     if (!m_input->toPlainText().trimmed().isEmpty()) translateNow();
 }
 
-void TranslateTool::translateNow() { ask(QString()); }
+void TranslateTool::translateNow() { ask(engine()); }
 
 void TranslateTool::askGemini() { ask(QStringLiteral("Gemini")); }
 
@@ -313,7 +373,9 @@ void TranslateTool::showResult(const core::TranslationResult& r, const QString& 
         m_source->clear();
     } else if (r.isEmpty()) {
         QString text = why.isEmpty() ? tr("No translation.") : why;
-        if (m_settings.useGemini && m_settings.geminiExplainOnly)
+        if (!engine().isEmpty())
+            text += QLatin1Char('\n') + tr("Only %1 was asked: choose Automatic to ask the other engines too.").arg(m_engine->currentText());
+        else if (m_settings.useGemini && m_settings.geminiExplainOnly)
             text += QLatin1Char('\n') + tr("Gemini is used only for Explain This Sentence (Settings > Translation).");
         m_output->setText(tr("No translation."));
         m_details->setText(text);
