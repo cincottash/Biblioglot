@@ -643,6 +643,17 @@ void MobileApp::exitApp()
         m_exitForTests();
         return;
     }
+#ifdef Q_OS_ANDROID
+    // As Android does for an app's first screen on Back (12 and later): the app goes to the background, kept as it is.
+    // Quitting Qt's loop left the screen up (found on the emulator, 2026-11-30). On Android's thread, not waited for.
+    const QJniObject activity = QNativeInterface::QAndroidApplication::context();
+    if (activity.isValid()) {
+        QNativeInterface::QAndroidApplication::runOnAndroidMainThread([activity] {
+            activity.callMethod<jboolean>("moveTaskToBack", "(Z)Z", jboolean(true));
+        });
+        return;
+    }
+#endif
     QCoreApplication::quit();
 }
 
