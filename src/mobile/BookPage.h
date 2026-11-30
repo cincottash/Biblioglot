@@ -4,9 +4,9 @@
 // previousPage from swipes), with the page-turn animation chosen in Text and Layout; selects the word under a long
 // press, and reports the position so the app can save it.
 //
-// The screen is drawn into an image and the image is what the scene graph shows. The screens before and after are
-// drawn ahead on another thread (the page renderer holds the font engines' lock while it draws), so a turn shows a
-// picture already made.
+// The screen is drawn into an image on the UI thread (the font engines belong to it) and the image is what the scene
+// graph shows. The screens before and after are drawn ahead while the page is being read, so a turn shows a picture
+// already made.
 #pragma once
 
 #include "core/layout/Layout.h"
@@ -117,9 +117,8 @@ private:
     static QImage paintScreen(const ScreenJob& job);
     void prepareNeighbours();
     QHash<QString, QImage> m_ahead;   // screens drawn ahead (ScreenJob::key)
-    QSet<QString> m_aheadPending;
-    int m_aheadGeneration = 0;
     QString m_imageKey;               // the screen showing
+    static constexpr int kAheadDelayMs = 250;   // after a screen shows (and its turn ends), before drawing ahead
     std::shared_ptr<const layout::ChapterLayout> current() const;
     int firstPage(const layout::ChapterLayout& cl) const;   // the screen's first page
     QRectF columnRect(int i) const;

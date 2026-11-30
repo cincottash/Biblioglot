@@ -6,12 +6,9 @@
 #include "core/layout/PageTurn.h"
 #include "core/services/BookEngine.h"
 
-#include <QCoreApplication>
 #include <QPainter>
 #include <QPainterPath>
-#include <QPointer>
 #include <QQuickWindow>
-#include <QThreadPool>
 #include <QTextBoundaryFinder>
 #include <QVariantAnimation>
 
@@ -496,31 +493,28 @@ QImage BookPage::paintScreen(const ScreenJob& j)
 
 void BookPage::prepareNeighbours()
 {
-    // The screens before and after this one, drawn ahead on another thread (the same chapter only): a page turn then
-    // shows a picture already made instead of drawing it at the moment of the swipe, which at a high resolution
+    // The screens before and after this one, drawn ahead while the reader reads (the same chapter only): a page turn
+    // then shows a picture already made instead of drawing it at the moment of the swipe, which at a high resolution
     // (1440 x 3120) took a fifth of a second a turn (the owner's "looks like 20 FPS"; measured on the emulator,
-    // 2026-11-30).
+    // 2026-11-30). On this thread, one screen at a time and never during a turn: drawn on another thread, the font
+    // engines (which belong to the thread that made them) crashed the app.
     const auto cl = current();
     if (!cl || cl->pages.empty() || width() < 1) return;
+    if (isAnimating()) {
+        QTimer::singleShot(120, this, &BookPage::prepareNeighbours);
+        return;
+    }
     const int first = firstPage(*cl);
     for (int target : {first + m_geo.columns, first - m_geo.columns}) {
         if (target < 0 || target >= int(cl->pages.size())) continue;
         const ScreenJob job = screenJob(cl, target);
         const QString key = job.key();
-        if (m_ahead.contains(key) || m_aheadPending.contains(key)) continue;
-        m_aheadPending.insert(key);
-        const int generation = m_aheadGeneration;
-        QPointer<BookPage> self(this);
-        QThreadPool::globalInstance()->start([self, job, key, generation] {
-            const QImage img = paintScreen(job);
-            QMetaObject::invokeMethod(qApp, [self, img, key, generation] {
-                if (!self) return;
-                self->m_aheadPending.remove(key);
-                if (generation != self->m_aheadGeneration) return;   // something changed meanwhile: drawn again later
-                if (self->m_ahead.size() >= 4) self->m_ahead.clear();
-                self->m_ahead.insert(key, img);
-            }, Qt::QueuedConnection);
-        });
+        if (m_ahead.contains(key)) continue;
+        if (m_ahead.size() >= 4) m_ahead.clear();
+        m_ahead.insert(key, paintScreen(job));
+        // The other one at the next quiet moment (a touch in between is answered first).
+        QTimer::singleShot(60, this, &BookPage::prepareNeighbours);
+        return;
     }
 }
 
@@ -533,20 +527,17 @@ void BookPage::render()
     const QString key = job.key();
     // The same screen drawn again means something on it changed (a highlight, the theme, the text's look): the
     // screens drawn ahead are stale too.
-    if (key == m_imageKey) {
-        ++m_aheadGeneration;
-        m_ahead.clear();
-    }
+    if (key == m_imageKey) m_ahead.clear();
     m_imageKey = key;
     if (cl && !cl->pages.empty() && m_ahead.contains(key)) {
         m_image = m_ahead.take(key);
         update();
-        QTimer::singleShot(0, this, &BookPage::prepareNeighbours);
+        QTimer::singleShot(kAheadDelayMs, this, &BookPage::prepareNeighbours);
         return;
     }
     m_image = paintScreen(job);
     update();
-    if (cl && !cl->pages.empty()) QTimer::singleShot(0, this, &BookPage::prepareNeighbours);
+    if (cl && !cl->pages.empty()) QTimer::singleShot(kAheadDelayMs, this, &BookPage::prepareNeighbours);
 }
 
 void BookPage::paint(QPainter* painter)
