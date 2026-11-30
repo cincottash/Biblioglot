@@ -489,7 +489,9 @@ public:
     int bookId() const { return m_bookId; }
     Q_INVOKABLE void rateCard(int rating);   // 1 Again, 2 Hard, 3 Good, 4 Easy
     Q_INVOKABLE void turnCard();             // a tap on the flashcard: turned over, and back
-    Q_INVOKABLE void swipeCard(bool knewIt); // right: knew it (Good); left: again soon (Again); turned over or not
+    // A swipe, turned over or not: the next card (true) or the one before; nothing is rated. False at the first card.
+    Q_INVOKABLE bool swipeCard(bool forward);
+    Q_INVOKABLE void starCard();             // the star on the card (the word in the Word List)
     Q_INVOKABLE void endPractice();
     QString practiceOrder() const { return m_settings.practiceOrder; }
     void setPracticeOrder(const QString& order);

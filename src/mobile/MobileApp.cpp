@@ -2184,7 +2184,10 @@ QVariantMap MobileApp::practice() const
     m[QStringLiteral("revealed")] = m_revealed;
     m[QStringLiteral("verdict")] = m_verdict;       // Type the Answer: how the typed answer went
     m[QStringLiteral("suggested")] = m_suggested;   // the rating that verdict suggests (1 Again .. 4 Easy; 0 none)
-    m[QStringLiteral("progress")] = tr("%1 of %2").arg(m_session->done() + 1).arg(m_session->done() + m_session->remaining() + 1);
+    const int before = m_session->done() + m_session->seen();
+    m[QStringLiteral("progress")] = tr("%1 of %2").arg(before + 1).arg(before + m_session->remaining() + 1);
+    m[QStringLiteral("first")] = m_session->seen() == 0;
+    m[QStringLiteral("starred")] = w.starred;
     Q_UNUSED(now);
     return m;
 }
@@ -2266,15 +2269,43 @@ void MobileApp::turnCard()
     emit practiceChanged();
 }
 
-void MobileApp::swipeCard(bool knewIt)
+bool MobileApp::swipeCard(bool forward)
 {
-    // Swiped (the owner's request, 2026-11-29: like Tinder, with no rating buttons, turned over or not): right, knew it
-    // (Good, or what a typed answer suggested); left, again soon (Again).
+    // Swiped, turned over or not: the next card or the one before, and nothing else (the owner's request,
+    // 2026-11-30: no rating, the cards are only browsed; a card is marked with the star, never by itself).
+    if (!m_session || !m_session->isActive()) return false;
+    if (!forward) {
+        if (!m_session->back()) {   // the first card: nothing before it
+            haptic(QStringLiteral("reject"));
+            return false;
+        }
+    } else if (!m_session->forward()) {
+        // Past the last card: the start screen, saying so.
+        m_session->clear();
+        m_revealed = false;
+        m_verdict.clear();
+        m_suggested = 0;
+        m_practiceSummary = tr("That was the last card. Start again to go through them once more.");
+        haptic(QStringLiteral("confirm"));
+        emit practiceChanged();
+        return true;
+    }
+    m_revealed = false;
+    m_verdict.clear();
+    m_suggested = 0;
+    haptic(QStringLiteral("light"));
+    emit practiceChanged();
+    return true;
+}
+
+void MobileApp::starCard()
+{
+    // The star on the card: the word starred in the Word List too (Starred Words Only), or no longer.
     if (!m_session || !m_session->isActive()) return;
-    const int rating = knewIt ? (m_suggested >= 2 ? m_suggested : 3) : 1;
-    m_revealed = true;
-    haptic(knewIt ? QStringLiteral("confirm") : QStringLiteral("reject"));
-    rateCard(rating);
+    const core::WordEntry& w = m_session->word();
+    setWordStarred(w.id, !w.starred);
+    m_session->reloadWord();
+    emit practiceChanged();
 }
 
 void MobileApp::rateCard(int rating)
@@ -2293,7 +2324,8 @@ void MobileApp::endPractice()
     if (!m_session) return;
     using core::practice::Rating;
     const int done = m_session->done();
-    m_practiceSummary = done == 0 ? tr("No cards answered.")
+    // Browsed cards aren't answered: then the start screen just shows the cards again.
+    m_practiceSummary = done == 0 ? QString()
                                   : tr("Done for now: %1.").arg(countText(done, tr("card"), tr("cards"))) + QLatin1Char('\n') +
                                         tr("Again %1 · Hard %2 · Good %3 · Easy %4")
                                             .arg(m_session->ratings(Rating::Again))

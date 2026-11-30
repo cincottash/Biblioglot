@@ -49,6 +49,11 @@ public:
     bool start(const WordLog::Filter& filter, const QString& order, const QDateTime& now);
     bool next();   // the next card (words deleted meanwhile are skipped); false at the end
     void rate(Rating rating, const QDateTime& now);
+    // Browsing the cards without answering them (the phone's flashcards, the owner's request, 2026-11-30): the next
+    // card and the one before, nothing saved. False (and the card stays) at the end and at the first card.
+    bool forward();
+    bool back();
+    int seen() const { return int(m_seen.size()); }   // the cards browsed past, before this one
     void reloadWord();   // after its meaning was looked up
     void clear();
 
@@ -64,6 +69,7 @@ private:
     WordLog* m_log;
     Scheduler m_scheduler;
     QList<PracticeCard> m_queue;
+    QList<PracticeCard> m_seen;   // browsed past (forward), the latest last
     PracticeCard m_card;
     WordEntry m_word;
     int m_done = 0;

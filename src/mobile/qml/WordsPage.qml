@@ -305,9 +305,19 @@ Page {
                     Layout.fillWidth: true
                     Label { text: words.p.direction || ""; color: words.theme.muted; font.pixelSize: words.theme.small; Layout.fillWidth: true }
                     Label { text: words.p.progress || ""; color: words.theme.muted; font.pixelSize: words.theme.small }
+                    // Marks the card's word (Starred Words Only, the Word List); a card is never marked by itself.
+                    IconButton {
+                        objectName: "cardStar"
+                        theme: words.theme
+                        iconName: "star"
+                        text: words.p.starred === true ? qsTr("Unstar") : qsTr("Star")
+                        filled: words.p.starred === true
+                        iconColor: words.p.starred === true ? words.theme.accent : words.theme.muted
+                        onClicked: words.app.starCard()
+                    }
                 }
-                // The card (the owner's request, 2026-11-29): a tap anywhere turns it over (and back); a swipe right
-                // (knew it) or left (again soon) brings the next one, like Tinder, turned over or not. No rating buttons.
+                // The card (the owner's requests, 2026-11-29 and 30): a tap anywhere turns it over (and back); a swipe
+                // left brings the next card, a swipe right the one before, turned over or not. Nothing is rated.
                 Item {
                     id: cardArea
                     objectName: "cardArea"
@@ -316,6 +326,12 @@ Page {
                     property real dx: 0
                     readonly property real threshold: width * 0.28
                     function swipe(right) {
+                        // Right: the card before (none at the first: it springs back).
+                        if (right && words.p.first === true) {
+                            words.app.swipeCard(false)
+                            springBack.start()
+                            return
+                        }
                         away.right = right
                         away.start()
                     }
@@ -328,8 +344,8 @@ Page {
                         rotation: cardArea.dx / 40
                         radius: 16
                         color: words.theme.surface
-                        border.color: cardArea.dx > 20 ? "#3aa35a" : cardArea.dx < -20 ? "#c0504d" : words.theme.line
-                        border.width: Math.abs(cardArea.dx) > 20 ? 3 : 1
+                        border.color: words.theme.line
+                        border.width: 1
                 Flickable {
                     id: cardFlick
                     anchors.fill: parent
@@ -428,31 +444,6 @@ Page {
                         }
                     }
                 }
-                        // What a swipe will do, shown as the card moves.
-                        Label {
-                            objectName: "stampKnew"
-                            anchors.top: parent.top
-                            anchors.left: parent.left
-                            anchors.margins: 18
-                            rotation: -12
-                            opacity: Math.min(1, Math.max(0, cardArea.dx / cardArea.threshold))
-                            text: qsTr("Knew It")
-                            font.pixelSize: 22
-                            font.weight: Font.Bold
-                            color: "#3aa35a"
-                        }
-                        Label {
-                            objectName: "stampAgain"
-                            anchors.top: parent.top
-                            anchors.right: parent.right
-                            anchors.margins: 18
-                            rotation: 12
-                            opacity: Math.min(1, Math.max(0, -cardArea.dx / cardArea.threshold))
-                            text: qsTr("Again")
-                            font.pixelSize: 22
-                            font.weight: Font.Bold
-                            color: "#c0504d"
-                        }
                     }
                     TapHandler { onTapped: words.app.turnCard() }
                     DragHandler {
@@ -473,7 +464,7 @@ Page {
                         id: away
                         property bool right: true
                         NumberAnimation { target: cardArea; property: "dx"; to: away.right ? cardArea.width * 1.4 : -cardArea.width * 1.4; duration: 170; easing.type: Easing.InCubic }
-                        ScriptAction { script: { words.app.swipeCard(away.right); cardArea.dx = 0 } }
+                        ScriptAction { script: { words.app.swipeCard(!away.right); cardArea.dx = 0 } }
                     }
                 }
                 // Type the Answer (as on the desktop): a field and Check instead of Show Answer.
@@ -500,7 +491,7 @@ Page {
                     Layout.fillWidth: true
                     horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.Wrap
-                    text: qsTr("Tap to turn over · Swipe right if you knew it, left to see it again soon")
+                    text: qsTr("Tap to turn over · Swipe left for the next card, right for the one before")
                     font.pixelSize: words.theme.small
                     color: words.theme.muted
                 }
@@ -629,7 +620,7 @@ Page {
                     IconButton {
                         Layout.alignment: Qt.AlignTop
                         theme: words.theme
-                        iconName: "bookmark"
+                        iconName: "star"
                         text: entry.modelData.starred ? qsTr("Unstar") : qsTr("Star")
                         filled: entry.modelData.starred
                         iconColor: entry.modelData.starred ? words.theme.accent : words.theme.muted
