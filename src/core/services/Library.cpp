@@ -17,7 +17,7 @@ namespace core {
 
 namespace {
 
-constexpr int kSchemaVersion = 11;
+constexpr int kSchemaVersion = 12;
 
 QString nowIso() { return QDateTime::currentDateTimeUtc().toString(Qt::ISODate); }
 
@@ -216,10 +216,26 @@ bool Library::open(const QString& databaseFile, QString* error)
         // Sync's guards: Recently Deleted, deletions held back, Undo Last Sync, each device's own place (Sync.h).
         if (!sync::installGuards(db, error)) return false;
     }
+    if (version < 12) {
+        // A title and author the owner changed (Edit Details…): kept over the file's own when the book is opened or
+        // added again (the owner's request, 2026-11-30). May be NULL (from a device that doesn't know it): not edited.
+        if (!run("ALTER TABLE books ADD COLUMN details_edited INTEGER DEFAULT 0")) return false;
+    }
     if (version < kSchemaVersion) q.exec(QStringLiteral("PRAGMA user_version=%1").arg(kSchemaVersion));
     sync::resetApplying(db);
     m_open = true;
     return true;
+}
+
+bool Library::setDetails(int bookId, const QString& title, const QString& author)
+{
+    if (!m_open || title.trimmed().isEmpty()) return false;
+    QSqlQuery q(QSqlDatabase::database(m_connection));
+    q.prepare(QStringLiteral("UPDATE books SET title=?, author=?, details_edited=1 WHERE id=?"));
+    q.addBindValue(title.trimmed());
+    q.addBindValue(author.trimmed());
+    q.addBindValue(bookId);
+    return q.exec() && q.numRowsAffected() == 1;
 }
 
 int Library::touchBook(const QString& path, const BookMetadata& meta)
@@ -241,8 +257,11 @@ int Library::addBook(const QString& path, const BookMetadata& meta, const QByteA
     const QString p = canonicalPath(path);
     QSqlQuery q(db);
     q.prepare(QStringLiteral("INSERT INTO books (path, identifier, title, author, language, added, content_hash) VALUES (?,?,?,?,?,?,?) "
-                             "ON CONFLICT(path) DO UPDATE SET identifier=excluded.identifier, title=excluded.title, "
-                             "author=excluded.author, language=excluded.language, "
+                             // A title and author changed by hand stay (Edit Details…).
+                             "ON CONFLICT(path) DO UPDATE SET identifier=excluded.identifier, "
+                             "title=CASE WHEN COALESCE(books.details_edited, 0)<>0 THEN books.title ELSE excluded.title END, "
+                             "author=CASE WHEN COALESCE(books.details_edited, 0)<>0 THEN books.author ELSE excluded.author END, "
+                             "language=excluded.language, "
                              "content_hash=CASE WHEN excluded.content_hash<>'' THEN excluded.content_hash ELSE books.content_hash END"));
     q.addBindValue(p);
     q.addBindValue(meta.identifier);

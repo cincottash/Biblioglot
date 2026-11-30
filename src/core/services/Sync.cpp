@@ -43,7 +43,7 @@ QString asciiLower(const QString& s)
 QString key(const QStringList& parts) { return parts.join(kSep); }
 
 // The columns copied as they are, per kind of record (the key and the links to other records are handled apart).
-const QStringList kBookCols{"identifier", "title", "author", "language", "added", "last_opened", "finished"};
+const QStringList kBookCols{"identifier", "title", "author", "language", "added", "last_opened", "finished", "details_edited"};
 const QStringList kPositionCols{"spine", "offset", "cfi", "progress", "updated", "page_label", "page_count"};
 const QStringList kAnnotationCols{"kind", "spine", "sel_start", "sel_end", "cfi", "text", "color", "note", "page_label",
                                   "chapter", "created", "modified"};

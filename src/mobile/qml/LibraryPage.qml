@@ -442,6 +442,7 @@ Page {
         MenuItem { text: qsTr("Open"); visible: !bookMenu.missing; height: visible ? implicitHeight : 0; onTriggered: page.app.openBook(page.menuBookId) }
         MenuItem { objectName: "menuLocate"; text: qsTr("Locate File…"); visible: bookMenu.missing; height: visible ? implicitHeight : 0; onTriggered: locatePicker.open() }
         MenuItem { objectName: "menuCollections"; text: qsTr("Collections…"); onTriggered: collectionsDialog.open() }
+        MenuItem { objectName: "menuEditDetails"; text: qsTr("Edit Details…"); onTriggered: detailsDialog.openFor(page.menuBookId) }
         MenuItem {
             objectName: "menuFinished"
             text: bookMenu.finished ? qsTr("Mark as Not Finished") : qsTr("Mark as Finished")
@@ -449,6 +450,49 @@ Page {
         }
         MenuItem { text: qsTr("Remove from Library"); onTriggered: removeDialog.open() }
     }
+    // Edit Details… (the owner's request, 2026-11-30): the title and author shown everywhere; the file isn't changed.
+    Dialog {
+        id: detailsDialog
+        objectName: "detailsDialog"
+        anchors.centerIn: parent
+        width: page.width - 48
+        modal: true
+        title: qsTr("Edit Details")
+        property int bookId: 0
+        function openFor(id) {
+            const d = page.app.bookDetails(id)
+            bookId = id
+            titleField.text = d.title || ""
+            authorField.text = d.author || ""
+            open()
+        }
+        ColumnLayout {
+            width: parent.width
+            spacing: 6
+            Label { text: qsTr("Title"); color: page.theme.muted; font.pixelSize: page.theme.small }
+            TextField { id: titleField; objectName: "detailsTitle"; Layout.fillWidth: true; color: page.theme.fg }
+            Label { text: qsTr("Author"); color: page.theme.muted; font.pixelSize: page.theme.small }
+            TextField { id: authorField; objectName: "detailsAuthor"; Layout.fillWidth: true; color: page.theme.fg }
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                text: qsTr("Shown in the library, the reader and on your other devices. The book's file isn't changed.")
+                color: page.theme.muted
+                font.pixelSize: page.theme.small
+            }
+        }
+        footer: DialogButtonBox {
+            Button { text: qsTr("Cancel"); flat: true; DialogButtonBox.buttonRole: DialogButtonBox.RejectRole }
+            Button {
+                objectName: "detailsSave"
+                text: qsTr("Save")
+                enabled: titleField.text.trim().length > 0
+                DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
+            }
+        }
+        onAccepted: page.app.setBookDetails(bookId, titleField.text, authorField.text)
+    }
+
     Dialog {
         id: removeDialog
         anchors.centerIn: parent

@@ -78,6 +78,8 @@ public:
     void removeBook(int id);
     void addToCollection(int collectionId, const QList<int>& bookIds);
     void setFinished(int id, bool finished);
+    // Edit Details… (the book's menu): a dialog for its title and author (returned for tests; it deletes itself).
+    class QDialog* editDetails(int id);
     // Cover size, in % (50..250): Ctrl+wheel over the covers, or Ctrl+= and Ctrl+-. The covers re-flow to fit.
     void zoomTo(int pct);
     int zoom() const;
@@ -93,6 +95,7 @@ signals:
     void openRequested(const QString& path);
     void settingsLinkClicked();
     void settingsChanged();   // a library setting changed (the settings file needs saving)
+    void detailsChanged(int bookId);   // its title or author edited: the window title and the next sync
 
 protected:
     void dragEnterEvent(QDragEnterEvent*) override;

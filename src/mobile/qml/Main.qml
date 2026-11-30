@@ -113,7 +113,7 @@ ApplicationWindow {
         modal: true
         title: qsTr("Delete Them Here Too?")
         Label {
-            width: heldDialog.availableWidth
+            width: Math.min(win.width - 32, 420) - 48   // the dialog's width less its padding (not bound to the dialog: a loop)
             wrapMode: Text.Wrap
             color: appTheme.fg
             text: (win.app.sync.held || "") + "\n\n" + qsTr("Delete them on this phone too, or keep them? Kept, they come back on that device. Deleted, they stay in Recently Deleted.")

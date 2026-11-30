@@ -177,6 +177,7 @@ public:
 private:
     void onSynced(const core::sync::MergeResult& r);
     void notesCameBack();
+    QString bookTitle(int id, const QString& fallback) const;
     void askAboutHeldDeletions();
     QPointer<class RecentlyDeletedDialog> m_recentlyDeleted;
     QPointer<class QMessageBox> m_heldBox;

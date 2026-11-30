@@ -370,6 +370,7 @@ MobileApp::MobileApp(const QString& dataFolder, QObject* parent) : QObject(paren
     m_savedWords->setWordLog(m_words.get());
     m_translator = new core::TranslationService(this);
     m_translator->setCache(m_library.get());
+    m_translator->setLogFile(QDir(m_folder).filePath(QStringLiteral("translation-problems.txt")));   // no text, no key
     // LM Studio on a computer in the same Wi-Fi (as on the desktop, after Gemini).
     m_lmStudio = new core::LmStudioProvider(m_net, this);
     // The Word List last: its meaning was right for another sentence (the owner's rule, 2026-11-27). Each dictionary
@@ -753,6 +754,10 @@ void MobileApp::onSynced(const core::sync::MergeResult& r)
     const QString page = ix ? ix->pageLabel(at) : QString();
     if (at.spine == m_position.spine && (qAbs(at.offset - m_position.offset) < 200 || (ix && page == ix->pageLabel(m_position)))) return;
     const QString device = place.openDevice;
+    // Offered once while the book is open (the owner's report, 2026-11-30: it "asks me continuously").
+    const QString offered = page.isEmpty() ? QStringLiteral("%1:%2").arg(at.spine).arg(at.offset / 200) : page;
+    if (offered == m_syncedOffered) return;
+    m_syncedOffered = offered;
     m_syncedTarget = at;
     m_syncedPlace = QVariantMap{{QStringLiteral("text"), page.isEmpty() ? tr("Go to the Place Read on %1").arg(device)
                                                                          : tr("Go to Page %1 (Read on %2)").arg(page, device)}};
@@ -1063,6 +1068,27 @@ void MobileApp::setFinished(int bookId, bool finished)
 }
 
 bool MobileApp::isFinished(int bookId) const { return m_library && m_library->book(bookId).finished(); }
+
+QVariantMap MobileApp::bookDetails(int bookId) const
+{
+    if (!m_library) return {};
+    const core::LibraryBook b = m_library->book(bookId);
+    return {{QStringLiteral("title"), b.title}, {QStringLiteral("author"), b.author}};
+}
+
+bool MobileApp::setBookDetails(int bookId, const QString& title, const QString& author)
+{
+    // Edit Details… (the owner's request, 2026-11-30): shown everywhere, and sent to the other devices.
+    if (!m_library || !m_library->setDetails(bookId, title, author)) return false;
+    haptic(QStringLiteral("confirm"));
+    if (bookId == m_bookId) {
+        m_title = title.trimmed();
+        emit readingChanged();
+    }
+    refreshLibrary();
+    syncIfAutomatic();
+    return true;
+}
 
 // ---------------------------------------------------------------- your language and the welcome
 
@@ -1456,6 +1482,9 @@ void MobileApp::onOpened()
     if (!m_bookId) m_bookId = m_openingId;
     m_openingPath.clear();
     m_title = book->metadata.title;
+    // The library's title (Edit Details… may have changed it), else the file's own.
+    if (m_library && m_bookId)
+        if (const QString edited = m_library->book(m_bookId).title; !edited.isEmpty()) m_title = edited;
     emit directionChanged();
     m_start = {};
     // Where this phone was last, or a place read further on another device since (Sync.h); the other one as Back to
@@ -1504,6 +1533,7 @@ void MobileApp::onOpened()
     emit optionsChanged();   // Keep This Book Offline is the open book's
     emit lookChanged();      // the book's and its language's own text settings
     emit bookOpened();
+    m_syncedOffered.clear();   // a newly opened book: its places may be offered again
     startSpeechEngine();     // ready by the time Listen or Hear Pronunciation is tapped
     dismissSyncedPlace();
     syncIfAutomatic();       // a later place read on another device is offered once it arrives

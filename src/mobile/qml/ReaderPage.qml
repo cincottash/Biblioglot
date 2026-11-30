@@ -389,9 +389,19 @@ Page {
 
     // Sync brought a later place in this book from another device: offered here, at the top (as on the desktop).
     Rectangle {
+        id: syncChip
         objectName: "syncChip"
         z: 5
         visible: (reader.app.syncedPlace.text || "").length > 0
+        // It fades away on its own after a while (the owner's request, 2026-11-30); each place is offered once.
+        opacity: 1
+        onVisibleChanged: if (visible) { fadeChip.stop(); opacity = 1; chipTimer.restart() }
+        Timer { id: chipTimer; interval: 12000; onTriggered: fadeChip.start() }
+        SequentialAnimation {
+            id: fadeChip
+            NumberAnimation { target: syncChip; property: "opacity"; to: 0; duration: 800 }
+            ScriptAction { script: reader.app.dismissSyncedPlace() }
+        }
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.top: book.top
         anchors.topMargin: 8

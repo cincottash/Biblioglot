@@ -5,6 +5,8 @@
 
 #include <algorithm>
 
+#include <QElapsedTimer>
+#include <QFile>
 #include <QLocale>
 #include <QTimeZone>
 #include <QTimer>
@@ -79,7 +81,31 @@ int TranslationService::translate(const TranslationRequest& request)
     // 2026-11-23 and 2026-11-26).
     auto state = std::make_shared<Lookup>();
     QTimer::singleShot(0, this, [this, id, request, state] { next(id, request, 0, {}, state); });
+    // Never a lookup that waits forever (the owner's report, 2026-11-30: Gemini "just spins forever" on the desktop):
+    // past its deadline it ends, saying so; an answer that comes later is still kept for next time.
+    const int deadline = request.kind == TranslationRequest::Kind::Paragraphs ? m_paragraphsDeadlineMs : m_deadlineMs;
+    QTimer::singleShot(deadline, this, [this, request, state, deadline] {
+        if (state->done) return;
+        state->done = true;
+        const QString why = tr("No answer within %1 seconds.").arg(deadline / 1000);
+        logProblem(QStringLiteral("(all)"), why);
+        finish(request, {}, why);
+    });
     return id;
+}
+
+void TranslationService::logProblem(const QString& provider, const QString& what) const
+{
+    // A short record of what went wrong, to find out why an engine doesn't answer: which engine, what it said, when.
+    // Never the text looked up, never a key. The last 200 lines are kept.
+    if (m_logFile.isEmpty()) return;
+    QStringList lines;
+    QFile f(m_logFile);
+    if (f.open(QIODevice::ReadOnly | QIODevice::Text)) lines = QString::fromUtf8(f.readAll()).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+    f.close();
+    lines << QStringLiteral("%1  %2: %3").arg(QDateTime::currentDateTime().toString(Qt::ISODate), provider, QString(what).replace(QLatin1Char('\n'), QLatin1Char(' ')));
+    while (lines.size() > 200) lines.removeFirst();
+    if (f.open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Truncate)) f.write((lines.join(QLatin1Char('\n')) + QLatin1Char('\n')).toUtf8());
 }
 
 bool TranslationService::cacheFits(const QString& provider, const TranslationRequest& request) const
@@ -164,17 +190,24 @@ void TranslationService::next(int id, const TranslationRequest& request, size_t 
                 next(id, request, i + 1, why, state);
             });
         }
-        p->translate(request, [self, id, request, i, why, name, keep, reportsMisses, state, answered, gaveUp](const TranslationResult& r, TranslationFailure f, const QString& detail) mutable {
+        QElapsedTimer took;
+        took.start();
+        const bool online = p->sendsTextOnline();
+        p->translate(request, [self, id, request, i, why, name, keep, reportsMisses, state, answered, gaveUp, took, online](const TranslationResult& r, TranslationFailure f, const QString& detail) mutable {
             if (!self) return;
             *answered = true;
-            Q_UNUSED(detail);
             const bool ok = f == TranslationFailure::None && !r.isEmpty();
             if (ok) {
                 self->m_status.remove(name);
                 if (self->m_cache && keep) self->m_cache->cacheTranslation(request.cacheKey(), name, r.toJson());
             } else if (!(f == TranslationFailure::NotFound && !reportsMisses)) {
                 self->recordFailure(name, f == TranslationFailure::None ? TranslationFailure::Failed : f);
+                if (online)
+                    self->logProblem(name, QStringLiteral("%1 after %2 s%3").arg(failureText(f == TranslationFailure::None ? TranslationFailure::Failed : f))
+                                               .arg(took.elapsed() / 1000.0, 0, 'f', 1)
+                                               .arg(detail.isEmpty() ? QString() : QStringLiteral(" (") + detail.left(300) + QLatin1Char(')')));
             }
+            if (state->done && !*gaveUp) return;   // its deadline passed: ended already (kept above for next time)
             if (*gaveUp) {
                 // Too late: another provider is answering or answered. Kept for next time (above), never shown over
                 // that answer; shown only when nothing after it could answer.

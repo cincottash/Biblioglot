@@ -84,6 +84,8 @@ MainWindow::MainWindow(Settings& settings, core::Library* library, bool interact
     m_lmStudio = new core::LmStudioProvider(m_net, this);
     m_translator = new core::TranslationService(this);
     m_translator->setCache(m_library);
+    // What went wrong with Gemini or LM Studio (no text, no key), to find out why one doesn't answer.
+    if (interactive) m_translator->setLogFile(QDir(appdata::folder()).filePath(QStringLiteral("translation-problems.txt")));
     // The offline dictionaries, when installed: Spanish -> English, and English definitions for English books.
     m_dictionary = new core::OfflineDictionary(this);
     m_dictionary->open(dictionaryFile(QStringLiteral("es")));
@@ -185,6 +187,15 @@ MainWindow::MainWindow(Settings& settings, core::Library* library, bool interact
     connect(m_start, &LibraryView::openRequested, this, &MainWindow::openBook);
     connect(m_start, &LibraryView::settingsLinkClicked, this, &MainWindow::changeDataFolder);
     connect(m_start, &LibraryView::settingsChanged, this, &MainWindow::saveSettingsSoon);
+    // A book's title edited (Edit Details…): the open book shows it at once; the other devices get it at the next sync.
+    connect(m_start, &LibraryView::detailsChanged, this, [this](int id) {
+        if (isReading() && m_reader->bookId() == id) {
+            const QString title = bookTitle(id, QString());
+            m_reader->setBookTitle(title);
+            setWindowTitle(title + QStringLiteral(" – ") + QStringLiteral(APP_DISPLAY_NAME));
+        }
+        syncIfAutomatic();
+    });
     // The library's folders: books put there since the last start are added (quietly when there are none).
     if (interactive) QTimer::singleShot(400, m_start, &LibraryView::checkFolders);
     m_start->setPrompt([this](const QString& title, const QString& placeholder, std::function<QString(const QString&)> accept) {
@@ -1095,7 +1106,7 @@ void MainWindow::onOpened()
         if (place.open.cfi.isEmpty() || !m_engine->positionForCfi(place.open.cfi, &start)) start = place.open.position;
     }
     if (start.spine < 0 || start.spine >= int(book->spine.size())) start = {};
-    setWindowTitle(book->metadata.title + QStringLiteral(" – ") + QStringLiteral(APP_DISPLAY_NAME));
+    setWindowTitle(bookTitle(id, book->metadata.title) + QStringLiteral(" – ") + QStringLiteral(APP_DISPLAY_NAME));
     m_stack->setCurrentWidget(m_reader);
     m_reader->showBook(id, start);
     if (place.found && !place.open.read) m_reader->openedAtJump();
@@ -1190,6 +1201,13 @@ void MainWindow::syncIfAutomatic()
 }
 
 RecentlyDeletedDialog* MainWindow::recentlyDeleted() const { return m_recentlyDeleted; }
+
+QString MainWindow::bookTitle(int id, const QString& fallback) const
+{
+    // The library's title (Edit Details… may have changed it), else the file's own.
+    const QString t = m_library && id ? m_library->book(id).title : QString();
+    return t.isEmpty() ? fallback : t;
+}
 
 void MainWindow::showRecentlyDeleted()
 {

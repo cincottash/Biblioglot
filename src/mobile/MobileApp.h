@@ -298,6 +298,9 @@ public:
     Q_INVOKABLE QVariantList collectionsFor(int bookId) const;   // {id, name, has}
     Q_INVOKABLE void setInCollection(int collectionId, int bookId, bool on);
     Q_INVOKABLE void setFinished(int bookId, bool finished);
+    // Edit Details…: a book's title and author (title, author), and new ones (false for an empty title).
+    Q_INVOKABLE QVariantMap bookDetails(int bookId) const;
+    Q_INVOKABLE bool setBookDetails(int bookId, const QString& title, const QString& author);
     Q_INVOKABLE bool isFinished(int bookId) const;
     Q_INVOKABLE bool isMissing(int bookId) const;      // the book's file isn't there any more
     Q_INVOKABLE void locateBook(int bookId, const QUrl& url);   // the file picked again: copied in, the place kept
@@ -699,6 +702,7 @@ private:
     QString driveLabel(const core::LibraryBook& b) const;
     QString m_syncProblem;
     QVariantMap m_syncedPlace;
+    QString m_syncedOffered;   // the place offered last in the open book (its page): not offered again
     core::Position m_syncedTarget{-1, 0};
     std::function<void(const QUrl&)> m_openBrowser;
     QVariantMap m_lookup;

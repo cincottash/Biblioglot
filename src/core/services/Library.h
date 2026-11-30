@@ -79,6 +79,9 @@ public:
     bool removeBook(int bookId);                        // from the library only; the file is never touched
     bool setPath(int bookId, const QString& path);      // after the file was moved (Locate…)
     void setFinished(int bookId, bool finished);
+    // Edit Details… (the owner's request, 2026-11-30): the title and author shown everywhere, kept over the file's
+    // own when it is opened again, and sent to the other devices. False for an empty title.
+    bool setDetails(int bookId, const QString& title, const QString& author);
 
     // This device's place in a book. A place read (pos.read) is the one Sync sends; a place only jumped to is kept here
     // until pages are turned there. loadPosition: where this device was last, either kind.
