@@ -2,6 +2,7 @@
  "#language": "es",
  "#phone": "The phone app's own text (src/mobile) follows here, then the desktop's.",
  "Close Practice": "Cerrar la práctica",
+ "Swipe left or right to turn the page. A tap never turns it: a tap on a word selects it, and a tap beside the words or on the page line at the bottom opens the menu (a tap on a link follows it; on a picture, shows it full screen).": "Desliza a la izquierda o a la derecha para pasar la página. Un toque nunca la pasa: un toque en una palabra la selecciona, y un toque junto a las palabras o en la línea de la página abajo abre el menú (un toque en un enlace lo sigue; en una imagen, la muestra a pantalla completa).",
  "Edit Details…": "Editar los datos…",
  "Edit Details": "Editar los datos",
  "Shown in the library, the reader and on your other devices. The book's file isn't changed.": "Se muestra en la biblioteca, el lector y tus otros dispositivos. El archivo del libro no cambia.",

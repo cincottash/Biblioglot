@@ -499,6 +499,7 @@ Page {
     Dialog {
         id: removeDialog
         anchors.centerIn: parent
+        width: page.width - 48   // set: the wrapped text and the dialog's width no longer wait on each other
         modal: true
         title: qsTr("Remove “%1”?").arg(page.menuBookTitle)
         standardButtons: Dialog.Cancel | Dialog.Ok

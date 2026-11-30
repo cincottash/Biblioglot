@@ -235,6 +235,13 @@ Page {
         width: parent.width
         height: 28
         color: reader.theme.bg
+        // The rest of the band opens the menu: always a place for it, also on a full page where every tap on the text
+        // selects a word (Tap a Word to Select It; found on the emulator, 2026-11-30).
+        MouseArea {
+            objectName: "footerMenu"
+            anchors.fill: parent
+            onClicked: reader.chrome = !reader.chrome
+        }
         // "Page 7 of 1,180 · 6 min left in chapter": a tap on it switches to the pages left (and back).
         Label {
             objectName: "footerText"

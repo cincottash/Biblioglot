@@ -4,15 +4,19 @@
 // previousPage from swipes), with the page-turn animation chosen in Text and Layout; selects the word under a long
 // press, and reports the position so the app can save it.
 //
-// The screen is drawn into an image on the UI thread (the layout's text may only be shaped there) and the image is
-// what the scene graph shows.
+// The screen is drawn into an image and the image is what the scene graph shows. The screens before and after are
+// drawn ahead on another thread (the page renderer holds the font engines' lock while it draws), so a turn shows a
+// picture already made.
 #pragma once
 
 #include "core/layout/Layout.h"
+#include "core/layout/PageRenderer.h"
 #include "core/position/Position.h"
 
 #include <QElapsedTimer>
+#include <QHash>
 #include <QImage>
+#include <QSet>
 #include <QTimer>
 #include <QQuickPaintedItem>
 
@@ -97,6 +101,25 @@ private:
     void moveTo(const core::Position& p);
     bool turnTo(const core::Position& p, int direction);
     void render();
+    // A screen's picture, from copies of all it needs (drawn on another thread for the screens ahead).
+    struct ScreenJob {
+        std::shared_ptr<const layout::ChapterLayout> cl;
+        int first = 0;
+        qreal dpr = 1;
+        QSize size;
+        MobileApp::Colors colors;
+        std::vector<layout::Overlay> overlays;
+        std::vector<std::pair<int, int>> wordMarks;
+        QList<QPointF> origins;   // each column's top left
+        QString key() const;
+    };
+    ScreenJob screenJob(const std::shared_ptr<const layout::ChapterLayout>& cl, int first) const;
+    static QImage paintScreen(const ScreenJob& job);
+    void prepareNeighbours();
+    QHash<QString, QImage> m_ahead;   // screens drawn ahead (ScreenJob::key)
+    QSet<QString> m_aheadPending;
+    int m_aheadGeneration = 0;
+    QString m_imageKey;               // the screen showing
     std::shared_ptr<const layout::ChapterLayout> current() const;
     int firstPage(const layout::ChapterLayout& cl) const;   // the screen's first page
     QRectF columnRect(int i) const;

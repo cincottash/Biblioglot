@@ -31,7 +31,7 @@ Page {
             qsTr("Above the books: Search Title or Author, the filter (Reading, Finished, a language, a collection) and the order. The icon beside the search shows covers or a list."),
             qsTr("Continue Reading opens the book you read last where you left it.") ] },
         { title: qsTr("Reading"), lines: [
-            qsTr("Swipe left or right to turn the page. A tap never turns it: a tap opens the menu (and a tap on a link follows it; on a picture, shows it full screen)."),
+            qsTr("Swipe left or right to turn the page. A tap never turns it: a tap on a word selects it, and a tap beside the words or on the page line at the bottom opens the menu (a tap on a link follows it; on a picture, shows it full screen)."),
             qsTr("The menu: Contents and Notebook, Search, Bookmark This Page, and Aa for the text and layout. At the bottom: the chapter, Go to Page or Percent, the previous and next chapter."),
             qsTr("After a jump (contents, a search result, a link) the chip Back to Page… takes you back."),
             qsTr("Aa: the font, text size, line spacing, margins, page width, two pages side by side on a wide screen, the page-turn animation and the theme, for all books, the book's language or this book only.") ] },
