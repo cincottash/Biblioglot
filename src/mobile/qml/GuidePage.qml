@@ -58,15 +58,18 @@ Page {
     ]
 
     Flickable {
+        id: guideFlick
         objectName: "guideFlick"
         anchors.fill: parent
+        contentWidth: width
         contentHeight: body.implicitHeight + 40
+        flickableDirection: Flickable.VerticalFlick
         clip: true
         ColumnLayout {
             id: body
             x: 20
             y: 12
-            width: parent.width - 40
+            width: guideFlick.width - 40
             spacing: 6
             Label {
                 Layout.fillWidth: true

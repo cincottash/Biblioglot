@@ -19,6 +19,16 @@ Page {
 
     background: Rectangle { color: page.theme.bg }
 
+    // Android's Back on the library (Main.goBack): a title search typed is cleared first; then the app may close.
+    function backInside() {
+        if ((page.app.librarySearch || "").length > 0) {
+            page.app.librarySearch = ""
+            libSearch.focus = false
+            return true
+        }
+        return false
+    }
+
     Dialog {
         id: aboutDialog
         objectName: "aboutDialog"

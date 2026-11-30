@@ -41,13 +41,16 @@ Drawer {
     }
 
     Flickable {
+        id: flick
         anchors.fill: parent
         anchors.margins: 20
+        contentWidth: width   // long lines wrap instead of running off the screen
         contentHeight: content.implicitHeight
+        flickableDirection: Flickable.VerticalFlick
         clip: true
         ColumnLayout {
             id: content
-            width: parent.width
+            width: flick.width
             spacing: 8
             RowLayout {
                 Layout.fillWidth: true

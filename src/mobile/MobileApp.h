@@ -233,6 +233,10 @@ public:
     // Translate: any text, Spanish and English either way; `askGemini`: Gemini alone, even when it is kept for
     // Explain This Sentence. Empty text clears the answer.
     Q_INVOKABLE void translateText(const QString& text, const QString& from, const QString& to, bool askGemini = false);
+    // Translate's engines (the owner's request, 2026-11-29): Automatic first, then each engine set up now; each has
+    // key (the engine's name, "" for Automatic) and name. The choice is options.translateEngine.
+    Q_INVOKABLE QVariantList translateEngines() const;
+    QString engineLabel(const QString& name) const;
     Q_INVOKABLE void addTranslationToWordList();   // a word or short phrase translated into the reader's language
     Q_INVOKABLE void hearIn(const QString& text, const QString& language);
 
@@ -481,6 +485,8 @@ public:
     Q_INVOKABLE void showWordInBook(int id);              // Show in Book: the word's place, its book opened if needed
     int bookId() const { return m_bookId; }
     Q_INVOKABLE void rateCard(int rating);   // 1 Again, 2 Hard, 3 Good, 4 Easy
+    Q_INVOKABLE void turnCard();             // a tap on the flashcard: turned over, and back
+    Q_INVOKABLE void swipeCard(bool knewIt); // right: knew it (Good); left: again soon (Again); turned over or not
     Q_INVOKABLE void endPractice();
     QString practiceOrder() const { return m_settings.practiceOrder; }
     void setPracticeOrder(const QString& order);

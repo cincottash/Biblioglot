@@ -84,6 +84,28 @@ Item {
                 }
             }
 
+            // The engine (the owner's request, 2026-11-29): Automatic, or one engine for Translate only.
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+                Label { text: qsTr("Engine"); color: pane.theme.muted; font.pixelSize: pane.theme.small }
+                ComboBox {
+                    id: engineBox
+                    objectName: "translateEngine"
+                    Layout.fillWidth: true
+                    textRole: "name"
+                    valueRole: "key"
+                    // Listed again whenever the options change (an engine switched on or off in Settings).
+                    model: pane.app ? (pane.app.options, pane.app.translateEngines()) : []
+                    // The engine chosen before, while it is set up; Automatic meanwhile.
+                    currentIndex: Math.max(0, indexOfValue(pane.app ? (pane.app.options.translateEngine || "") : ""))
+                    onActivated: {
+                        pane.app.setOption("translateEngine", currentValue)
+                        if (input.text.trim().length > 0) pane.translate(false)
+                    }
+                }
+            }
+
             // What is typed.
             Rectangle {
                 Layout.fillWidth: true

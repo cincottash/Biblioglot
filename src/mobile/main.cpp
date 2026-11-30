@@ -14,6 +14,7 @@
 #include "core/services/Library.h"
 #include "core/services/Secrets.h"
 
+#include <QCache>
 #include <QCommandLineParser>
 #include <QDir>
 #include <QElapsedTimer>
@@ -40,6 +41,14 @@ public:
     explicit CoverProvider(core::Library* library) : QQuickImageProvider(QQuickImageProvider::Image), m_library(library) {}
     QImage requestImage(const QString& id, QSize* size, const QSize& requested) override
     {
+        // Each cover is read from the database and scaled once per size, then kept: a grid scrolling back and forth
+        // doesn't decode the same PNG again on every frame it comes into view (the owner's report, 2026-11-29: the
+        // library "looks like 20 FPS"). A changed cover has a new id ("<book>?<n>").
+        const QString key = id + QLatin1Char('@') + QString::number(requested.width()) + QLatin1Char('x') + QString::number(requested.height());
+        if (const QImage* kept = m_cache.object(key)) {
+            if (size) *size = kept->size();
+            return *kept;
+        }
         QImage img;
         if (m_library) img.loadFromData(m_library->cover(id.section(QLatin1Char('?'), 0, 0).toInt()));
         // The library asks for a height only (0 x 400): scaling to that size would give an empty picture.
@@ -49,11 +58,13 @@ public:
             else if (requested.width() > 0) img = img.scaledToWidth(requested.width(), Qt::SmoothTransformation);
         }
         if (size) *size = img.size();
+        if (!img.isNull()) m_cache.insert(key, new QImage(img), int(img.sizeInBytes() / 1024) + 1);
         return img;
     }
 
 private:
     core::Library* m_library;
+    QCache<QString, QImage> m_cache{64 * 1024};   // in kB: 64 MB of covers at most
 };
 
 void wait(int ms)

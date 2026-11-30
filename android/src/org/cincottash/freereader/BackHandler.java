@@ -2,24 +2,52 @@
 // unless the app registers its own handler, so Back closed Biblioglot instead of going back a screen (the owner's
 // report, 2026-11-29, Galaxy S26). This handler gives each press to Qt as the Back key, the way older Android versions
 // do, so the app goes back a screen, closes a sheet, and leaves from the library.
+//
+// The handler belongs to one activity. Android makes a new activity for the app when some settings change (the screen
+// resolution, dark mode, the font size) while the app keeps running; a new activity has no handler, and Back closed the
+// app again (the owner's report, 2026-11-29: "I'm still pressing the back button … and it's closing the app still").
+// So every activity of the app gets the handler as it starts, not only the first one.
 package org.cincottash.freereader;
 
 import android.app.Activity;
+import android.app.Application;
 import android.os.Build;
+import android.os.Bundle;
 import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
 
+import java.util.WeakHashMap;
+
 public class BackHandler {
     private static native void onBack();
-    private static Object callback;   // the OnBackInvokedCallback (Android 13 and later)
+    private static final WeakHashMap<Activity, Object> registered = new WeakHashMap<>();
+    private static boolean watching = false;
 
     public static void install(final Activity activity) {
         if (Build.VERSION.SDK_INT < 33) return;   // older Android: Qt gets the Back key itself
         activity.runOnUiThread(() -> {
-            if (callback != null) return;
-            OnBackInvokedCallback cb = BackHandler::onBack;
-            activity.getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, cb);
-            callback = cb;
+            register(activity);
+            if (watching) return;
+            watching = true;
+            activity.getApplication().registerActivityLifecycleCallbacks(new Application.ActivityLifecycleCallbacks() {
+                @Override public void onActivityCreated(Activity a, Bundle b) { register(a); }
+                @Override public void onActivityStarted(Activity a) { register(a); }
+                @Override public void onActivityResumed(Activity a) { register(a); }
+                @Override public void onActivityPaused(Activity a) {}
+                @Override public void onActivityStopped(Activity a) {}
+                @Override public void onActivitySaveInstanceState(Activity a, Bundle b) {}
+                @Override public void onActivityDestroyed(Activity a) { registered.remove(a); }
+            });
         });
+    }
+
+    // The app's own activity only (not the Google sign-in's or the file picker's), once each.
+    private static void register(Activity a) {
+        if (Build.VERSION.SDK_INT < 33 || a == null || registered.containsKey(a)) return;
+        if (!a.getPackageName().equals(a.getApplicationContext().getPackageName())) return;
+        if (!a.getClass().getName().startsWith("org.qtproject.qt.android")) return;
+        OnBackInvokedCallback cb = BackHandler::onBack;
+        a.getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, cb);
+        registered.put(a, cb);
     }
 }

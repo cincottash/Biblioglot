@@ -103,14 +103,16 @@ Item {
         // The choices as they are when Import is tapped (key -> on).
         property var choices: ({})
         Flickable {
+            id: importFlick
             anchors.fill: parent
             implicitHeight: importCol.implicitHeight
-            implicitWidth: importCol.implicitWidth
+            contentWidth: width
             contentHeight: importCol.implicitHeight
+            flickableDirection: Flickable.VerticalFlick
             clip: true
             ColumnLayout {
                 id: importCol
-                width: parent.width
+                width: importFlick.width
                 spacing: 6
                 Label { Layout.fillWidth: true; wrapMode: Text.Wrap; text: importDialog.data_.from || ""; font.weight: Font.DemiBold; color: tools.theme.fg }
                 Repeater {

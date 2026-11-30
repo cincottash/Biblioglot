@@ -19,8 +19,32 @@ Drawer {
     interactive: opened
     topPadding: app ? app.safeTop : 0
     width: parent ? parent.width : 400
-    height: (parent ? parent.height : 800) * 0.8
-    background: Rectangle { color: sheet.theme.surface }
+    // The whole screen, like a page of its own, with Back at the top (the owner's screenshot, 2026-11-29: "there is no
+    // back button").
+    height: parent ? parent.height : 800
+    background: Rectangle { color: sheet.theme.bg }
+
+    // An option as a chip: tap to switch it on (filled) or off (outlined).
+    component Chip: Button {
+        id: chip
+        checkable: true
+        flat: true
+        implicitHeight: 36
+        font.pixelSize: sheet.theme.small
+        contentItem: Label {
+            text: chip.text
+            font: chip.font
+            color: chip.checked ? sheet.theme.accentText : sheet.theme.fg
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+        }
+        background: Rectangle {
+            radius: 18
+            color: chip.checked ? sheet.theme.accent : "transparent"
+            border.color: chip.checked ? sheet.theme.accent : sheet.theme.line
+        }
+        onToggled: if (field.text.trim().length >= 2) sheet.run()
+    }
     onAboutToShow: if (!canPickScope) allBooks = true
     onOpened: field.forceActiveFocus()
     onClosed: if (app) app.cancelSearchAll()
@@ -32,8 +56,31 @@ Drawer {
 
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: 12
-        spacing: 6
+        anchors.leftMargin: 12
+        anchors.rightMargin: 12
+        anchors.bottomMargin: 12
+        spacing: 8
+        // Back, and what this is.
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.leftMargin: -8
+            spacing: 4
+            IconButton {
+                objectName: "searchBack"
+                theme: sheet.theme
+                iconName: "back"
+                text: qsTr("Back")
+                onClicked: sheet.close()
+            }
+            Label {
+                Layout.fillWidth: true
+                text: sheet.allBooks ? qsTr("Search All Books") : qsTr("Search This Book")
+                font.pixelSize: sheet.theme.title
+                font.weight: Font.DemiBold
+                color: sheet.theme.fg
+                elide: Text.ElideRight
+            }
+        }
         // This Book or All Books, while reading.
         RowLayout {
             Layout.fillWidth: true
@@ -58,10 +105,23 @@ Drawer {
                 id: field
                 objectName: "searchField"
                 Layout.fillWidth: true
-                placeholderText: sheet.allBooks ? qsTr("Search All Books") : qsTr("Search This Book")
+                placeholderText: qsTr("Word or Phrase")
                 inputMethodHints: Qt.ImhNoPredictiveText
                 color: sheet.theme.fg
+                rightPadding: clearField.visible ? clearField.width + 4 : padding
                 onAccepted: sheet.run()
+                IconButton {
+                    id: clearField
+                    objectName: "searchClear"
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: field.text.length > 0
+                    theme: sheet.theme
+                    iconName: "close"
+                    iconColor: sheet.theme.muted
+                    text: qsTr("Clear")
+                    onClicked: { field.text = ""; field.forceActiveFocus() }
+                }
             }
             IconButton {
                 objectName: "searchGo"
@@ -73,10 +133,10 @@ Drawer {
         }
         Flow {
             Layout.fillWidth: true
-            spacing: 4
-            CheckBox { id: whole; objectName: "searchWhole"; text: qsTr("Whole Words") }
-            CheckBox { id: matchCase; objectName: "searchCase"; text: qsTr("Match Case") }
-            CheckBox { id: accents; objectName: "searchAccents"; text: qsTr("Match Accents") }
+            spacing: 6
+            Chip { id: whole; objectName: "searchWhole"; text: qsTr("Whole Words") }
+            Chip { id: matchCase; objectName: "searchCase"; text: qsTr("Match Case") }
+            Chip { id: accents; objectName: "searchAccents"; text: qsTr("Match Accents") }
         }
         Label {
             objectName: "searchSummary"

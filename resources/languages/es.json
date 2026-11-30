@@ -1,6 +1,13 @@
 {
  "#language": "es",
  "#phone": "The phone app's own text (src/mobile) follows here, then the desktop's.",
+ "Close Practice": "Cerrar la práctica",
+ "Practice Beside the Book": "Practicar junto al libro",
+ "Knew It": "Lo sabía",
+ "Tap to turn over · Swipe right if you knew it, left to see it again soon": "Toca para dar la vuelta · Desliza a la derecha si lo sabías, a la izquierda para verla de nuevo pronto",
+ "Word or Phrase": "Palabra o frase",
+ "No engine could translate it.": "Ningún motor pudo traducirlo.",
+ "Nothing yet. Reading time is counted as you turn pages; words come from translating and highlighting.": "Nada todavía. El tiempo de lectura se cuenta al pasar páginas; las palabras vienen de traducir y resaltar.",
  "#sync": "Sync with Google Drive (2026-11-28): Settings > Sync, the sign-in pages, and Drive's messages.",
  "Sync": "Sincronizar",
  "Engine": "Motor",

@@ -45,13 +45,17 @@ Drawer {
     }
 
     Flickable {
+        id: flick
         anchors.fill: parent
         anchors.margins: 20
+        // The sheet's width, whatever the lines: a long definition wraps instead of running off the screen.
+        contentWidth: width
         contentHeight: content.implicitHeight
+        flickableDirection: Flickable.VerticalFlick
         clip: true
         ColumnLayout {
             id: content
-            width: parent.width
+            width: flick.width
             spacing: 8
             RowLayout {
                 Layout.fillWidth: true
@@ -172,15 +176,21 @@ Drawer {
                 font.pixelSize: sheet.theme.small
                 color: sheet.theme.fg
             }
-            RowLayout {
+            // Where the answer came from, on its own line; the buttons below it, on as many lines as they need.
+            Label {
+                objectName: "lookupSource"
                 Layout.fillWidth: true
                 Layout.topMargin: 6
-                Label {
-                    Layout.fillWidth: true
-                    text: sheet.r.source || ""
-                    font.pixelSize: 11
-                    color: sheet.theme.muted
-                }
+                visible: text.length > 0
+                text: sheet.r.source || ""
+                wrapMode: Text.Wrap
+                font.pixelSize: 11
+                color: sheet.theme.muted
+            }
+            Flow {
+                objectName: "lookupButtons"
+                Layout.fillWidth: true
+                spacing: 8
                 // An AI's answer can be reported (Google Play's AI-generated content policy): a new GitHub issue,
                 // filled in, opens in the browser; nothing is sent until it is submitted there.
                 Button {
@@ -203,6 +213,7 @@ Drawer {
                     onClicked: sheet.app.askGemini()
                 }
                 Button {
+                    objectName: "lookupTranslateSentence"
                     visible: sheet.r.isWord === true && sheet.r.loading !== true
                     text: qsTr("Translate Sentence")
                     onClicked: {
