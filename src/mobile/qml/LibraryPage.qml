@@ -252,6 +252,7 @@ Page {
             clip: true
             visible: !page.app.libraryList && page.app.shownBookCount > 0
             model: page.app.books
+            cacheBuffer: Math.round(height)   // a screen of rows made ahead, above and below: none built mid-flick
             readonly property int columns: Math.max(2, Math.floor(width / 150))
             cellWidth: Math.floor(width / columns)
             cellHeight: cellWidth * 1.5 + 64
@@ -290,6 +291,7 @@ Page {
                             anchors.fill: parent
                             visible: tile.hasCover
                             source: tile.hasCover ? "image://covers/" + tile.bookId : ""
+                            asynchronous: true   // read and scaled off the screen's thread: the grid keeps moving
                             fillMode: Image.PreserveAspectFit
                             sourceSize.height: 400
                         }
@@ -373,6 +375,7 @@ Page {
                             anchors.fill: parent
                             visible: row.hasCover
                             source: row.hasCover ? "image://covers/" + row.bookId : ""
+                            asynchronous: true
                             fillMode: Image.PreserveAspectFit
                             sourceSize.height: 120
                         }
@@ -467,7 +470,7 @@ Page {
             open()
         }
         ColumnLayout {
-            width: parent.width
+            width: page.width - 96   // the dialog's width less its padding (not bound to the dialog: a loop)
             spacing: 6
             Label { text: qsTr("Title"); color: page.theme.muted; font.pixelSize: page.theme.small }
             TextField { id: titleField; objectName: "detailsTitle"; Layout.fillWidth: true; color: page.theme.fg }
