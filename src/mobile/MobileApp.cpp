@@ -798,10 +798,11 @@ QString MobileApp::version() const { return QStringLiteral(APP_VERSION); }
 void MobileApp::updateInsets()
 {
     android_system::setLightSystemBars(!pageColors().dark);
-    const QMargins m = android_system::systemBarInsets();
-    if (m == m_insets) return;
-    m_insets = m;
-    emit insetsChanged();
+    android_system::requestSystemBarInsets(this, [this](QMargins m) {
+        if (m == m_insets) return;
+        m_insets = m;
+        emit insetsChanged();
+    });
 }
 
 QString MobileApp::dictionaryFile(const QString& key) const

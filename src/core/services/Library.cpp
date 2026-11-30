@@ -219,7 +219,11 @@ bool Library::open(const QString& databaseFile, QString* error)
     if (version < 12) {
         // A title and author the owner changed (Edit Details…): kept over the file's own when the book is opened or
         // added again (the owner's request, 2026-11-30). May be NULL (from a device that doesn't know it): not edited.
-        if (!run("ALTER TABLE books ADD COLUMN details_edited INTEGER DEFAULT 0")) return false;
+        // Only when missing: a library can say an older version and have it already (copied back, or a test's).
+        bool has = false;
+        if (q.exec(QStringLiteral("PRAGMA table_info(books)")))
+            while (q.next()) has = has || q.value(1).toString() == QLatin1String("details_edited");
+        if (!has && !run("ALTER TABLE books ADD COLUMN details_edited INTEGER DEFAULT 0")) return false;
     }
     if (version < kSchemaVersion) q.exec(QStringLiteral("PRAGMA user_version=%1").arg(kSchemaVersion));
     sync::resetApplying(db);
