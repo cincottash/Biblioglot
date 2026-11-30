@@ -13,18 +13,21 @@ import android.app.Activity;
 import android.app.Application;
 import android.os.Build;
 import android.os.Bundle;
+import android.util.Log;
 import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
 
 import java.util.WeakHashMap;
 
 public class BackHandler {
+    private static final String TAG = "BiblioglotBack";
     private static native void onBack();
     private static final WeakHashMap<Activity, Object> registered = new WeakHashMap<>();
     private static boolean watching = false;
 
     public static void install(final Activity activity) {
-        if (Build.VERSION.SDK_INT < 33) return;   // older Android: Qt gets the Back key itself
+        Log.i(TAG, "install on API " + Build.VERSION.SDK_INT + ": " + (activity == null ? "no activity" : activity.getClass().getName()));
+        if (Build.VERSION.SDK_INT < 33 || activity == null) return;   // older Android: Qt gets the Back key itself
         activity.runOnUiThread(() -> {
             register(activity);
             if (watching) return;
@@ -46,8 +49,12 @@ public class BackHandler {
         if (Build.VERSION.SDK_INT < 33 || a == null || registered.containsKey(a)) return;
         if (!a.getPackageName().equals(a.getApplicationContext().getPackageName())) return;
         if (!a.getClass().getName().startsWith("org.qtproject.qt.android")) return;
-        OnBackInvokedCallback cb = BackHandler::onBack;
+        OnBackInvokedCallback cb = () -> {
+            Log.i(TAG, "Back");
+            onBack();
+        };
         a.getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, cb);
         registered.put(a, cb);
+        Log.i(TAG, "registered on " + a.getClass().getName());
     }
 }
