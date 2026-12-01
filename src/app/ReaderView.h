@@ -114,9 +114,13 @@ public:
     // Page 52, Read on Galaxy"); nothing moves on its own. Hidden when the place is the one showing.
     void offerSyncedPosition(const core::SavedPosition& p, const QString& device);
     QPushButton* syncChip() const { return m_syncChip; }
+    // How long the chip stays before it fades away (the owner's request, 2026-11-30).
+    static constexpr int kSyncChipMs = 12000;
+    void setSyncChipMsForTests(int ms) { m_syncChipMs = ms; }
     // The other place Sync's placeToOpen names (the place read, or this computer's own): Back to Page … goes there.
     void offerReturn(const core::SavedPosition& p);
     void openedAtJump() { m_turnsHere = 0; }   // opened at a page jumped to: not read there yet
+    void setBookTitle(const QString& title);   // Edit Details… changed the open book's title
     // Pages turned forward since the last jump: a place counts as read (and goes to the other devices) after two.
     static constexpr int kTurnsToRead = 2;
     int turnsHere() const { return m_turnsHere; }
@@ -349,6 +353,10 @@ private:
     FooterBar* m_footer;
     QPushButton* m_backChip;
     QPushButton* m_syncChip = nullptr;
+    class QGraphicsOpacityEffect* m_syncChipOpacity = nullptr;
+    class QPropertyAnimation* m_syncChipFade = nullptr;
+    QString m_syncOffered;   // the place offered last (its page), not offered again
+    int m_syncChipMs = kSyncChipMs;
     core::Position m_syncTarget{-1, 0};
     core::Position m_savedAt{-1, 0};   // the place saved last (or opened at)
     NotePopup* m_note;

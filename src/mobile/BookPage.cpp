@@ -29,6 +29,11 @@ BookPage::BookPage(QQuickItem* parent) : QQuickPaintedItem(parent)
     });
     setOpaquePainting(true);
     setAntialiasing(false);
+    // Painted on the GPU where the phone draws with OpenGL (Android): the pages, already pictures, are then moved as
+    // textures during a turn instead of the whole screen being painted on the CPU and uploaded at every frame. At a
+    // high resolution (1440 x 3120) that upload held page turns to 19 frames a second (found on the emulator,
+    // 2026-11-30; the owner's "looks like 20 FPS").
+    if (QQuickWindow::graphicsApi() == QSGRendererInterface::OpenGL) setRenderTarget(QQuickPaintedItem::FramebufferObject);
     m_turn = new QVariantAnimation(this);
     m_turn->setStartValue(0.0);
     m_turn->setEndValue(1.0);
@@ -423,47 +428,116 @@ QString BookPage::selectionSentence() const
     return {};
 }
 
+BookPage::ScreenJob BookPage::screenJob(const std::shared_ptr<const layout::ChapterLayout>& cl, int first) const
+{
+    // Everything a screen's picture needs, copied: it can be drawn on another thread.
+    ScreenJob j;
+    j.cl = cl;
+    j.first = first;
+    j.dpr = window() ? window()->effectiveDevicePixelRatio() : 1.0;
+    j.size = QSize(qCeil(width() * j.dpr), qCeil(height() * j.dpr));
+    j.colors = m_app ? m_app->pageColors() : MobileApp::Colors{};
+    if (cl) {
+        j.overlays = m_app ? m_app->highlightsIn(cl->spine) : std::vector<layout::Overlay>();
+        j.wordMarks = m_app ? m_app->wordBookmarksIn(cl->spine) : std::vector<std::pair<int, int>>();
+    }
+    for (int col = 0; col < m_geo.columns; ++col) j.origins << columnRect(col).topLeft();
+    return j;
+}
+
+QString BookPage::ScreenJob::key() const
+{
+    // The layout itself is part of it: after the text's look changes, a screen drawn ahead from the old layout never
+    // matches.
+    return QStringLiteral("%1:%2:%3:%4x%5@%6")
+        .arg(cl ? cl->spine : -1)
+        .arg(quintptr(cl.get()))
+        .arg(first)
+        .arg(size.width())
+        .arg(size.height())
+        .arg(dpr);
+}
+
+QImage BookPage::paintScreen(const ScreenJob& j)
+{
+    QImage img(j.size, QImage::Format_ARGB32_Premultiplied);
+    img.setDevicePixelRatio(j.dpr);
+    img.fill(j.colors.bg);
+    if (!j.cl || j.cl->pages.empty()) return img;
+    QPainter p(&img);
+    const layout::RenderColors colors{j.colors.fg, j.colors.muted, j.colors.accent, j.colors.line, j.colors.surface};
+    for (int col = 0; col < int(j.origins.size()) && j.first + col < int(j.cl->pages.size()); ++col) {
+        const int page = j.first + col;
+        const QPointF origin = j.origins[col];
+        layout::paintPage(p, *j.cl, page, origin, colors, j.overlays);
+        // Word bookmarks: a small ribbon in the accent color over the word's first letter.
+        p.setRenderHint(QPainter::Antialiasing);
+        for (const auto& [ws, we] : j.wordMarks) {
+            const std::vector<QRectF> rects = layout::rangeRects(*j.cl, page, ws, qMin(we, ws + 1));
+            if (rects.empty()) continue;
+            const QRectF r = rects.front().translated(origin);
+            const qreal w = qBound(6.0, r.height() * 0.32, 12.0), h = w * 1.5, x = r.left(), y = r.top() - h * 0.45;
+            QPainterPath ribbon;
+            ribbon.moveTo(x, y);
+            ribbon.lineTo(x + w, y);
+            ribbon.lineTo(x + w, y + h);
+            ribbon.lineTo(x + w / 2, y + h - w * 0.45);
+            ribbon.lineTo(x, y + h);
+            ribbon.closeSubpath();
+            p.fillPath(ribbon, j.colors.accent);
+        }
+        p.setRenderHint(QPainter::Antialiasing, false);
+    }
+    return img;
+}
+
+void BookPage::prepareNeighbours()
+{
+    // The screens before and after this one, drawn ahead while the reader reads (the same chapter only): a page turn
+    // then shows a picture already made instead of drawing it at the moment of the swipe, which at a high resolution
+    // (1440 x 3120) took a fifth of a second a turn (the owner's "looks like 20 FPS"; measured on the emulator,
+    // 2026-11-30). On this thread, one screen at a time and never during a turn: drawn on another thread, the font
+    // engines (which belong to the thread that made them) crashed the app.
+    const auto cl = current();
+    if (!cl || cl->pages.empty() || width() < 1) return;
+    if (isAnimating()) {
+        QTimer::singleShot(120, this, &BookPage::prepareNeighbours);
+        return;
+    }
+    const int first = firstPage(*cl);
+    for (int target : {first + m_geo.columns, first - m_geo.columns}) {
+        if (target < 0 || target >= int(cl->pages.size())) continue;
+        const ScreenJob job = screenJob(cl, target);
+        const QString key = job.key();
+        if (m_ahead.contains(key)) continue;
+        if (m_ahead.size() >= 4) m_ahead.clear();
+        m_ahead.insert(key, paintScreen(job));
+        // The other one at the next quiet moment (a touch in between is answered first).
+        QTimer::singleShot(60, this, &BookPage::prepareNeighbours);
+        return;
+    }
+}
+
 void BookPage::render()
 {
     if (width() < 1 || height() < 1) return;
-    const qreal dpr = window() ? window()->effectiveDevicePixelRatio() : 1.0;
-    const MobileApp::Colors c = m_app ? m_app->pageColors() : MobileApp::Colors{};
-    QImage img(QSize(qCeil(width() * dpr), qCeil(height() * dpr)), QImage::Format_ARGB32_Premultiplied);
-    img.setDevicePixelRatio(dpr);
-    img.fill(c.bg);
     auto cl = current();
     if (!cl && m_shown && m_shown->spine == m_anchor.spine) cl = m_shown;
-    if (cl && !cl->pages.empty()) {
-        QPainter p(&img);
-        const layout::RenderColors colors{c.fg, c.muted, c.accent, c.line, c.surface};
-        const std::vector<layout::Overlay> overlays = m_app ? m_app->highlightsIn(m_anchor.spine) : std::vector<layout::Overlay>();
-        const std::vector<std::pair<int, int>> wordMarks = m_app ? m_app->wordBookmarksIn(m_anchor.spine) : std::vector<std::pair<int, int>>();
-        const int first = firstPage(*cl);
-        for (int col = 0; col < m_geo.columns && first + col < int(cl->pages.size()); ++col) {
-            const int page = first + col;
-            const QPointF origin = columnRect(col).topLeft();
-            layout::paintPage(p, *cl, page, origin, colors, overlays);
-            // Word bookmarks: a small ribbon in the accent color over the word's first letter.
-            p.setRenderHint(QPainter::Antialiasing);
-            for (const auto& [ws, we] : wordMarks) {
-                const std::vector<QRectF> rects = layout::rangeRects(*cl, page, ws, qMin(we, ws + 1));
-                if (rects.empty()) continue;
-                const QRectF r = rects.front().translated(origin);
-                const qreal w = qBound(6.0, r.height() * 0.32, 12.0), h = w * 1.5, x = r.left(), y = r.top() - h * 0.45;
-                QPainterPath ribbon;
-                ribbon.moveTo(x, y);
-                ribbon.lineTo(x + w, y);
-                ribbon.lineTo(x + w, y + h);
-                ribbon.lineTo(x + w / 2, y + h - w * 0.45);
-                ribbon.lineTo(x, y + h);
-                ribbon.closeSubpath();
-                p.fillPath(ribbon, c.accent);
-            }
-            p.setRenderHint(QPainter::Antialiasing, false);
-        }
+    const ScreenJob job = screenJob(cl && !cl->pages.empty() ? cl : nullptr, cl && !cl->pages.empty() ? firstPage(*cl) : 0);
+    const QString key = job.key();
+    // The same screen drawn again means something on it changed (a highlight, the theme, the text's look): the
+    // screens drawn ahead are stale too.
+    if (key == m_imageKey) m_ahead.clear();
+    m_imageKey = key;
+    if (cl && !cl->pages.empty() && m_ahead.contains(key)) {
+        m_image = m_ahead.take(key);
+        update();
+        QTimer::singleShot(kAheadDelayMs, this, &BookPage::prepareNeighbours);
+        return;
     }
-    m_image = img;
+    m_image = paintScreen(job);
     update();
+    if (cl && !cl->pages.empty()) QTimer::singleShot(kAheadDelayMs, this, &BookPage::prepareNeighbours);
 }
 
 void BookPage::paint(QPainter* painter)

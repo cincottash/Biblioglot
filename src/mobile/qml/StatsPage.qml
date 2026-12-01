@@ -59,7 +59,9 @@ Page {
         property string unit
         spacing: 2
         readonly property var days: stats.s.days || []
-        readonly property real most: { let m = 0; for (let i = 0; i < days.length; ++i) m = Math.max(m, days[i][role]); return m }
+        // The scale: the highest day, but never less than `floor` (a day of 20 seconds isn't a full bar).
+        property real floor: 1
+        readonly property real most: { let m = floor; for (let i = 0; i < days.length; ++i) m = Math.max(m, days[i][role]); return m }
         readonly property real total: { let t = 0; for (let i = 0; i < days.length; ++i) t += days[i][role]; return t }
         Layout.fillWidth: true
         Row {
@@ -108,7 +110,7 @@ Page {
                 visible: stats.s.empty === true
                 wrapMode: Text.Wrap
                 color: stats.theme.muted
-                text: qsTr("Nothing yet. Reading time is counted as you turn pages; words and reviews come from translating, highlighting and practicing.")
+                text: qsTr("Nothing yet. Reading time is counted as you turn pages; words come from translating and highlighting.")
             }
 
             Section { text: qsTr("READING") }
@@ -125,8 +127,9 @@ Page {
             Label { Layout.fillWidth: true; wrapMode: Text.Wrap; text: stats.s.summary || ""; font.pixelSize: 12; color: stats.theme.muted }
 
             Section { text: qsTr("MINUTES READ, LAST 30 DAYS") }
-            Bars { role: "minutes"; unit: qsTr("min") }
+            Bars { role: "minutes"; unit: qsTr("min"); floor: 10 }
 
+            // Words only: no cards learned, reviews or "remembered" here (the owner's request, 2026-11-29).
             Section { text: qsTr("LEARNING") }
             GridLayout {
                 Layout.fillWidth: true
@@ -134,14 +137,9 @@ Page {
                 columnSpacing: 8
                 rowSpacing: 8
                 Tile { objectName: "statWords"; value: stats.s.words || ""; caption: qsTr("Words in the Word Log") }
-                Tile { objectName: "statLearned"; value: stats.s.learned || ""; caption: qsTr("Cards Learned") }
-                Tile { objectName: "statReviewsToday"; value: stats.s.reviewsToday || ""; caption: qsTr("Reviews Today") }
-                Tile { objectName: "statRetention"; value: stats.s.retention || ""; caption: qsTr("Remembered, Last 30 Days") }
             }
             Section { text: qsTr("NEW WORDS, LAST 30 DAYS") }
-            Bars { role: "words"; unit: qsTr("words") }
-            Section { text: qsTr("REVIEWS, LAST 30 DAYS") }
-            Bars { role: "reviews"; unit: qsTr("reviews") }
+            Bars { role: "words"; unit: qsTr("words"); floor: 5 }
 
             Section { text: qsTr("BOOKS"); visible: (stats.s.books || []).length > 0 }
             Repeater {

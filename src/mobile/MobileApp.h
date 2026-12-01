@@ -233,6 +233,10 @@ public:
     // Translate: any text, Spanish and English either way; `askGemini`: Gemini alone, even when it is kept for
     // Explain This Sentence. Empty text clears the answer.
     Q_INVOKABLE void translateText(const QString& text, const QString& from, const QString& to, bool askGemini = false);
+    // Translate's engines (the owner's request, 2026-11-29): Automatic first, then each engine set up now; each has
+    // key (the engine's name, "" for Automatic) and name. The choice is options.translateEngine.
+    Q_INVOKABLE QVariantList translateEngines() const;
+    QString engineLabel(const QString& name) const;
     Q_INVOKABLE void addTranslationToWordList();   // a word or short phrase translated into the reader's language
     Q_INVOKABLE void hearIn(const QString& text, const QString& language);
 
@@ -294,6 +298,9 @@ public:
     Q_INVOKABLE QVariantList collectionsFor(int bookId) const;   // {id, name, has}
     Q_INVOKABLE void setInCollection(int collectionId, int bookId, bool on);
     Q_INVOKABLE void setFinished(int bookId, bool finished);
+    // Edit Details…: a book's title and author (title, author), and new ones (false for an empty title).
+    Q_INVOKABLE QVariantMap bookDetails(int bookId) const;
+    Q_INVOKABLE bool setBookDetails(int bookId, const QString& title, const QString& author);
     Q_INVOKABLE bool isFinished(int bookId) const;
     Q_INVOKABLE bool isMissing(int bookId) const;      // the book's file isn't there any more
     Q_INVOKABLE void locateBook(int bookId, const QUrl& url);   // the file picked again: copied in, the place kept
@@ -481,6 +488,10 @@ public:
     Q_INVOKABLE void showWordInBook(int id);              // Show in Book: the word's place, its book opened if needed
     int bookId() const { return m_bookId; }
     Q_INVOKABLE void rateCard(int rating);   // 1 Again, 2 Hard, 3 Good, 4 Easy
+    Q_INVOKABLE void turnCard();             // a tap on the flashcard: turned over, and back
+    // A swipe, turned over or not: the next card (true) or the one before; nothing is rated. False at the first card.
+    Q_INVOKABLE bool swipeCard(bool forward);
+    Q_INVOKABLE void starCard();             // the star on the card (the word in the Word List)
     Q_INVOKABLE void endPractice();
     QString practiceOrder() const { return m_settings.practiceOrder; }
     void setPracticeOrder(const QString& order);
@@ -693,6 +704,7 @@ private:
     QString driveLabel(const core::LibraryBook& b) const;
     QString m_syncProblem;
     QVariantMap m_syncedPlace;
+    QString m_syncedOffered;   // the place offered last in the open book (its page): not offered again
     core::Position m_syncedTarget{-1, 0};
     std::function<void(const QUrl&)> m_openBrowser;
     QVariantMap m_lookup;

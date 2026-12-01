@@ -3,12 +3,16 @@
 #pragma once
 
 #include <QMargins>
+#include <QObject>
 #include <QString>
+
+#include <functional>
 
 namespace android_system {
 
-// The system bars' size in device-independent pixels; empty until the window is shown, and off Android.
-QMargins systemBarInsets();
+// The system bars' size in device-independent pixels, given to `done` later on `context`'s thread (never waited for:
+// see the .cpp); nothing off Android, or before the window is shown.
+void requestSystemBarInsets(QObject* context, std::function<void(QMargins)> done);
 // Dark icons on a light theme (`light`), light icons on a dark one.
 void setLightSystemBars(bool light);
 // Android's share sheet with this text (email, Drive, Keep, messages…); false off Android (nothing is shown).

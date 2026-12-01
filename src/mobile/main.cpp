@@ -14,7 +14,12 @@
 #include "core/services/Library.h"
 #include "core/services/Secrets.h"
 
+#include <QCache>
 #include <QCommandLineParser>
+#include <QMutex>
+#include <QSqlDatabase>
+#include <QSqlQuery>
+#include <QThread>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFont>
@@ -37,11 +42,26 @@ namespace {
 // Book covers for the library: image://covers/<book id>.
 class CoverProvider : public QQuickImageProvider {
 public:
-    explicit CoverProvider(core::Library* library) : QQuickImageProvider(QQuickImageProvider::Image), m_library(library) {}
+    explicit CoverProvider(core::Library* library)
+        : QQuickImageProvider(QQuickImageProvider::Image),
+          m_file(library && library->isOpen() ? QSqlDatabase::database(library->connectionName()).databaseName() : QString())
+    {
+    }
+    // Called on Qt's image-loading threads (the library's covers are asynchronous): off the screen's thread, so the
+    // grid keeps moving while covers are read and scaled (the owner's report, 2026-11-29: the library "looks like 20
+    // FPS"). Each cover is read once per size and kept; a changed cover has a new id ("<book>?<n>").
     QImage requestImage(const QString& id, QSize* size, const QSize& requested) override
     {
+        const QString key = id + QLatin1Char('@') + QString::number(requested.width()) + QLatin1Char('x') + QString::number(requested.height());
+        {
+            QMutexLocker lock(&m_mutex);
+            if (const QImage* kept = m_cache.object(key)) {
+                if (size) *size = kept->size();
+                return *kept;
+            }
+        }
         QImage img;
-        if (m_library) img.loadFromData(m_library->cover(id.section(QLatin1Char('?'), 0, 0).toInt()));
+        img.loadFromData(coverBytes(id.section(QLatin1Char('?'), 0, 0).toInt()));
         // The library asks for a height only (0 x 400): scaling to that size would give an empty picture.
         if (!img.isNull()) {
             if (requested.width() > 0 && requested.height() > 0) img = img.scaled(requested, Qt::KeepAspectRatio, Qt::SmoothTransformation);
@@ -49,11 +69,34 @@ public:
             else if (requested.width() > 0) img = img.scaledToWidth(requested.width(), Qt::SmoothTransformation);
         }
         if (size) *size = img.size();
+        if (!img.isNull()) {
+            QMutexLocker lock(&m_mutex);
+            m_cache.insert(key, new QImage(img), int(img.sizeInBytes() / 1024) + 1);
+        }
         return img;
     }
 
 private:
-    core::Library* m_library;
+    // A cover's PNG through this thread's own read-only connection to the library (a connection belongs to one thread).
+    QByteArray coverBytes(int bookId) const
+    {
+        if (m_file.isEmpty() || bookId <= 0) return {};
+        const QString name = QStringLiteral("covers-%1").arg(quintptr(QThread::currentThreadId()));
+        QSqlDatabase db = QSqlDatabase::contains(name) ? QSqlDatabase::database(name) : QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), name);
+        if (!db.isOpen()) {
+            db.setDatabaseName(m_file);
+            db.setConnectOptions(QStringLiteral("QSQLITE_OPEN_READONLY;QSQLITE_BUSY_TIMEOUT=2000"));
+            if (!db.open()) return {};
+        }
+        QSqlQuery q(db);
+        q.prepare(QStringLiteral("SELECT png FROM covers WHERE book_id=?"));
+        q.addBindValue(bookId);
+        return q.exec() && q.next() ? q.value(0).toByteArray() : QByteArray();
+    }
+
+    const QString m_file;
+    QMutex m_mutex;
+    QCache<QString, QImage> m_cache{64 * 1024};   // in kB: 64 MB of covers at most
 };
 
 void wait(int ms)

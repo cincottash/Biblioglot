@@ -1,5 +1,14 @@
 #include "AndroidBack.h"
 
+// Q_OS_ANDROID comes from Qt's headers: one must come before the #ifdef below. Without it (until 2026-11-30) the
+// Android build compiled the empty version at the bottom, the handler was never installed, and Back closed the app
+// on Android 13 and later (found on the emulator: the owner's "it's closing the app still").
+#include <QtGlobal>
+
+#if defined(__ANDROID__) && !defined(Q_OS_ANDROID)
+#error "Q_OS_ANDROID isn't defined on Android: a Qt header is missing above"
+#endif
+
 #ifdef Q_OS_ANDROID
 #include <QCoreApplication>
 #include <QJniEnvironment>
@@ -34,6 +43,8 @@ void installAndroidBackHandler(std::function<void()> onBack)
     }
     QJniObject activity = QNativeInterface::QAndroidApplication::context();
     QJniObject::callStaticMethod<void>(kClass, "install", "(Landroid/app/Activity;)V", activity.object());
+    if (env.checkAndClearExceptions()) qWarning("Back button: BackHandler.install failed");
+    else qInfo("Back button: BackHandler installed");
 }
 
 #else

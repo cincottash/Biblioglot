@@ -39,6 +39,14 @@ public:
     void setWait(const QString& provider, int ms) { m_waitMs.insert(provider, ms); }
     int wait(const QString& provider) const { return m_waitMs.value(provider, 0); }
     static constexpr int kDefaultWaitMs = 2500;
+    // The longest any lookup waits for an answer before it ends, saying so (a page of paragraphs: longer).
+    static constexpr int kDeadlineMs = 45000;
+    static constexpr int kParagraphsDeadlineMs = 120000;
+    void setDeadlineForTests(int ms) { m_deadlineMs = m_paragraphsDeadlineMs = ms; }
+    // A file for what went wrong with the online engines (the engine, its error and how long it took; never the text
+    // looked up or a key); empty: none kept.
+    void setLogFile(const QString& path) { m_logFile = path; }
+    void logProblem(const QString& provider, const QString& what) const;
 
     // Starts a lookup; `finished` reports it with the returned id. A newer lookup doesn't cancel older ones.
     int translate(const TranslationRequest& request);
@@ -88,6 +96,8 @@ private:
     // Lookups on their way, by cache key: the same lookup asked again meanwhile (a double double-click) waits
     // for the first answer instead of using the allowance twice.
     QHash<QString, QList<int>> m_inFlight;
+    QString m_logFile;
+    int m_deadlineMs = kDeadlineMs, m_paragraphsDeadlineMs = kParagraphsDeadlineMs;
 };
 
 // The next midnight in Pacific time (when Gemini's daily allowance renews), in UTC.

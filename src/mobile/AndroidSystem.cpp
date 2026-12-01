@@ -5,6 +5,7 @@
 #include <QGuiApplication>
 #include <QJniEnvironment>
 #include <QJniObject>
+#include <QPointer>
 #include <QScreen>
 
 #include <cmath>
@@ -31,12 +32,15 @@ QJniObject decorView()
 // under the system bars anyway, and the bars keep Android's own colors.
 static bool hasInsetsApi() { return QNativeInterface::QAndroidApplication::sdkVersion() >= 30; }
 
-QMargins systemBarInsets()
+void requestSystemBarInsets(QObject* context, std::function<void(QMargins)> done)
 {
-    QMargins m;
-    if (!hasInsetsApi()) return m;
-    // Android's views are read on its own main thread.
-    QNativeInterface::QAndroidApplication::runOnAndroidMainThread([&m] {
+    if (!hasInsetsApi()) return;
+    // Android's views are read on its own main thread, and the answer comes back to Qt's thread later. Never waited
+    // for: Android's thread may itself be waiting for Qt's (accessibility asks Qt about the screen), and the two
+    // waiting for each other froze the app ("isn't responding", found on the emulator, 2026-11-30).
+    QPointer<QObject> ctx(context);
+    QNativeInterface::QAndroidApplication::runOnAndroidMainThread([ctx, done] {
+        QMargins m;
         const QJniObject decor = decorView();
         if (!decor.isValid()) return;
         const QJniObject insets = decor.callObjectMethod("getRootWindowInsets", "()Landroid/view/WindowInsets;");
@@ -46,11 +50,15 @@ QMargins systemBarInsets()
         const QJniObject in = insets.callObjectMethod("getInsets", "(I)Landroid/graphics/Insets;", types);
         if (!in.isValid()) return;
         m = QMargins(in.getField<jint>("left"), in.getField<jint>("top"), in.getField<jint>("right"), in.getField<jint>("bottom"));
-    }).waitForFinished();
-    // Android gives physical pixels; the interface works in device-independent ones.
-    const qreal dpr = QGuiApplication::primaryScreen() ? QGuiApplication::primaryScreen()->devicePixelRatio() : 1.0;
-    auto dip = [dpr](int px) { return int(std::ceil(px / dpr)); };
-    return QMargins(dip(m.left()), dip(m.top()), dip(m.right()), dip(m.bottom()));
+        if (!ctx) return;
+        QMetaObject::invokeMethod(ctx.data(), [ctx, done, m] {
+            if (!ctx) return;
+            // Android gives physical pixels; the interface works in device-independent ones.
+            const qreal dpr = QGuiApplication::primaryScreen() ? QGuiApplication::primaryScreen()->devicePixelRatio() : 1.0;
+            auto dip = [dpr](int px) { return int(std::ceil(px / dpr)); };
+            done(QMargins(dip(m.left()), dip(m.top()), dip(m.right()), dip(m.bottom())));
+        }, Qt::QueuedConnection);
+    });
 }
 
 void setLightSystemBars(bool light)
@@ -73,8 +81,8 @@ bool shareText(const QString& chooserTitle, const QString& subject, const QStrin
 {
     const QJniObject activity = QNativeInterface::QAndroidApplication::context();
     if (!activity.isValid()) return false;
-    bool ok = false;
-    QNativeInterface::QAndroidApplication::runOnAndroidMainThread([&] {
+    // Started on Android's thread and not waited for (the two threads waiting for each other freeze the app).
+    QNativeInterface::QAndroidApplication::runOnAndroidMainThread([activity, chooserTitle, subject, text, mimeType] {
         // new Intent(ACTION_SEND) with the subject and text, offered through the chooser.
         QJniObject send("android/content/Intent", "(Ljava/lang/String;)V", QJniObject::fromString(QStringLiteral("android.intent.action.SEND")).object<jstring>());
         if (!send.isValid()) return;
@@ -91,14 +99,14 @@ bool shareText(const QString& chooserTitle, const QString& subject, const QStrin
         if (!chooser.isValid()) return;
         activity.callMethod<void>("startActivity", "(Landroid/content/Intent;)V", chooser.object());
         QJniEnvironment env;
-        ok = !env.checkAndClearExceptions();
-    }).waitForFinished();
-    return ok;
+        env.checkAndClearExceptions();
+    });
+    return true;
 }
 
 #else
 
-QMargins systemBarInsets() { return {}; }
+void requestSystemBarInsets(QObject*, std::function<void(QMargins)>) {}
 void setLightSystemBars(bool) {}
 bool shareText(const QString&, const QString&, const QString&, const QString&) { return false; }
 

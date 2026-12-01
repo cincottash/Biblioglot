@@ -29,6 +29,7 @@
 #include "core/translate/DictionaryCardHtml.h"
 #include "core/translate/DictionaryDownload.h"
 #include "core/translate/OfflineDictionary.h"
+#include "core/translate/OfflineTranslator.h"
 #include "core/translate/SavedWords.h"
 #include "core/translate/LanguagePacks.h"
 #include "core/translate/TranslationService.h"
@@ -369,6 +370,7 @@ MobileApp::MobileApp(const QString& dataFolder, QObject* parent) : QObject(paren
     m_savedWords->setWordLog(m_words.get());
     m_translator = new core::TranslationService(this);
     m_translator->setCache(m_library.get());
+    m_translator->setLogFile(QDir(m_folder).filePath(QStringLiteral("translation-problems.txt")));   // no text, no key
     // LM Studio on a computer in the same Wi-Fi (as on the desktop, after Gemini).
     m_lmStudio = new core::LmStudioProvider(m_net, this);
     // The Word List last: its meaning was right for another sentence (the owner's rule, 2026-11-27). Each dictionary
@@ -630,6 +632,7 @@ bool MobileApp::backAtStart()
         return true;
     }
     m_backArmed.start();
+    haptic(QStringLiteral("light"));
     setMessage(tr("Press Back again to close"));
     return false;
 }
@@ -640,6 +643,17 @@ void MobileApp::exitApp()
         m_exitForTests();
         return;
     }
+#ifdef Q_OS_ANDROID
+    // As Android does for an app's first screen on Back (12 and later): the app goes to the background, kept as it is.
+    // Quitting Qt's loop left the screen up (found on the emulator, 2026-11-30). On Android's thread, not waited for.
+    const QJniObject activity = QNativeInterface::QAndroidApplication::context();
+    if (activity.isValid()) {
+        QNativeInterface::QAndroidApplication::runOnAndroidMainThread([activity] {
+            activity.callMethod<jboolean>("moveTaskToBack", "(Z)Z", jboolean(true));
+        });
+        return;
+    }
+#endif
     QCoreApplication::quit();
 }
 
@@ -656,6 +670,7 @@ void MobileApp::haptic(const QString& kind)
 
 void MobileApp::refreshNow()
 {
+    haptic(QStringLiteral("press"));   // the pull took
     refreshLibrary();
     if (m_account && m_account->signedIn()) syncNow();
 }
@@ -750,6 +765,10 @@ void MobileApp::onSynced(const core::sync::MergeResult& r)
     const QString page = ix ? ix->pageLabel(at) : QString();
     if (at.spine == m_position.spine && (qAbs(at.offset - m_position.offset) < 200 || (ix && page == ix->pageLabel(m_position)))) return;
     const QString device = place.openDevice;
+    // Offered once while the book is open (the owner's report, 2026-11-30: it "asks me continuously").
+    const QString offered = page.isEmpty() ? QStringLiteral("%1:%2").arg(at.spine).arg(at.offset / 200) : page;
+    if (offered == m_syncedOffered) return;
+    m_syncedOffered = offered;
     m_syncedTarget = at;
     m_syncedPlace = QVariantMap{{QStringLiteral("text"), page.isEmpty() ? tr("Go to the Place Read on %1").arg(device)
                                                                          : tr("Go to Page %1 (Read on %2)").arg(page, device)}};
@@ -790,10 +809,11 @@ QString MobileApp::version() const { return QStringLiteral(APP_VERSION); }
 void MobileApp::updateInsets()
 {
     android_system::setLightSystemBars(!pageColors().dark);
-    const QMargins m = android_system::systemBarInsets();
-    if (m == m_insets) return;
-    m_insets = m;
-    emit insetsChanged();
+    android_system::requestSystemBarInsets(this, [this](QMargins m) {
+        if (m == m_insets) return;
+        m_insets = m;
+        emit insetsChanged();
+    });
 }
 
 QString MobileApp::dictionaryFile(const QString& key) const
@@ -1060,6 +1080,27 @@ void MobileApp::setFinished(int bookId, bool finished)
 }
 
 bool MobileApp::isFinished(int bookId) const { return m_library && m_library->book(bookId).finished(); }
+
+QVariantMap MobileApp::bookDetails(int bookId) const
+{
+    if (!m_library) return {};
+    const core::LibraryBook b = m_library->book(bookId);
+    return {{QStringLiteral("title"), b.title}, {QStringLiteral("author"), b.author}};
+}
+
+bool MobileApp::setBookDetails(int bookId, const QString& title, const QString& author)
+{
+    // Edit Details… (the owner's request, 2026-11-30): shown everywhere, and sent to the other devices.
+    if (!m_library || !m_library->setDetails(bookId, title, author)) return false;
+    haptic(QStringLiteral("confirm"));
+    if (bookId == m_bookId) {
+        m_title = title.trimmed();
+        emit readingChanged();
+    }
+    refreshLibrary();
+    syncIfAutomatic();
+    return true;
+}
 
 // ---------------------------------------------------------------- your language and the welcome
 
@@ -1453,6 +1494,9 @@ void MobileApp::onOpened()
     if (!m_bookId) m_bookId = m_openingId;
     m_openingPath.clear();
     m_title = book->metadata.title;
+    // The library's title (Edit Details… may have changed it), else the file's own.
+    if (m_library && m_bookId)
+        if (const QString edited = m_library->book(m_bookId).title; !edited.isEmpty()) m_title = edited;
     emit directionChanged();
     m_start = {};
     // Where this phone was last, or a place read further on another device since (Sync.h); the other one as Back to
@@ -1501,6 +1545,7 @@ void MobileApp::onOpened()
     emit optionsChanged();   // Keep This Book Offline is the open book's
     emit lookChanged();      // the book's and its language's own text settings
     emit bookOpened();
+    m_syncedOffered.clear();   // a newly opened book: its places may be offered again
     startSpeechEngine();     // ready by the time Listen or Hear Pronunciation is tapped
     dismissSyncedPlace();
     syncIfAutomatic();       // a later place read on another device is offered once it arrives
@@ -1778,6 +1823,24 @@ void MobileApp::forgetGeminiAnswer()
     m_geminiLookup.clear();
 }
 
+QString MobileApp::engineLabel(const QString& name) const
+{
+    if (name == core::OfflineDictionary::providerName()) return tr("Offline Dictionary");
+    if (name == core::OfflineTranslator::tr("Offline translator")) return tr("Offline Translator");
+    return name;
+}
+
+QVariantList MobileApp::translateEngines() const
+{
+    // Automatic, then each engine set up now (the Word List is not one to choose), as on the desktop's Translate.
+    QVariantList out{QVariantMap{{QStringLiteral("key"), QString()}, {QStringLiteral("name"), tr("Automatic")}}};
+    if (!m_translator) return out;
+    const QString wordList = core::SavedWords::tr("Your Word List");
+    for (const QString& name : m_translator->engines())
+        if (name != wordList) out << QVariantMap{{QStringLiteral("key"), name}, {QStringLiteral("name"), engineLabel(name)}};
+    return out;
+}
+
 void MobileApp::translateText(const QString& text, const QString& from, const QString& to, bool askGemini)
 {
     QString t = text.trimmed();
@@ -1793,8 +1856,11 @@ void MobileApp::translateText(const QString& text, const QString& from, const QS
     r.from = from;
     r.to = to;
     if (askGemini) r.onlyProvider = m_gemini->name();
+    // The engine chosen for Translate (Automatic: the order of Settings), while it is set up.
+    else if (!m_settings.practiceTranslateEngine.isEmpty() && m_translator->canAsk(m_settings.practiceTranslateEngine))
+        r.onlyProvider = m_settings.practiceTranslateEngine;
     m_translation = QVariantMap{{QStringLiteral("text"), t}, {QStringLiteral("from"), from}, {QStringLiteral("to"), to},
-                                {QStringLiteral("loading"), true}};
+                                {QStringLiteral("loading"), true}, {QStringLiteral("engine"), r.onlyProvider}};
     emit typedTranslationChanged();
     m_translator->setOfflineOnly(false);   // typed, not read in a book: no book's Keep This Book Offline
     m_translateId = m_translator->translate(r);
@@ -1807,6 +1873,7 @@ void MobileApp::addTranslationToWordList()
     place.language = m_translation.value(QStringLiteral("from")).toString();
     place.sentence = m_translation.value(QStringLiteral("text")).toString();
     if (m_words->record(m_translated, place) > 0) {
+        haptic(QStringLiteral("confirm"));
         m_translation[QStringLiteral("added")] = true;
         emit typedTranslationChanged();
         emit wordsChanged();
@@ -1829,10 +1896,15 @@ void MobileApp::onTranslated(int id, const core::TranslationResult& r, const QSt
         m[QStringLiteral("loading")] = false;
         const bool geminiKept = m_settings.useGemini && m_settings.geminiExplainOnly && m_translator->canAsk(m_gemini->name());
         if (r.isEmpty()) {
-            QString text = why.isEmpty() ? tr("No translation.") : why;
-            if (m_settings.useGemini && m_settings.geminiExplainOnly)
-                text += QLatin1Char('\n') + tr("Gemini is used only for Explain This Sentence (Settings).");
-            m[QStringLiteral("nothing")] = text;
+            // "No translation." is the answer's own line: here only why (no second "No translation.").
+            QStringList lines;
+            if (!why.isEmpty()) lines << why;
+            const QString engine = m.value(QStringLiteral("engine")).toString();
+            if (!engine.isEmpty() && engine != m_gemini->name())
+                lines << tr("Only %1 was asked: choose Automatic to ask the other engines too.").arg(engineLabel(engine));
+            else if (engine.isEmpty() && m_settings.useGemini && m_settings.geminiExplainOnly)
+                lines << tr("Gemini is used only for Explain This Sentence (Settings).");
+            m[QStringLiteral("nothing")] = lines.isEmpty() ? tr("No engine could translate it.") : lines.join(QLatin1Char('\n'));
             m[QStringLiteral("askGemini")] = geminiKept;
         } else {
             m[QStringLiteral("translation")] = r.translation;
@@ -2026,6 +2098,7 @@ void MobileApp::removeWord(int id)
 {
     if (!m_words) return;
     m_words->remove(id);
+    haptic(QStringLiteral("reject"));
     emit wordsChanged();
     refreshPractice();
 }
@@ -2037,6 +2110,7 @@ void MobileApp::setWordStarred(int id, bool on)
     if (w.id == 0) return;
     w.starred = on;
     m_words->update(w);
+    haptic(QString::fromLatin1(on ? "confirm" : "light"));
     emit wordsChanged();
 }
 
@@ -2110,7 +2184,10 @@ QVariantMap MobileApp::practice() const
     m[QStringLiteral("revealed")] = m_revealed;
     m[QStringLiteral("verdict")] = m_verdict;       // Type the Answer: how the typed answer went
     m[QStringLiteral("suggested")] = m_suggested;   // the rating that verdict suggests (1 Again .. 4 Easy; 0 none)
-    m[QStringLiteral("progress")] = tr("%1 of %2").arg(m_session->done() + 1).arg(m_session->done() + m_session->remaining() + 1);
+    const int before = m_session->done() + m_session->seen();
+    m[QStringLiteral("progress")] = tr("%1 of %2").arg(before + 1).arg(before + m_session->remaining() + 1);
+    m[QStringLiteral("first")] = m_session->seen() == 0;
+    m[QStringLiteral("starred")] = w.starred;
     Q_UNUSED(now);
     return m;
 }
@@ -2183,6 +2260,54 @@ QVariantList MobileApp::wordBooks() const
     return out;
 }
 
+void MobileApp::turnCard()
+{
+    // A tap on the flashcard turns it over, and back (the owner's request, 2026-11-29).
+    if (!m_session || !m_session->isActive()) return;
+    m_revealed = !m_revealed;
+    haptic(QStringLiteral("light"));
+    emit practiceChanged();
+}
+
+bool MobileApp::swipeCard(bool forward)
+{
+    // Swiped, turned over or not: the next card or the one before, and nothing else (the owner's request,
+    // 2026-11-30: no rating, the cards are only browsed; a card is marked with the star, never by itself).
+    if (!m_session || !m_session->isActive()) return false;
+    if (!forward) {
+        if (!m_session->back()) {   // the first card: nothing before it
+            haptic(QStringLiteral("reject"));
+            return false;
+        }
+    } else if (!m_session->forward()) {
+        // Past the last card: the start screen, saying so.
+        m_session->clear();
+        m_revealed = false;
+        m_verdict.clear();
+        m_suggested = 0;
+        m_practiceSummary = tr("That was the last card. Start again to go through them once more.");
+        haptic(QStringLiteral("confirm"));
+        emit practiceChanged();
+        return true;
+    }
+    m_revealed = false;
+    m_verdict.clear();
+    m_suggested = 0;
+    haptic(QStringLiteral("light"));
+    emit practiceChanged();
+    return true;
+}
+
+void MobileApp::starCard()
+{
+    // The star on the card: the word starred in the Word List too (Starred Words Only), or no longer.
+    if (!m_session || !m_session->isActive()) return;
+    const core::WordEntry& w = m_session->word();
+    setWordStarred(w.id, !w.starred);
+    m_session->reloadWord();
+    emit practiceChanged();
+}
+
 void MobileApp::rateCard(int rating)
 {
     if (!m_session || !m_session->isActive() || !m_revealed || rating < 1 || rating > 4) return;
@@ -2199,7 +2324,8 @@ void MobileApp::endPractice()
     if (!m_session) return;
     using core::practice::Rating;
     const int done = m_session->done();
-    m_practiceSummary = done == 0 ? tr("No cards answered.")
+    // Browsed cards aren't answered: then the start screen just shows the cards again.
+    m_practiceSummary = done == 0 ? QString()
                                   : tr("Done for now: %1.").arg(countText(done, tr("card"), tr("cards"))) + QLatin1Char('\n') +
                                         tr("Again %1 · Hard %2 · Good %3 · Easy %4")
                                             .arg(m_session->ratings(Rating::Again))
@@ -2341,6 +2467,7 @@ QVariantMap MobileApp::options() const
             {QStringLiteral("practiceLookups"), s.practiceLookups},
             {QStringLiteral("practiceTyped"), s.practiceTyped},
             {QStringLiteral("tapSelectsWord"), s.tapSelectsWord},
+            {QStringLiteral("translateEngine"), s.practiceTranslateEngine},
             {QStringLiteral("practiceSentenceFront"), s.practiceSentenceFront},
             {QStringLiteral("practicePassages"), s.practicePassages},
             {QStringLiteral("practiceDirections"), s.practiceDirections},
@@ -2518,6 +2645,7 @@ void MobileApp::setOption(const QString& key, const QVariant& value)
     else if (key == QLatin1String("speechVolume")) s.speechVolumePct = qBound(0, value.toInt(), 100);
     else if (key == QLatin1String("practiceTyped")) s.practiceTyped = value.toBool();
     else if (key == QLatin1String("tapSelectsWord")) s.tapSelectsWord = value.toBool();
+    else if (key == QLatin1String("translateEngine")) s.practiceTranslateEngine = value.toString();
     else if (key == QLatin1String("practiceSentenceFront")) s.practiceSentenceFront = value.toBool();
     else if (key == QLatin1String("practicePassages")) s.practicePassages = value.toBool();
     else if (key == QLatin1String("practiceDirections")) {
@@ -3137,7 +3265,9 @@ void MobileApp::toggleBookmark()
     const int end = pageEnd(m_engine, m_position, m_screenEnd);
     if (const int existing = m_notes->bookmarkAt(m_bookId, m_position.spine, m_position.offset, qMax(m_position.offset, end - 1))) {
         m_notes->remove(existing);
+        haptic(QStringLiteral("light"));
     } else {
+        haptic(QStringLiteral("confirm"));
         const auto cl = m_engine->layout(m_position.spine);
         core::Annotation a;
         a.bookId = m_bookId;
@@ -3255,6 +3385,7 @@ void MobileApp::removeAnnotation(int id)
 {
     if (!m_notes) return;
     m_notes->remove(id);
+    haptic(QStringLiteral("reject"));
     emit annotationsChanged();
 }
 
@@ -3276,6 +3407,7 @@ void MobileApp::goToAnnotation(int id)
 void MobileApp::copyText(const QString& text)
 {
     if (QClipboard* c = QGuiApplication::clipboard()) c->setText(text);
+    haptic(QStringLiteral("light"));
 }
 
 QVariantList MobileApp::notebook() const

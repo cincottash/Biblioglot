@@ -143,6 +143,37 @@ void Session::rate(Rating rating, const QDateTime& now)
     next();
 }
 
+bool Session::forward()
+{
+    if (!m_log || m_card.id == 0) return false;
+    // The next card whose word still exists; none: this one stays.
+    while (!m_queue.isEmpty()) {
+        const PracticeCard c = m_queue.takeFirst();
+        const WordEntry w = m_log->word(c.wordId);
+        if (w.id == 0) continue;
+        m_seen.append(m_card);
+        m_card = c;
+        m_word = w;
+        return true;
+    }
+    return false;
+}
+
+bool Session::back()
+{
+    if (!m_log || m_card.id == 0) return false;
+    while (!m_seen.isEmpty()) {
+        const PracticeCard c = m_seen.takeLast();
+        const WordEntry w = m_log->word(c.wordId);
+        if (w.id == 0) continue;
+        m_queue.prepend(m_card);
+        m_card = c;
+        m_word = w;
+        return true;
+    }
+    return false;
+}
+
 void Session::reloadWord()
 {
     if (m_log && m_word.id) m_word = m_log->word(m_word.id);
@@ -151,6 +182,7 @@ void Session::reloadWord()
 void Session::clear()
 {
     m_queue.clear();
+    m_seen.clear();
     m_card = {};
     m_word = {};
     m_done = 0;

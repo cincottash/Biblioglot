@@ -357,7 +357,9 @@ TextLines layoutText(const Block& b, float width, const LayoutParams& p)
     bool first = true;
     tl.beginLayout();
     for (QTextLine line = tl.createLine(); line.isValid(); line = tl.createLine()) {
-        const float indent = first ? b.indent : 0.f;
+        // A hanging first line (a negative text-indent, as a table of contents' numbers "XXVII." often have) reaches
+        // back at most to the page's left edge: past it, the words were cut off on a narrow screen (the phone, 2026-11-29).
+        const float indent = first ? qMax(b.indent, -left) : 0.f;
         line.setLineWidth(qMax(20.f, contentW - indent));
         const float natural = float(line.ascent() + line.descent());
         const float adv = std::ceil(qMax(natural, b.fontPx * spacing));

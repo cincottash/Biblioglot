@@ -10,10 +10,18 @@ Page {
     property MobileApp app
     property Theme theme
     property int tab: 0   // 0 Practice, 1 Word List, 2 Translate
+    // Under the book while reading (the owner's request, 2026-11-29: as the desktop's practice workspace beside the
+    // page): a smaller header, and Close instead of Back.
+    property bool docked: false
     signal closeRequested()
     readonly property var p: app ? app.practice : ({})
 
     function startPractice() { tab = 0; app.startPractice() }
+    // Android's Back inside this screen first (Main.goBack): a practice session ends before the screen closes.
+    function backInside() {
+        if (words.p.active === true) { app.endPractice(); return true }
+        return false
+    }
 
     component Section: Label {
         Layout.topMargin: 14
@@ -78,14 +86,26 @@ Page {
     StackView.onRemoved: app.endPractice()
 
     header: Rectangle {
-        height: 106
+        height: words.docked ? 52 : 106
         color: words.theme.surface
+        IconButton {
+            objectName: "closeDockedWords"
+            visible: words.docked
+            anchors.right: parent.right
+            anchors.rightMargin: 4
+            anchors.verticalCenter: parent.verticalCenter
+            theme: words.theme
+            iconName: "close"
+            text: qsTr("Close")
+            onClicked: words.closeRequested()
+        }
         ColumnLayout {
             anchors.fill: parent
             spacing: 0
             RowLayout {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 56
+                visible: !words.docked
                 IconButton { theme: words.theme; iconName: "back"; text: qsTr("Back"); onClicked: words.closeRequested() }
                 Label { text: qsTr("Words"); font.pixelSize: words.theme.title; font.weight: Font.DemiBold; color: words.theme.fg; Layout.fillWidth: true }
             }
@@ -97,7 +117,8 @@ Page {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 44
                 Layout.leftMargin: 12
-                Layout.rightMargin: 12
+                Layout.rightMargin: words.docked ? 56 : 12   // docked: room for Close
+                Layout.topMargin: words.docked ? 4 : 0
                 Layout.bottomMargin: 6
                 radius: 14
                 color: words.theme.pop
@@ -284,15 +305,59 @@ Page {
                     Layout.fillWidth: true
                     Label { text: words.p.direction || ""; color: words.theme.muted; font.pixelSize: words.theme.small; Layout.fillWidth: true }
                     Label { text: words.p.progress || ""; color: words.theme.muted; font.pixelSize: words.theme.small }
+                    // Marks the card's word (Starred Words Only, the Word List); a card is never marked by itself.
+                    IconButton {
+                        objectName: "cardStar"
+                        theme: words.theme
+                        iconName: "star"
+                        text: words.p.starred === true ? qsTr("Unstar") : qsTr("Star")
+                        filled: words.p.starred === true
+                        iconColor: words.p.starred === true ? words.theme.accent : words.theme.muted
+                        onClicked: words.app.starCard()
+                    }
                 }
-                Flickable {
+                // The card (the owner's requests, 2026-11-29 and 30): a tap anywhere turns it over (and back); a swipe
+                // left brings the next card, a swipe right the one before, turned over or not. Nothing is rated.
+                Item {
+                    id: cardArea
+                    objectName: "cardArea"
                     Layout.fillWidth: true
                     Layout.fillHeight: true
+                    property real dx: 0
+                    readonly property real threshold: width * 0.28
+                    function swipe(right) {
+                        // Right: the card before (none at the first: it springs back).
+                        if (right && words.p.first === true) {
+                            words.app.swipeCard(false)
+                            springBack.start()
+                            return
+                        }
+                        away.right = right
+                        away.start()
+                    }
+                    Rectangle {
+                        id: face
+                        objectName: "cardFace"
+                        width: parent.width
+                        height: parent.height
+                        x: cardArea.dx
+                        rotation: cardArea.dx / 40
+                        radius: 16
+                        color: words.theme.surface
+                        border.color: words.theme.line
+                        border.width: 1
+                Flickable {
+                    id: cardFlick
+                    anchors.fill: parent
+                    anchors.margins: 16
+                    contentWidth: width
                     contentHeight: card.implicitHeight
+                    flickableDirection: Flickable.VerticalFlick
+                    interactive: contentHeight > height + 1   // only a long card scrolls; taps and swipes go to the card
                     clip: true
                     ColumnLayout {
                         id: card
-                        width: parent.width
+                        width: cardFlick.width
                         spacing: 10
                         Label {
                             objectName: "cardFront"
@@ -379,6 +444,29 @@ Page {
                         }
                     }
                 }
+                    }
+                    TapHandler { onTapped: words.app.turnCard() }
+                    DragHandler {
+                        id: drag
+                        target: null
+                        xAxis.enabled: true
+                        yAxis.enabled: false
+                        onActiveTranslationChanged: if (active) cardArea.dx = activeTranslation.x
+                        onActiveChanged: {
+                            if (active) return
+                            if (cardArea.dx > cardArea.threshold) cardArea.swipe(true)
+                            else if (cardArea.dx < -cardArea.threshold) cardArea.swipe(false)
+                            else springBack.start()
+                        }
+                    }
+                    NumberAnimation { id: springBack; target: cardArea; property: "dx"; to: 0; duration: 160; easing.type: Easing.OutCubic }
+                    SequentialAnimation {
+                        id: away
+                        property bool right: true
+                        NumberAnimation { target: cardArea; property: "dx"; to: away.right ? cardArea.width * 1.4 : -cardArea.width * 1.4; duration: 170; easing.type: Easing.InCubic }
+                        ScriptAction { script: { words.app.swipeCard(!away.right); cardArea.dx = 0 } }
+                    }
+                }
                 // Type the Answer (as on the desktop): a field and Check instead of Show Answer.
                 RowLayout {
                     Layout.fillWidth: true
@@ -398,35 +486,14 @@ Page {
                         onClicked: { words.app.checkTyped(answer.text); answer.text = "" }
                     }
                 }
-                Button {
-                    objectName: "showAnswer"
+                Label {
+                    objectName: "cardHint"
                     Layout.fillWidth: true
-                    visible: words.p.revealed !== true && words.p.typed !== true
-                    text: qsTr("Show Answer")
-                    highlighted: true
-                    implicitHeight: words.theme.touch + 4
-                    onClicked: words.app.revealCard()
-                }
-                RowLayout {
-                    Layout.fillWidth: true
-                    visible: words.p.revealed === true
-                    spacing: 6
-                    Repeater {
-                        model: [qsTr("Again"), qsTr("Hard"), qsTr("Good"), qsTr("Easy")]
-                        delegate: Button {
-                            required property string modelData
-                            required property int index
-                            objectName: "rate" + (index + 1)
-                            Layout.fillWidth: true
-                            implicitHeight: 60
-                            // The rating a typed answer suggests (else Good), highlighted.
-                            highlighted: index + 1 === (words.p.suggested > 0 ? words.p.suggested : 3)
-                            contentItem: Column {
-                                Label { anchors.horizontalCenter: parent.horizontalCenter; text: modelData; font.pixelSize: words.theme.body; color: parent.parent.highlighted ? "white" : words.theme.fg }
-                            }
-                            onClicked: words.app.rateCard(index + 1)
-                        }
-                    }
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.Wrap
+                    text: qsTr("Tap to turn over · Swipe left for the next card, right for the one before")
+                    font.pixelSize: words.theme.small
+                    color: words.theme.muted
                 }
             }
         }
@@ -435,9 +502,19 @@ Page {
         // in Book, Change Meaning, Start Over.
         ColumnLayout {
             spacing: 0
-            ColumnLayout {
+            // Search, book and order: in front of the list, on the page's own color, so no row shows through above
+            // them while the list scrolls (the owner's screenshot, 2026-11-29). One drop-down a row: "Recently Looked
+            // Up" fits a phone's width.
+            Rectangle {
                 Layout.fillWidth: true
-                Layout.margins: 12
+                Layout.preferredHeight: filters.implicitHeight + 24
+                z: 2
+                color: words.theme.bg
+            ColumnLayout {
+                id: filters
+                x: 12
+                y: 12
+                width: parent.width - 24
                 spacing: 8
                 TextField {
                     objectName: "wordSearch"
@@ -447,8 +524,9 @@ Page {
                     text: words.app.options.wordSearch || ""
                     onTextEdited: words.app.setOption("wordSearch", text)
                 }
-                RowLayout {
+                ColumnLayout {
                     Layout.fillWidth: true
+                    spacing: 8
                     ComboBox {
                         objectName: "wordBook"
                         Layout.fillWidth: true
@@ -475,7 +553,8 @@ Page {
                     }
                 }
             }
-            Rectangle { Layout.fillWidth: true; height: 1; color: words.theme.line }
+            }
+            Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; z: 2; color: words.theme.line }
         ListView {
             id: list
             objectName: "wordList"
@@ -541,7 +620,7 @@ Page {
                     IconButton {
                         Layout.alignment: Qt.AlignTop
                         theme: words.theme
-                        iconName: "bookmark"
+                        iconName: "star"
                         text: entry.modelData.starred ? qsTr("Unstar") : qsTr("Star")
                         filled: entry.modelData.starred
                         iconColor: entry.modelData.starred ? words.theme.accent : words.theme.muted

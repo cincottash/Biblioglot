@@ -38,16 +38,33 @@ Page {
     Component.onCompleted: openedId = app.bookId
     StackView.onRemoved: if (app.bookId === openedId) app.closeBook()
 
+    // Android's Back inside the reader first (Main.goBack): the practice under the book (its session first), then the
+    // menu; only then does the book close.
+    function backInside() {
+        if (practiceShown) {
+            if (dockLoader.item && dockLoader.item.backInside()) return true
+            practiceShown = false
+            return true
+        }
+        if (chrome) { chrome = false; return true }
+        return false
+    }
+
     // A tablet (or a phone on its side): Show English Alongside goes beside the page, else under it.
     readonly property bool wide: width >= 760
+    // Practice, the Word List and Translate under the book (the owner's request, 2026-11-29: "split some of the screen
+    // with the book, just like on desktop"); beside it on a wide screen.
+    property bool practiceShown: false
 
     BookPage {
         id: book
         objectName: "bookPage"
         anchors.top: parent.top
         anchors.left: parent.left
-        anchors.right: alongsidePanel.visible && reader.wide ? alongsidePanel.left : parent.right
-        anchors.bottom: alongsidePanel.visible && !reader.wide ? alongsidePanel.top : footer.top
+        anchors.right: practiceDock.visible && reader.wide ? practiceDock.left
+                       : alongsidePanel.visible && reader.wide ? alongsidePanel.left : parent.right
+        anchors.bottom: practiceDock.visible && !reader.wide ? practiceDock.top
+                        : alongsidePanel.visible && !reader.wide ? alongsidePanel.top : footer.top
         app: reader.app
         steady: reader.selecting
         onPositionChanged: reader.app.pageMoved(book)
@@ -114,6 +131,35 @@ Page {
             onActiveChanged: if (!active && reader.selecting) {
                 reader.selecting = false
                 if (book.hasSelection) selectionBar.show(reader.pressY)
+            }
+        }
+    }
+
+    // Practice beside the book: the Words screen (Practice, Word List, Translate), docked under the page (beside it on
+    // a wide screen), above English Alongside when both are on.
+    Rectangle {
+        id: practiceDock
+        objectName: "practiceDock"
+        visible: reader.practiceShown
+        color: reader.theme.bg
+        anchors.right: parent.right
+        anchors.bottom: alongsidePanel.visible && !reader.wide ? alongsidePanel.top : footer.top
+        width: reader.wide ? Math.min(420, parent.width * 0.45) : parent.width
+        height: reader.wide ? parent.height - footer.height : Math.round(parent.height * 0.5)
+        z: 2
+        Rectangle { width: reader.wide ? 1 : parent.width; height: reader.wide ? parent.height : 1; color: reader.theme.line; z: 1 }
+        Loader {
+            id: dockLoader
+            anchors.fill: parent
+            anchors.topMargin: reader.wide ? 0 : 1
+            anchors.leftMargin: reader.wide ? 1 : 0
+            active: reader.practiceShown
+            sourceComponent: WordsPage {
+                objectName: "dockedWords"
+                app: reader.app
+                theme: reader.theme
+                docked: true
+                onCloseRequested: reader.practiceShown = false
             }
         }
     }
@@ -189,6 +235,13 @@ Page {
         width: parent.width
         height: 28
         color: reader.theme.bg
+        // The rest of the band opens the menu: always a place for it, also on a full page where every tap on the text
+        // selects a word (Tap a Word to Select It; found on the emulator, 2026-11-30).
+        MouseArea {
+            objectName: "footerMenu"
+            anchors.fill: parent
+            onClicked: reader.chrome = !reader.chrome
+        }
         // "Page 7 of 1,180 · 6 min left in chapter": a tap on it switches to the pages left (and back).
         Label {
             objectName: "footerText"
@@ -227,6 +280,14 @@ Page {
             }
             IconButton { objectName: "contentsButton"; theme: reader.theme; iconName: "toc"; text: qsTr("Contents and Notebook"); onClicked: { nav.tab = 0; nav.open() } }
             IconButton { objectName: "searchButton"; theme: reader.theme; iconName: "search"; text: qsTr("Search This Book"); onClicked: search.open() }
+            IconButton {
+                objectName: "practiceButton"
+                theme: reader.theme
+                iconName: "cards"
+                text: reader.practiceShown ? qsTr("Close Practice") : qsTr("Practice Beside the Book")
+                iconColor: reader.practiceShown ? reader.theme.accent : reader.theme.fg
+                onClicked: { reader.practiceShown = !reader.practiceShown; reader.chrome = false }
+            }
             IconButton {
                 objectName: "bookmarkButton"
                 theme: reader.theme
@@ -335,9 +396,19 @@ Page {
 
     // Sync brought a later place in this book from another device: offered here, at the top (as on the desktop).
     Rectangle {
+        id: syncChip
         objectName: "syncChip"
         z: 5
         visible: (reader.app.syncedPlace.text || "").length > 0
+        // It fades away on its own after a while (the owner's request, 2026-11-30); each place is offered once.
+        opacity: 1
+        onVisibleChanged: if (visible) { fadeChip.stop(); opacity = 1; chipTimer.restart() }
+        Timer { id: chipTimer; interval: 12000; onTriggered: fadeChip.start() }
+        SequentialAnimation {
+            id: fadeChip
+            NumberAnimation { target: syncChip; property: "opacity"; to: 0; duration: 800 }
+            ScriptAction { script: reader.app.dismissSyncedPlace() }
+        }
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.top: book.top
         anchors.topMargin: 8

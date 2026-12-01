@@ -37,7 +37,9 @@
 
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QGraphicsOpacityEffect>
 #include <QListWidget>
+#include <QPropertyAnimation>
 #include <QPlainTextEdit>
 #include <QSaveFile>
 #include <QWidgetAction>
@@ -303,6 +305,14 @@ ReaderView::ReaderView(core::BookEngine* engine, core::Library* library, Setting
     m_syncChip->setFocusPolicy(Qt::NoFocus);
     m_syncChip->hide();
     m_syncChip->setProperty("testId", "syncChip");
+    m_syncChipOpacity = new QGraphicsOpacityEffect(m_syncChip);
+    m_syncChipOpacity->setOpacity(1.0);
+    m_syncChip->setGraphicsEffect(m_syncChipOpacity);
+    m_syncChipFade = new QPropertyAnimation(m_syncChipOpacity, "opacity", this);
+    m_syncChipFade->setDuration(800);
+    m_syncChipFade->setStartValue(1.0);
+    m_syncChipFade->setEndValue(0.0);
+    connect(m_syncChipFade, &QPropertyAnimation::finished, m_syncChip, &QWidget::hide);
     connect(m_syncChip, &QPushButton::clicked, this, [this] {
         m_syncChip->hide();
         if (m_syncTarget.spine >= 0) jumpTo(m_syncTarget);
@@ -651,9 +661,14 @@ void ReaderView::showBook(int bookId, const core::Position& start)
     m_history.clear();
     m_backChip->hide();
     m_syncChip->hide();
+    m_syncOffered.clear();   // a newly opened book: its places may be offered again
     m_note->hide();
     const core::Book* book = m_engine->book();
-    m_title->setText(book ? book->metadata.title : QString());
+    // The library's title (Edit Details… may have changed it), else the file's own.
+    QString title = book ? book->metadata.title : QString();
+    if (m_library && bookId)
+        if (const QString edited = m_library->book(bookId).title; !edited.isEmpty()) title = edited;
+    m_title->setText(title);
     m_toc->setEntries({}, {});
     m_footer->setProgress(0, {});
     m_footer->setMarks({});
@@ -901,6 +916,11 @@ void ReaderView::jumpTo(const core::Position& p)
     placeBackChip();
 }
 
+void ReaderView::setBookTitle(const QString& title)
+{
+    if (!title.isEmpty()) m_title->setText(title);
+}
+
 void ReaderView::offerReturn(const core::SavedPosition& saved)
 {
     core::Position at = saved.position;
@@ -957,13 +977,24 @@ void ReaderView::offerSyncedPosition(const core::SavedPosition& p, const QString
     if (at.spine == here.spine && qAbs(at.offset - here.offset) < 200) return;
     if (ix && page == ix->pageLabel(here)) return;
     if (at < here) return;   // behind the page showing: the furthest place read is the one that counts
+    // Offered once (the owner's report, 2026-11-30: it "asks me continuously"): the same place again, at the next sync,
+    // isn't offered again while the book is open; a place further on is.
+    const QString offered = page.isEmpty() ? QStringLiteral("%1:%2").arg(at.spine).arg(at.offset / 200) : page;
+    if (offered == m_syncOffered) return;
+    m_syncOffered = offered;
     m_syncTarget = at;
     m_syncChip->setText(page.isEmpty() ? tr("Go to the Place Read on %1").arg(device) : tr("Go to Page %1 (Read on %2)").arg(page, device));
     m_syncChip->setToolTip(tr("Where you were reading this book on %1").arg(device));
     m_syncChip->adjustSize();
     m_syncChip->move((m_pages->width() - m_syncChip->width()) / 2, 8);
+    m_syncChipFade->stop();
+    m_syncChipOpacity->setOpacity(1.0);
     m_syncChip->show();
     m_syncChip->raise();
+    // It fades away on its own after a while.
+    QTimer::singleShot(m_syncChipMs, m_syncChip, [this, offered] {
+        if (m_syncChip->isVisible() && m_syncOffered == offered) m_syncChipFade->start();
+    });
 }
 
 void ReaderView::resizeEvent(QResizeEvent* e)

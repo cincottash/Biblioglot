@@ -12,8 +12,13 @@
 #include <QApplication>
 #include <QCollator>
 #include <QComboBox>
+#include <QCursor>
+#include <QMouseEvent>
 #include <QDesktopServices>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QDir>
+#include <QFormLayout>
 #include <QDragEnterEvent>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -557,7 +562,10 @@ LibraryView::LibraryView(core::Library* library, Settings& settings, QWidget* pa
     m_grid->setDragDropMode(QAbstractItemView::DragOnly);
     m_grid->setSelectionMode(QAbstractItemView::ExtendedSelection);
     m_grid->setContextMenuPolicy(Qt::CustomContextMenu);
-    m_grid->setCursor(Qt::PointingHandCursor);
+    // The pointing hand over a book only; the arrow over the space between and after them (the owner's report,
+    // 2026-11-30: "stuck on the index finger pointer" over white space). Set as the mouse moves (eventFilter).
+    m_grid->setMouseTracking(true);
+    m_grid->viewport()->setMouseTracking(true);
     m_grid->setProperty("testId", "grid");
     m_list = new QTreeView;
     m_list->setModel(m_proxy);
@@ -635,7 +643,8 @@ LibraryView::LibraryView(core::Library* library, Settings& settings, QWidget* pa
     });
     auto failures = std::make_shared<QStringList>();
     auto duplicates = std::make_shared<QStringList>();
-    connect(m_importer, &core::Importer::bookRead, this, [this, duplicates](const core::ImportedBook& b) {
+    auto books = std::make_shared<QList<int>>();   // each book this import names, new or already in the library
+    connect(m_importer, &core::Importer::bookRead, this, [this, duplicates, books](const core::ImportedBook& b) {
         if (!m_library) return;
         // A book already in the library (the same file elsewhere, or the same book in another file) isn't added
         // again; when its old file is gone, the library uses this one instead.
@@ -648,22 +657,35 @@ LibraryView::LibraryView(core::Library* library, Settings& settings, QWidget* pa
                 *duplicates << (old.title.isEmpty() ? QFileInfo(b.path).fileName() : old.title);
                 m_library->rememberDuplicate(b.path, dup);
             }
+            *books << dup;
             return;
         }
-        m_library->addBook(b.path, b.meta, b.coverPng, b.contentHash);
+        if (const int id = m_library->addBook(b.path, b.meta, b.coverPng, b.contentHash)) *books << id;
     });
     connect(m_importer, &core::Importer::failed, this, [failures](const QString& path, const QString& message) {
         *failures << QStringLiteral("• %1: %2").arg(QFileInfo(path).fileName(), message);
     });
-    connect(m_importer, &core::Importer::finished, this, [this, failures, duplicates](int read, int bad) {
+    connect(m_importer, &core::Importer::finished, this, [this, failures, duplicates, books](int read, int bad) {
         const int dups = int(duplicates->size());
         const int added = read - dups;
         const bool quiet = m_quietImport;
         m_quietImport = false;
+        const QList<int> named = *books;
+        books->clear();
         // The folder check at start says nothing when nothing changed.
         if (quiet && read == 0 && bad == 0) {
             refresh();
             return;
+        }
+        // Added while a collection is showing: into that collection too, those already in the library included (the
+        // owner's report, 2026-11-30: books "successfully added" to a collection that then showed none).
+        QString intoCollection;
+        if (!quiet && m_library && m_filter.startsWith(QLatin1String("collection:")) && !named.isEmpty()) {
+            const int c = m_filter.mid(11).toInt();
+            for (const core::Collection& col : m_library->collections())
+                if (col.id == c) intoCollection = col.name;
+            if (!intoCollection.isEmpty())
+                for (int id : named) m_library->addToCollection(c, id);
         }
         QString msg = read == 0 && bad == 0 ? tr("No EPUB books were found there.")
                       : quiet               ? count(added, tr("Added %1 new book from your folders."), tr("Added %1 new books from your folders."))
@@ -673,6 +695,8 @@ LibraryView::LibraryView(core::Library* library, Settings& settings, QWidget* pa
                                              tr("%1 were already in the library, so they weren't added again:")) +
                    QLatin1Char(' ') + duplicates->join(QStringLiteral(", "));
         if (bad) msg += QLatin1Char('\n') + count(bad, tr("%1 file couldn't be added:"), tr("%1 files couldn't be added:")) + QLatin1Char('\n') + failures->join(QLatin1Char('\n'));
+        if (!intoCollection.isEmpty())
+            msg += QLatin1Char('\n') + count(int(named.size()), tr("%1 book is in \"%2\" now."), tr("%1 books are in \"%2\" now.")).arg(intoCollection);
         failures->clear();
         duplicates->clear();
         setMessage(msg);
@@ -1081,7 +1105,8 @@ void LibraryView::newCollection()
         if (!id) return tr("There is already a collection called \"%1\".").arg(name.trimmed());
         refresh();
         setFilter(QStringLiteral("collection:%1").arg(id));
-        setMessage(tr("Drag books onto \"%1\" in the side panel to add them.").arg(name.trimmed()));
+        setMessage(tr("Add books to \"%1\": drag them onto it in the side panel, right-click them and choose Add to "
+                      "Collection, or use Add Books… while it's showing.").arg(name.trimmed()));
         return {};
     });
 }
@@ -1130,6 +1155,7 @@ void LibraryView::showBookMenu(const QPoint& globalPos, const QModelIndex& index
         });
     }
     menu.addSeparator();
+    if (ids.size() == 1) menu.addAction(tr("Edit Details…"), this, [this, id] { editDetails(id); });
     if (b->finished()) menu.addAction(tr("Mark as Not Finished"), this, [this, ids] { for (int i : ids) setFinished(i, false); });
     else menu.addAction(tr("Mark as Finished"), this, [this, ids] { for (int i : ids) setFinished(i, true); });
     menu.addAction(tr("Remove from Library"), this, [this, ids] {
@@ -1140,6 +1166,48 @@ void LibraryView::showBookMenu(const QPoint& globalPos, const QModelIndex& index
         refresh();
     });
     menu.exec(globalPos);
+}
+
+QDialog* LibraryView::editDetails(int id)
+{
+    // Edit Details… (the owner's request, 2026-11-30: "change a book's name internally"): the title and author shown in
+    // the library, the reader and on the other devices; the file is never changed.
+    const core::LibraryBook* b = bookById(id);
+    if (!b || !m_library) return nullptr;
+    auto* d = new QDialog(this);
+    d->setAttribute(Qt::WA_DeleteOnClose);
+    d->setWindowTitle(tr("Edit Details"));
+    d->setProperty("testId", "bookDetailsDialog");
+    d->setMinimumWidth(420);
+    auto* form = new QFormLayout(d);
+    auto* title = new QLineEdit(b->title);
+    title->setProperty("testId", "bookTitleEdit");
+    auto* author = new QLineEdit(b->author);
+    author->setProperty("testId", "bookAuthorEdit");
+    form->addRow(tr("Title"), title);
+    form->addRow(tr("Author"), author);
+    auto* note = new QLabel(tr("Shown in the library, the reader and on your other devices. The book's file isn't changed."));
+    note->setObjectName(QStringLiteral("Muted"));
+    note->setWordWrap(true);
+    form->addRow(note);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel);
+    buttons->button(QDialogButtonBox::Save)->setText(tr("Save"));
+    buttons->button(QDialogButtonBox::Save)->setProperty("testId", "bookDetailsSave");
+    buttons->button(QDialogButtonBox::Cancel)->setText(tr("Cancel"));
+    form->addRow(buttons);
+    auto save = buttons->button(QDialogButtonBox::Save);
+    connect(title, &QLineEdit::textChanged, save, [save](const QString& t) { save->setEnabled(!t.trimmed().isEmpty()); });
+    connect(buttons, &QDialogButtonBox::rejected, d, &QDialog::reject);
+    connect(buttons, &QDialogButtonBox::accepted, d, [this, d, id, title, author] {
+        if (!m_library->setDetails(id, title->text(), author->text())) return;
+        refresh();
+        emit detailsChanged(id);
+        d->accept();
+    });
+    d->open();
+    title->setFocus();
+    title->selectAll();
+    return d;
 }
 
 void LibraryView::showCollectionMenu(const QPoint& globalPos, QListWidgetItem* item)
@@ -1198,6 +1266,16 @@ void LibraryView::zoomTo(int pct)
 
 bool LibraryView::eventFilter(QObject* watched, QEvent* e)
 {
+    // The hand over a cover, the arrow elsewhere.
+    if (watched == m_grid->viewport() && (e->type() == QEvent::MouseMove || e->type() == QEvent::Enter || e->type() == QEvent::HoverMove)) {
+        // Where the event says the mouse is (not the system's pointer, which a hover event can lag behind).
+        const QPoint at = e->type() == QEvent::MouseMove ? static_cast<QMouseEvent*>(e)->position().toPoint()
+                          : e->type() == QEvent::Enter   ? static_cast<QEnterEvent*>(e)->position().toPoint()
+                                                         : static_cast<QHoverEvent*>(e)->position().toPoint();
+        const bool onBook = m_grid->indexAt(at).isValid() && m_grid->visualRect(m_grid->indexAt(at)).contains(at);
+        const Qt::CursorShape want = onBook ? Qt::PointingHandCursor : Qt::ArrowCursor;
+        if (m_grid->viewport()->cursor().shape() != want) m_grid->viewport()->setCursor(want);
+    }
     // Ctrl+wheel over the covers: bigger or smaller covers (10 % a step).
     if (watched == m_grid->viewport() && e->type() == QEvent::Wheel) {
         auto* w = static_cast<QWheelEvent*>(e);

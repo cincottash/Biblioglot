@@ -113,7 +113,7 @@ ApplicationWindow {
         modal: true
         title: qsTr("Delete Them Here Too?")
         Label {
-            width: heldDialog.availableWidth
+            width: Math.min(win.width - 32, 420) - 48   // the dialog's width less its padding (not bound to the dialog: a loop)
             wrapMode: Text.Wrap
             color: appTheme.fg
             text: (win.app.sync.held || "") + "\n\n" + qsTr("Delete them on this phone too, or keep them? Kept, they come back on that device. Deleted, they stay in Recently Deleted.")
@@ -151,6 +151,10 @@ ApplicationWindow {
     // the app ("Press Back again to close" after the first). Android 13 and later: MobileApp.handleBack, after any open
     // sheet took its turn. Older Android: Qt closes the window on Back, which lands here.
     function goBack() {
+        // The screen showing steps back inside itself first (the reader's practice dock or menu, a practice session):
+        // Back never leaves a screen, or the app, while there is somewhere to go back to in it (the owner's rule).
+        const current = stack.currentItem
+        if (current && typeof current.backInside === "function" && current.backInside()) return false
         if (stack.depth > 1) {
             stack.pop()
             return false

@@ -19,6 +19,16 @@ Page {
 
     background: Rectangle { color: page.theme.bg }
 
+    // Android's Back on the library (Main.goBack): a title search typed is cleared first; then the app may close.
+    function backInside() {
+        if ((page.app.librarySearch || "").length > 0) {
+            page.app.librarySearch = ""
+            libSearch.focus = false
+            return true
+        }
+        return false
+    }
+
     Dialog {
         id: aboutDialog
         objectName: "aboutDialog"
@@ -242,6 +252,7 @@ Page {
             clip: true
             visible: !page.app.libraryList && page.app.shownBookCount > 0
             model: page.app.books
+            cacheBuffer: Math.round(height)   // a screen of rows made ahead, above and below: none built mid-flick
             readonly property int columns: Math.max(2, Math.floor(width / 150))
             cellWidth: Math.floor(width / columns)
             cellHeight: cellWidth * 1.5 + 64
@@ -280,6 +291,7 @@ Page {
                             anchors.fill: parent
                             visible: tile.hasCover
                             source: tile.hasCover ? "image://covers/" + tile.bookId : ""
+                            asynchronous: true   // read and scaled off the screen's thread: the grid keeps moving
                             fillMode: Image.PreserveAspectFit
                             sourceSize.height: 400
                         }
@@ -363,6 +375,7 @@ Page {
                             anchors.fill: parent
                             visible: row.hasCover
                             source: row.hasCover ? "image://covers/" + row.bookId : ""
+                            asynchronous: true
                             fillMode: Image.PreserveAspectFit
                             sourceSize.height: 120
                         }
@@ -432,6 +445,7 @@ Page {
         MenuItem { text: qsTr("Open"); visible: !bookMenu.missing; height: visible ? implicitHeight : 0; onTriggered: page.app.openBook(page.menuBookId) }
         MenuItem { objectName: "menuLocate"; text: qsTr("Locate File…"); visible: bookMenu.missing; height: visible ? implicitHeight : 0; onTriggered: locatePicker.open() }
         MenuItem { objectName: "menuCollections"; text: qsTr("Collections…"); onTriggered: collectionsDialog.open() }
+        MenuItem { objectName: "menuEditDetails"; text: qsTr("Edit Details…"); onTriggered: detailsDialog.openFor(page.menuBookId) }
         MenuItem {
             objectName: "menuFinished"
             text: bookMenu.finished ? qsTr("Mark as Not Finished") : qsTr("Mark as Finished")
@@ -439,9 +453,53 @@ Page {
         }
         MenuItem { text: qsTr("Remove from Library"); onTriggered: removeDialog.open() }
     }
+    // Edit Details… (the owner's request, 2026-11-30): the title and author shown everywhere; the file isn't changed.
+    Dialog {
+        id: detailsDialog
+        objectName: "detailsDialog"
+        anchors.centerIn: parent
+        width: page.width - 48
+        modal: true
+        title: qsTr("Edit Details")
+        property int bookId: 0
+        function openFor(id) {
+            const d = page.app.bookDetails(id)
+            bookId = id
+            titleField.text = d.title || ""
+            authorField.text = d.author || ""
+            open()
+        }
+        ColumnLayout {
+            width: page.width - 96   // the dialog's width less its padding (not bound to the dialog: a loop)
+            spacing: 6
+            Label { text: qsTr("Title"); color: page.theme.muted; font.pixelSize: page.theme.small }
+            TextField { id: titleField; objectName: "detailsTitle"; Layout.fillWidth: true; color: page.theme.fg }
+            Label { text: qsTr("Author"); color: page.theme.muted; font.pixelSize: page.theme.small }
+            TextField { id: authorField; objectName: "detailsAuthor"; Layout.fillWidth: true; color: page.theme.fg }
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                text: qsTr("Shown in the library, the reader and on your other devices. The book's file isn't changed.")
+                color: page.theme.muted
+                font.pixelSize: page.theme.small
+            }
+        }
+        footer: DialogButtonBox {
+            Button { text: qsTr("Cancel"); flat: true; DialogButtonBox.buttonRole: DialogButtonBox.RejectRole }
+            Button {
+                objectName: "detailsSave"
+                text: qsTr("Save")
+                enabled: titleField.text.trim().length > 0
+                DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
+            }
+        }
+        onAccepted: page.app.setBookDetails(bookId, titleField.text, authorField.text)
+    }
+
     Dialog {
         id: removeDialog
         anchors.centerIn: parent
+        width: page.width - 48   // set: the wrapped text and the dialog's width no longer wait on each other
         modal: true
         title: qsTr("Remove “%1”?").arg(page.menuBookTitle)
         standardButtons: Dialog.Cancel | Dialog.Ok
