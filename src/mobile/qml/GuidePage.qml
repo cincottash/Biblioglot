@@ -27,7 +27,7 @@ Page {
     readonly property var sections: [
         { title: qsTr("Your Books"), lines: [
             qsTr("Tap Add Book and choose a book on this phone: EPUB, Kindle (MOBI, AZW3), FB2, comics (CBZ), text and more. Books with DRM can't be opened."),
-            qsTr("Tap a book to read it; press and hold it for its menu: Collections, Mark as Finished, Remove from Library."),
+            qsTr("Tap a book to read it; press and hold it for its menu: Collections, Edit Details, Mark as Finished, Mark as Unread, Remove from Library."),
             qsTr("Above the books: Search Title or Author, the filter (Reading, Finished, a language, a collection) and the order. The icon beside the search shows covers or a list."),
             qsTr("Continue Reading opens the book you read last where you left it.") ] },
         { title: qsTr("Reading"), lines: [

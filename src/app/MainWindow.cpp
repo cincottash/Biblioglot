@@ -196,6 +196,7 @@ MainWindow::MainWindow(Settings& settings, core::Library* library, bool interact
         }
         syncIfAutomatic();
     });
+    connect(m_start, &LibraryView::markedUnread, this, &MainWindow::syncIfAutomatic);
     // The library's folders: books put there since the last start are added (quietly when there are none).
     if (interactive) QTimer::singleShot(400, m_start, &LibraryView::checkFolders);
     m_start->setPrompt([this](const QString& title, const QString& placeholder, std::function<QString(const QString&)> accept) {

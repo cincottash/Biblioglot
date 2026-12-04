@@ -1081,6 +1081,24 @@ void MobileApp::setFinished(int bookId, bool finished)
 
 bool MobileApp::isFinished(int bookId) const { return m_library && m_library->book(bookId).finished(); }
 
+bool MobileApp::isStarted(int bookId) const
+{
+    if (!m_library) return false;
+    const core::LibraryBook b = m_library->book(bookId);
+    return b.started() || b.finished();
+}
+
+bool MobileApp::markUnread(int bookId)
+{
+    // Mark as Unread (the owner's request, 2026-12-04): the place in it forgotten here and, at the next sync, on the
+    // other devices. Highlights, notes, bookmarks, words and the reading time stay. Never the book being read.
+    if (!m_library || (isReading() && bookId == m_bookId) || !m_library->markUnread(bookId)) return false;
+    haptic(QStringLiteral("confirm"));
+    refreshLibrary();
+    syncIfAutomatic();
+    return true;
+}
+
 QVariantMap MobileApp::bookDetails(int bookId) const
 {
     if (!m_library) return {};

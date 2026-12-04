@@ -43,7 +43,7 @@ QString asciiLower(const QString& s)
 QString key(const QStringList& parts) { return parts.join(kSep); }
 
 // The columns copied as they are, per kind of record (the key and the links to other records are handled apart).
-const QStringList kBookCols{"identifier", "title", "author", "language", "added", "last_opened", "finished", "details_edited"};
+const QStringList kBookCols{"identifier", "title", "author", "language", "added", "last_opened", "finished", "details_edited", "unread_at"};
 const QStringList kPositionCols{"spine", "offset", "cfi", "progress", "updated", "page_label", "page_count"};
 const QStringList kAnnotationCols{"kind", "spine", "sel_start", "sel_end", "cfi", "text", "color", "note", "page_label",
                                   "chapter", "created", "modified"};
@@ -837,12 +837,25 @@ MergeResult SyncEngine::merge(const QByteArray& file)
             if (ins.exec()) bookIds.insert(hash, ins.lastInsertId().toInt());
             else if (sqlError.isEmpty()) sqlError = ins.lastError().text();
         } else if (action == 2) {
+            // The later of the two "marked unread" times stays: a newer edit elsewhere (opened there, renamed) that
+            // never heard of the mark doesn't undo it.
+            QString ownUnread;
+            {
+                QSqlQuery u(db);
+                u.prepare(QStringLiteral("SELECT COALESCE(unread_at, '') FROM books WHERE id=?"));
+                u.addBindValue(bid);
+                if (u.exec() && u.next()) ownUnread = u.value(0).toString();
+            }
             QSqlQuery up(db);
             up.prepare(QStringLiteral("UPDATE books SET %1, sync_modified=? WHERE id=?").arg(assignments(kBookCols)));
             bindColumns(up, o, kBookCols);
             up.addBindValue(m);
             up.addBindValue(bid);
             if (!up.exec() && sqlError.isEmpty()) sqlError = up.lastError().text();
+            // Kept as a change of this device's (a newer change time), so the mark goes back to that device too.
+            if (!ownUnread.isEmpty())
+                exec(s, QStringLiteral("UPDATE books SET unread_at=?, sync_modified=%1 WHERE id=? AND COALESCE(unread_at, '') < ?").arg(kNow),
+                     {ownUnread, bid, ownUnread});
         }
         count(action);
     }
@@ -882,7 +895,11 @@ MergeResult SyncEngine::merge(const QByteArray& file)
     }
 
     // 4. Where each device read each book: kept per device, never over this device's own place (placeToOpen chooses).
-    //    A file carries the places it knows of the other devices too ("by"), so they travel through it.
+    //    A file carries the places it knows of the other devices too ("by"), so they travel through it. A place read
+    //    before the book was marked unread (on any device) isn't taken.
+    QHash<int, QString> unreadAt;
+    if (q.exec(QStringLiteral("SELECT id, unread_at FROM books WHERE COALESCE(unread_at, '')<>''")))
+        while (q.next()) unreadAt.insert(q.value(0).toInt(), q.value(1).toString());
     for (const QJsonValue& v : obj("positions")) {
         const QJsonObject o = v.toObject();
         const QString hash = o.value(QStringLiteral("book")).toString(), m = o.value(QStringLiteral("m")).toString();
@@ -890,6 +907,7 @@ MergeResult SyncEngine::merge(const QByteArray& file)
         QString by = o.value(QStringLiteral("by")).toString();
         if (by.isEmpty()) by = from.id;
         if (!bid || by == me) continue;   // this device's own place is this device's to say
+        if (unreadAt.contains(bid) && m <= unreadAt.value(bid)) continue;
         QString modified;
         const bool exists = find(QStringLiteral("SELECT book_id, sync_modified FROM positions_remote WHERE device=? AND book_id=?"), {by, bid}, nullptr,
                                  &modified);
@@ -1084,6 +1102,8 @@ MergeResult SyncEngine::merge(const QByteArray& file)
     exec(s, QStringLiteral("INSERT INTO sync_devices (device_id, name, platform, written, merged) VALUES (?,?,?,?,?) ON CONFLICT(device_id) DO UPDATE SET "
                            "name=excluded.name, platform=excluded.platform, written=excluded.written, merged=excluded.merged"),
          {from.id, from.name, from.platform, root.value(QStringLiteral("written")).toString(), stamp()});
+    // A book marked unread there: this device's places in it from before are forgotten too.
+    Library::forgetPlacesBeforeUnread(db);
     q.exec(QStringLiteral("UPDATE sync_state SET applying=0, merging='' WHERE id=1"));
 
     if (!sqlError.isEmpty()) {
