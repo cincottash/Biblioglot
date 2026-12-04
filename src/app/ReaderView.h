@@ -113,6 +113,11 @@ public:
     // Sync brought a newer place in this book from another device: a chip at the top of the page offers it ("Go to
     // Page 52, Read on Galaxy"); nothing moves on its own. Hidden when the place is the one showing.
     void offerSyncedPosition(const core::SavedPosition& p, const QString& device);
+    // A place moved to and not saved yet (it is saved shortly after each move) is saved now.
+    void savePendingPlace();
+    // The app is back after a while away: as if the book was opened again, a later place read on another device
+    // meanwhile is gone to when the sync brings it (offerSyncedPosition), not only offered.
+    void cameBack();
     QPushButton* syncChip() const { return m_syncChip; }
     // How long the chip stays before it fades away (the owner's request, 2026-11-30).
     static constexpr int kSyncChipMs = 12000;
@@ -254,6 +259,7 @@ signals:
     void translationSettingsRequested();
     void wordLogged();
     void recentlyDeletedRequested();   // the Notebook's Recently Deleted
+    void placeSaved();   // a new place read or jumped to was saved (the other devices get it soon)
 
 protected:
     void resizeEvent(QResizeEvent*) override;
@@ -359,6 +365,8 @@ private:
     int m_syncChipMs = kSyncChipMs;
     core::Position m_syncTarget{-1, 0};
     core::Position m_savedAt{-1, 0};   // the place saved last (or opened at)
+    core::Position m_openedAt{-1, 0};  // the place the book opened at
+    bool m_movedSinceOpen = false;     // a page turned or another place since: a later place arriving is offered, not gone to
     NotePopup* m_note;
     TranslationPopup* m_translate;
     DictionaryPopup* m_dictCard;

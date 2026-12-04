@@ -317,6 +317,30 @@ MainWindow::MainWindow(Settings& settings, core::Library* library, bool interact
     m_syncTimer->setInterval(kSyncEveryMs);
     connect(m_syncTimer, &QTimer::timeout, this, &MainWindow::syncIfAutomatic);
     m_syncTimer->start();
+    // The place read goes to the other devices soon after the reading stops, not at the next 5 minutes (the owner's
+    // report, 2026-12-04: read on the computer, then the phone didn't open at the newest page), and at once when the
+    // app is left (another program, the screen locked) with a place not sent yet.
+    m_placeSyncTimer = new QTimer(this);
+    m_placeSyncTimer->setSingleShot(true);
+    m_placeSyncTimer->setInterval(kPlaceSyncMs);
+    connect(m_placeSyncTimer, &QTimer::timeout, this, &MainWindow::syncIfAutomatic);
+    connect(m_reader, &ReaderView::placeSaved, m_placeSyncTimer, qOverload<>(&QTimer::start));
+    // Back after a while away (reading on the phone, say): a sync at once, and a later place read elsewhere meanwhile is
+    // gone to, as when the book opens.
+    connect(qApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
+        if (state == Qt::ApplicationActive) {
+            const bool wasAway = m_awaySince.isValid() && m_awaySince.elapsed() >= m_awayMs;
+            m_awaySince.invalidate();
+            if (!wasAway) return;
+            if (isReading()) m_reader->cameBack();
+            syncIfAutomatic();
+            return;
+        }
+        if (!m_awaySince.isValid()) m_awaySince.start();
+        if (!isReading()) return;
+        m_reader->savePendingPlace();
+        if (m_placeSyncTimer->isActive()) syncIfAutomatic();
+    });
     connect(this, &MainWindow::bookShown, this, &MainWindow::syncIfAutomatic);
     if (m_interactive) QTimer::singleShot(3000, this, &MainWindow::syncIfAutomatic);
 
@@ -1198,6 +1222,7 @@ void MainWindow::saveSettingsNow()
 
 void MainWindow::syncIfAutomatic()
 {
+    if (m_placeSyncTimer) m_placeSyncTimer->stop();   // the places saved so far go with this sync
     if (m_sync && m_googleAccount && m_googleAccount->signedIn() && m_settings.syncAuto) m_sync->syncNow();
 }
 

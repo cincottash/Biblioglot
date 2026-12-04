@@ -264,6 +264,10 @@ public:
     Q_INVOKABLE int restoreAllDeleted();
     // Pages turned forward since the last jump: a place counts as read (and goes to the other devices) after two.
     static constexpr int kTurnsToRead = 2;
+    // Away this long (the app in the background, the screen off), the open book counts as opened again for a later
+    // place arriving from another device: gone to, not only offered.
+    static constexpr qint64 kAwayMs = 60 * 1000;
+    void setAwayMsForTests(qint64 ms) { m_awayMs = ms; }
     int turnsHere() const { return m_turnsHere; }
     core::SyncController* syncController() const { return m_sync; }
     core::BookFiles* bookFiles() const { return m_bookFiles; }
@@ -673,6 +677,10 @@ private:
     double m_progress = 0;
     core::Position m_start, m_position;
     core::Position m_savedAt{-1, 0};     // the place saved last (or opened at): only a move from it is saved
+    bool m_movedSinceOpen = false;       // a page turned or a jump since the book opened (a later place arriving moves
+                                         // the book there until then; offered after), or since the app came back
+    QElapsedTimer m_awaySince;           // the app in the background (or the screen off) since
+    qint64 m_awayMs = kAwayMs;
     core::Position m_screenEnd{-1, 0};   // the end of what the screen shows (two pages side by side: both)
     core::Position m_screenStart{-1, 0};
     QTimer m_alongsideTimer;             // a quick run of page turns asks once, for the page it stops on

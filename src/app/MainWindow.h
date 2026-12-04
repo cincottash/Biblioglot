@@ -8,6 +8,7 @@
 
 #include "core/position/Position.h"
 
+#include <QElapsedTimer>
 #include <QMainWindow>
 #include <QPointer>
 
@@ -162,7 +163,8 @@ public:
     class KindleImportDialog* kindleDialog() const;
 
     // Sync (Settings > Sync): the Google account, the app folder in its Drive, and the sync itself. A sync starts on
-    // its own (Sync Automatically) at the start, when a book opens or closes, every 5 minutes and on closing.
+    // its own (Sync Automatically) at the start, when a book opens or closes, every 5 minutes, soon after the
+    // place read changes (kPlaceSyncMs; at once when the app is left) and on closing.
     core::google::DesktopSignIn* googleAccount() const { return m_googleAccount; }
     core::SyncController* sync() const { return m_sync; }
     core::BookFiles* bookFiles() const { return m_bookFiles; }
@@ -170,6 +172,12 @@ public:
     // Where Sign In With Google opens Google's page (the browser; tests answer it themselves).
     void setBrowserForTests(std::function<void(const QUrl&)> open) { m_openBrowser = std::move(open); }
     static constexpr int kSyncEveryMs = 5 * 60 * 1000;
+    // A new place saved goes to the other devices this long after the last one (sooner when the app is left).
+    static constexpr int kPlaceSyncMs = 15 * 1000;
+    QTimer* placeSyncTimer() const { return m_placeSyncTimer; }
+    // Away this long (another program in front, the screen locked), coming back syncs and counts as opening the book.
+    static constexpr qint64 kAwayMs = 60 * 1000;
+    void setAwayMsForTests(qint64 ms) { m_awayMs = ms; }
     // Recently Deleted (File > Recently Deleted…, the Notebook, Settings > Sync).
     void showRecentlyDeleted();
     class RecentlyDeletedDialog* recentlyDeleted() const;
@@ -186,6 +194,9 @@ private:
     core::SyncController* m_sync = nullptr;
     core::BookFiles* m_bookFiles = nullptr;
     QTimer* m_syncTimer = nullptr;
+    QTimer* m_placeSyncTimer = nullptr;   // pending while a place saved hasn't gone to the other devices
+    QElapsedTimer m_awaySince;            // the app not in front since
+    qint64 m_awayMs = kAwayMs;
     std::function<void(const QUrl&)> m_openBrowser;
 
     Settings& m_settings;

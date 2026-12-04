@@ -769,6 +769,16 @@ void MobileApp::onSynced(const core::sync::MergeResult& r)
     const QString offered = page.isEmpty() ? QStringLiteral("%1:%2").arg(at.spine).arg(at.offset / 200) : page;
     if (offered == m_syncedOffered) return;
     m_syncedOffered = offered;
+    if (!m_movedSinceOpen) {
+        // Nothing turned or jumped to since the book opened: it goes there, as it would have opened there had the sync
+        // come first (the owner's report, 2026-12-04); the page it opened at is Back to Page …
+        jumpTo(at);
+        m_turnsHere = kTurnsToRead;   // a place read (on that device), as when a book opens there
+        m_savedAt = at;               // not news to send back until the reader moves on from it
+        dismissSyncedPlace();
+        setMessage(page.isEmpty() ? tr("Moved to the place read on %1.").arg(device) : tr("Moved to page %1, read on %2.").arg(page, device));
+        return;
+    }
     m_syncedTarget = at;
     m_syncedPlace = QVariantMap{{QStringLiteral("text"), page.isEmpty() ? tr("Go to the Place Read on %1").arg(device)
                                                                          : tr("Go to Page %1 (Read on %2)").arg(page, device)}};
@@ -1532,7 +1542,9 @@ void MobileApp::onOpened()
         if (back.spine >= int(book->spine.size()) || back == m_start) back = {-1, 0};
     }
     // Opened for Show in Book (the Word List): at the word, then the word selected once the page is there.
+    m_movedSinceOpen = false;
     if (m_pendingWord.bookId == m_bookId && m_pendingWord.spine >= 0 && m_pendingWord.spine < int(book->spine.size())) {
+        m_movedSinceOpen = true;   // opened at the word on purpose: a place arriving from another device is offered
         m_turnsHere = 0;
         back = {-1, 0};
         core::Position p{m_pendingWord.spine, m_pendingWord.start};
@@ -1651,6 +1663,7 @@ void MobileApp::pageMoved(QObject* object)
     creditReading(page->lastMoveWasTurn() && before < page->position(),
                   m_screenEnd.spine == m_screenStart.spine ? qMax(0, m_screenEnd.offset - m_screenStart.offset) : 0);
     if (page->lastMoveWasTurn() && before < page->position()) ++m_turnsHere;   // reading here
+    if (page->lastMoveWasTurn() && before != page->position()) m_movedSinceOpen = true;
     m_position = page->position();
     m_screenStart = page->screenStart();
     m_screenEnd = page->screenEnd();
@@ -1713,9 +1726,17 @@ void MobileApp::setAppActive(bool active)
         flushReading();
         m_readingMark = 0;
         savePosition();
+        m_awaySince.start();
     } else if (m_bookId) {
         m_readingMark = readingNow();
+        // Back after a while (the book left open): as if opened again, a later place read elsewhere meanwhile moves the
+        // book there when the sync brings it (the owner's report, 2026-12-04).
+        if (m_awaySince.isValid() && m_awaySince.elapsed() >= m_awayMs) {
+            m_movedSinceOpen = false;
+            m_syncedOffered.clear();
+        }
     }
+    if (active) m_awaySince.invalidate();
     // Sync: what was read elsewhere arrives when the app comes back; what was read here leaves when it goes.
     syncIfAutomatic();
 }
@@ -3497,6 +3518,7 @@ void MobileApp::goToContents(int index)
 void MobileApp::jumpTo(const core::Position& p)
 {
     if (!m_bookId) return;
+    m_movedSinceOpen = true;
     if (p != m_position) {
         m_history.push_back(m_position);
         if (m_history.size() > 50) m_history.erase(m_history.begin());
@@ -3526,6 +3548,7 @@ void MobileApp::goBack()
     const core::Position p = m_history.back();
     m_history.pop_back();
     emit historyChanged();
+    m_movedSinceOpen = true;
     m_turnsHere = 0;   // a place to read on from once pages are turned (it may have been a jump too)
     emit jumpRequested(p.spine, p.offset);
 }
