@@ -164,6 +164,11 @@ bool installGuards(QSqlDatabase& db, QString* error)
                             "SELECT sync_device, book_id, %1, sync_modified FROM positions WHERE sync_device<>''")
                  .arg(columns(kPositionCols))))
         return false;
+    // When each one arrived here (this device's clock): a place read elsewhere that arrives after this device read on
+    // without it is still news (placeToOpen). Empty for those that came before: their read time counts.
+    if (!hasColumn(db, QStringLiteral("positions_remote"), QStringLiteral("received")) &&
+        !run(QStringLiteral("ALTER TABLE positions_remote ADD COLUMN received TEXT NOT NULL DEFAULT ''")))
+        return false;
 
     // Who deleted it (a sync: that device) and in which sync.
     const QString by = QStringLiteral("(SELECT CASE WHEN applying<>0 THEN merging ELSE '' END FROM sync_state WHERE id=1)");
@@ -914,8 +919,8 @@ MergeResult SyncEngine::merge(const QByteArray& file)
         const int action = exists ? (m > modified ? 2 : 0) : 1;
         if (action) {
             QSqlQuery up(db);
-            up.prepare(QStringLiteral("INSERT OR REPLACE INTO positions_remote (device, book_id, sync_modified, %1) VALUES (?,?,?,%2)")
-                           .arg(columns(kPositionCols), marks(int(kPositionCols.size()))));
+            up.prepare(QStringLiteral("INSERT OR REPLACE INTO positions_remote (device, book_id, sync_modified, %1, received) VALUES (?,?,?,%2,%3)")
+                           .arg(columns(kPositionCols), marks(int(kPositionCols.size())), kNow));
             up.addBindValue(by);
             up.addBindValue(bid);
             up.addBindValue(m);
@@ -1466,11 +1471,14 @@ PlaceChoice placeToOpen(const Library* library, int bookId)
         hasJump = true;
     }
     // The other devices' places read: the furthest one read since this device read (the furthest of all when it
-    // never read here), and the furthest one read since this device was last here at all.
+    // never read here), and the furthest one read since this device was last here at all. "Since" counts from when it
+    // was read there or, when later, from when it arrived here: a place that arrives after this device read on without
+    // it (the sync came late, or the other device sent it late) is news all the same (the owner's report, 2026-12-04:
+    // read on the computer, then the phone opened "not at the newest page", without offering it either).
     SavedPosition furthest, furthestSinceLast;
     QString furthestDevice, sinceLastDevice;
     bool hasFurthest = false, hasSinceLast = false;
-    q.prepare(QStringLiteral("SELECT %1, r.sync_modified, COALESCE(NULLIF(d.name, ''), r.device) FROM positions_remote r "
+    q.prepare(QStringLiteral("SELECT %1, MAX(r.sync_modified, COALESCE(r.received, '')), COALESCE(NULLIF(d.name, ''), r.device) FROM positions_remote r "
                              "LEFT JOIN sync_devices d ON d.device_id=r.device WHERE r.book_id=? AND r.device<>(SELECT device_id FROM sync_state WHERE id=1)")
                   .arg(QStringLiteral("r.spine, r.offset, r.cfi, r.progress, COALESCE(r.page_label, ''), COALESCE(r.page_count, '')")));
     q.addBindValue(bookId);

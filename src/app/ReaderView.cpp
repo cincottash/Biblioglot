@@ -685,6 +685,8 @@ void ReaderView::showBook(int bookId, const core::Position& start)
     m_pages->setRightToLeft(pagesRightToLeft());
     m_lastShown = start;
     m_savedAt = start;   // the place it opened at: not saved again until the reader moves
+    m_openedAt = start;
+    m_movedSinceOpen = false;
     m_turnsHere = kTurnsToRead;   // opened where it was read: reading on from there
     m_sinceTurn.start();
     m_pages->setPosition(start);
@@ -841,6 +843,7 @@ void ReaderView::onPositionChanged(const core::Position& p, bool byTurn)
     // Reading statistics: the time on the page just left, and a page read when it was a forward turn.
     creditReading(byTurn && m_lastShown < p, m_lastScreenChars);
     if (byTurn && m_lastShown < p) ++m_turnsHere;   // reading here: the place counts as read after a few turns
+    if (byTurn || p != m_openedAt) m_movedSinceOpen = true;
     if (m_bilingual->isVisible()) m_bilingualTimer.start();
     m_sinceTurn.restart();
     m_lastShown = p;
@@ -901,6 +904,21 @@ void ReaderView::savePosition()
         s.pageCount = ix->lastPageLabel();
     }
     m_library->savePosition(m_bookId, s);
+    emit placeSaved();
+}
+
+void ReaderView::cameBack()
+{
+    if (!m_bookId) return;
+    m_movedSinceOpen = false;
+    m_syncOffered.clear();
+}
+
+void ReaderView::savePendingPlace()
+{
+    if (!m_saveTimer.isActive()) return;
+    m_saveTimer.stop();
+    savePosition();
 }
 
 void ReaderView::jumpTo(const core::Position& p)
@@ -982,9 +1000,20 @@ void ReaderView::offerSyncedPosition(const core::SavedPosition& p, const QString
     const QString offered = page.isEmpty() ? QStringLiteral("%1:%2").arg(at.spine).arg(at.offset / 200) : page;
     if (offered == m_syncOffered) return;
     m_syncOffered = offered;
-    m_syncTarget = at;
-    m_syncChip->setText(page.isEmpty() ? tr("Go to the Place Read on %1").arg(device) : tr("Go to Page %1 (Read on %2)").arg(page, device));
-    m_syncChip->setToolTip(tr("Where you were reading this book on %1").arg(device));
+    if (!m_movedSinceOpen) {
+        // Nothing turned or jumped to since the book opened: it goes there, as it would have opened there had the sync
+        // come first (the owner's report, 2026-12-04); the page it opened at is Back to Page …
+        jumpTo(at);
+        m_turnsHere = kTurnsToRead;   // a place read (on that device), as when a book opens there
+        m_savedAt = at;               // not news to send back until the reader moves on from it
+        m_syncTarget = {-1, 0};
+        m_syncChip->setText(page.isEmpty() ? tr("Moved to the Place Read on %1").arg(device) : tr("Moved to Page %1 (Read on %2)").arg(page, device));
+        m_syncChip->setToolTip(tr("Where you were reading this book on %1. Back to Page … returns to the page it opened at.").arg(device));
+    } else {
+        m_syncTarget = at;
+        m_syncChip->setText(page.isEmpty() ? tr("Go to the Place Read on %1").arg(device) : tr("Go to Page %1 (Read on %2)").arg(page, device));
+        m_syncChip->setToolTip(tr("Where you were reading this book on %1").arg(device));
+    }
     m_syncChip->adjustSize();
     m_syncChip->move((m_pages->width() - m_syncChip->width()) / 2, 8);
     m_syncChipFade->stop();
