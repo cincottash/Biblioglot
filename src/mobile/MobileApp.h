@@ -302,6 +302,9 @@ public:
     Q_INVOKABLE QVariantMap bookDetails(int bookId) const;
     Q_INVOKABLE bool setBookDetails(int bookId, const QString& title, const QString& author);
     Q_INVOKABLE bool isFinished(int bookId) const;
+    Q_INVOKABLE bool isStarted(int bookId) const;   // opened, read in, or finished: it can be marked unread
+    // Mark as Unread: not finished, never opened, its place forgotten (also on the other devices); false for the book open.
+    Q_INVOKABLE bool markUnread(int bookId);
     Q_INVOKABLE bool isMissing(int bookId) const;      // the book's file isn't there any more
     Q_INVOKABLE void locateBook(int bookId, const QUrl& url);   // the file picked again: copied in, the place kept
 

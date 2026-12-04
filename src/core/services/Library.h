@@ -13,6 +13,8 @@
 #include <QSet>
 #include <QString>
 
+class QSqlDatabase;
+
 namespace core {
 
 struct BookMetadata;
@@ -79,6 +81,11 @@ public:
     bool removeBook(int bookId);                        // from the library only; the file is never touched
     bool setPath(int bookId, const QString& path);      // after the file was moved (Locate…)
     void setFinished(int bookId, bool finished);
+    // Mark as Unread (the owner's request, 2026-12-04): not finished, never opened, every place in it forgotten (on the
+    // other devices too, at the next sync). Highlights, notes, bookmarks, words and the reading time stay.
+    bool markUnread(int bookId);
+    // The places read before their book was marked unread, from any device: deleted (after a sync brings the mark).
+    static void forgetPlacesBeforeUnread(QSqlDatabase& db);
     // Edit Details… (the owner's request, 2026-11-30): the title and author shown everywhere, kept over the file's
     // own when it is opened again, and sent to the other devices. False for an empty title.
     bool setDetails(int bookId, const QString& title, const QString& author);

@@ -17,7 +17,7 @@ namespace core {
 
 namespace {
 
-constexpr int kSchemaVersion = 12;
+constexpr int kSchemaVersion = 13;
 
 QString nowIso() { return QDateTime::currentDateTimeUtc().toString(Qt::ISODate); }
 
@@ -224,6 +224,14 @@ bool Library::open(const QString& databaseFile, QString* error)
         if (q.exec(QStringLiteral("PRAGMA table_info(books)")))
             while (q.next()) has = has || q.value(1).toString() == QLatin1String("details_edited");
         if (!has && !run("ALTER TABLE books ADD COLUMN details_edited INTEGER DEFAULT 0")) return false;
+    }
+    if (version < 13) {
+        // Mark as Unread (the owner's request, 2026-12-04): when the book was marked unread (a change time, Sync's
+        // format). Every place read before it is forgotten, here and on the other devices. Empty or NULL: never.
+        bool has = false;
+        if (q.exec(QStringLiteral("PRAGMA table_info(books)")))
+            while (q.next()) has = has || q.value(1).toString() == QLatin1String("unread_at");
+        if (!has && !run("ALTER TABLE books ADD COLUMN unread_at TEXT DEFAULT ''")) return false;
     }
     if (version < kSchemaVersion) q.exec(QStringLiteral("PRAGMA user_version=%1").arg(kSchemaVersion));
     sync::resetApplying(db);
@@ -459,6 +467,37 @@ void Library::setFinished(int bookId, bool finished)
     q.addBindValue(finished ? 1 : 0);
     q.addBindValue(bookId);
     q.exec();
+}
+
+bool Library::markUnread(int bookId)
+{
+    // Mark as Unread: not finished, never opened, and no place in it any more (this device's, and the places of the
+    // other devices it knows of). The time travels with the book (Sync), so the other devices forget theirs too.
+    // Highlights, notes, bookmarks, words and the reading time stay.
+    if (!m_open || bookId <= 0) return false;
+    QSqlDatabase db = QSqlDatabase::database(m_connection);
+    db.transaction();
+    QSqlQuery q(db);
+    q.prepare(QStringLiteral("UPDATE books SET finished=0, last_opened=NULL, unread_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?"));
+    q.addBindValue(bookId);
+    if (!q.exec() || q.numRowsAffected() != 1) {
+        db.rollback();
+        return false;
+    }
+    forgetPlacesBeforeUnread(db);
+    db.commit();
+    return true;
+}
+
+void Library::forgetPlacesBeforeUnread(QSqlDatabase& db)
+{
+    // The places read (or jumped to) before a book was marked unread, on any device: gone. A place read since stays.
+    QSqlQuery q(db);
+    const QString unreadAt = QStringLiteral("(SELECT COALESCE(b.unread_at, '') FROM books b WHERE b.id=%1.book_id)");
+    for (const auto& [table, time] : {std::pair{QStringLiteral("positions"), QStringLiteral("sync_modified")},
+                                      std::pair{QStringLiteral("positions_jump"), QStringLiteral("updated")},
+                                      std::pair{QStringLiteral("positions_remote"), QStringLiteral("sync_modified")}})
+        q.exec(QStringLiteral("DELETE FROM %1 WHERE %2<>'' AND %3 <= %2").arg(table, unreadAt.arg(table), time));
 }
 
 void Library::savePosition(int bookId, const SavedPosition& pos)

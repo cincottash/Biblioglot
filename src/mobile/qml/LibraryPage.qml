@@ -435,6 +435,7 @@ Page {
         menuBookTitle = title
         bookMenu.missing = page.app.isMissing(id)
         bookMenu.finished = page.app.isFinished(id)
+        bookMenu.started = page.app.isStarted(id)
         bookMenu.popup()
     }
     Menu {
@@ -442,6 +443,7 @@ Page {
         objectName: "bookMenu"
         property bool missing: false
         property bool finished: false
+        property bool started: false
         MenuItem { text: qsTr("Open"); visible: !bookMenu.missing; height: visible ? implicitHeight : 0; onTriggered: page.app.openBook(page.menuBookId) }
         MenuItem { objectName: "menuLocate"; text: qsTr("Locate File…"); visible: bookMenu.missing; height: visible ? implicitHeight : 0; onTriggered: locatePicker.open() }
         MenuItem { objectName: "menuCollections"; text: qsTr("Collections…"); onTriggered: collectionsDialog.open() }
@@ -451,7 +453,30 @@ Page {
             text: bookMenu.finished ? qsTr("Mark as Not Finished") : qsTr("Mark as Finished")
             onTriggered: page.app.setFinished(page.menuBookId, !bookMenu.finished)
         }
+        // Mark as Unread (the owner's request, 2026-12-04): for a book opened, read in or finished; asked first.
+        MenuItem {
+            objectName: "menuUnread"
+            text: qsTr("Mark as Unread")
+            visible: bookMenu.started
+            height: visible ? implicitHeight : 0
+            onTriggered: unreadDialog.open()
+        }
         MenuItem { text: qsTr("Remove from Library"); onTriggered: removeDialog.open() }
+    }
+    Dialog {
+        id: unreadDialog
+        objectName: "unreadDialog"
+        anchors.centerIn: parent
+        width: page.width - 48   // set: the wrapped text and the dialog's width no longer wait on each other
+        modal: true
+        title: qsTr("Mark “%1” as Unread?").arg(page.menuBookTitle)
+        standardButtons: Dialog.Cancel | Dialog.Ok
+        Label {
+            text: qsTr("The place reached is forgotten, on your other devices too. Highlights, notes, bookmarks, words and reading time stay.")
+            wrapMode: Text.Wrap
+            width: page.width - 96
+        }
+        onAccepted: page.app.markUnread(page.menuBookId)
     }
     // Edit Details… (the owner's request, 2026-11-30): the title and author shown everywhere; the file isn't changed.
     Dialog {

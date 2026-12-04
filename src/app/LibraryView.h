@@ -78,6 +78,8 @@ public:
     void removeBook(int id);
     void addToCollection(int collectionId, const QList<int>& bookIds);
     void setFinished(int id, bool finished);
+    // Mark as Unread (the book's menu, for a book started or finished): asks first; false when not done.
+    bool markUnread(const QList<int>& ids);
     // Edit Details… (the book's menu): a dialog for its title and author (returned for tests; it deletes itself).
     class QDialog* editDetails(int id);
     // Cover size, in % (50..250): Ctrl+wheel over the covers, or Ctrl+= and Ctrl+-. The covers re-flow to fit.
@@ -96,6 +98,7 @@ signals:
     void settingsLinkClicked();
     void settingsChanged();   // a library setting changed (the settings file needs saving)
     void detailsChanged(int bookId);   // its title or author edited: the window title and the next sync
+    void markedUnread();               // books marked unread: the next sync tells the other devices
 
 protected:
     void dragEnterEvent(QDragEnterEvent*) override;

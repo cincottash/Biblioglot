@@ -1049,6 +1049,22 @@ void LibraryView::setFinished(int id, bool finished)
     refresh();
 }
 
+bool LibraryView::markUnread(const QList<int>& ids)
+{
+    // Mark as Unread (the owner's request, 2026-12-04): asked first, as the place in the book is forgotten everywhere.
+    if (!m_library || ids.isEmpty()) return false;
+    const QString what = ids.size() == 1 ? tr("\"%1\"").arg(bookById(ids.first()) ? bookById(ids.first())->title : QString())
+                                         : count(int(ids.size()), tr("%1 book"), tr("%1 books"));
+    if (m_confirm && !m_confirm(tr("Mark as Unread"),
+                                tr("Mark %1 as unread? The place reached is forgotten, on your other devices too. Highlights, notes, "
+                                   "bookmarks, words and reading time stay.").arg(what)))
+        return false;
+    for (int i : ids) m_library->markUnread(i);
+    refresh();
+    emit markedUnread();
+    return true;
+}
+
 void LibraryView::addBooks(const QStringList& filesOrFolders)
 {
     if (filesOrFolders.isEmpty()) return;
@@ -1158,6 +1174,7 @@ void LibraryView::showBookMenu(const QPoint& globalPos, const QModelIndex& index
     if (ids.size() == 1) menu.addAction(tr("Edit Details…"), this, [this, id] { editDetails(id); });
     if (b->finished()) menu.addAction(tr("Mark as Not Finished"), this, [this, ids] { for (int i : ids) setFinished(i, false); });
     else menu.addAction(tr("Mark as Finished"), this, [this, ids] { for (int i : ids) setFinished(i, true); });
+    if (b->finished() || b->started()) menu.addAction(tr("Mark as Unread"), this, [this, ids] { markUnread(ids); });
     menu.addAction(tr("Remove from Library"), this, [this, ids] {
         const QString what = ids.size() == 1 ? tr("\"%1\"").arg(bookById(ids.first()) ? bookById(ids.first())->title : QString())
                                              : count(int(ids.size()), tr("%1 book"), tr("%1 books"));
