@@ -1741,6 +1741,16 @@ void MobileApp::setAppActive(bool active)
     syncIfAutomatic();
 }
 
+void MobileApp::readHere()
+{
+    // A highlight, note or bookmark made on the page shown: it is being read, also before a page is turned (as on the
+    // desktop; the owner's report, 2026-12-05). Saved again now as the place read, though still on the screen.
+    if (!m_bookId || m_turnsHere >= kTurnsToRead) return;
+    m_turnsHere = kTurnsToRead;
+    m_savedAt = {-1, 0};
+    m_saveTimer.start();
+}
+
 void MobileApp::savePosition()
 {
     flushReading();
@@ -3234,6 +3244,7 @@ int MobileApp::highlight(QObject* object, const QString& color)
         saveSettings();
         emit highlightColorsChanged();
     }
+    if (c.id) readHere();
     page->clearSelection();
     emit annotationsChanged();
     // Felt when it's done (the finger covers the words): a highlight made or recolored; none when one was taken away.
@@ -3268,6 +3279,7 @@ int MobileApp::setNote(QObject* object, const QString& note)
     core::Annotation a = m_notes->get(id);
     a.note = note.trimmed();
     m_notes->update(a);
+    readHere();
     page->clearSelection();
     emit annotationsChanged();
     return id;
@@ -3318,6 +3330,7 @@ void MobileApp::toggleBookmark()
         if (const auto ix = m_engine->index()) a.pageLabel = ix->pageLabel(m_position);
         a.chapter = chapterTitleAt(m_position);
         const int newId = m_notes->add(a);
+        if (newId) readHere();
         emit annotationsChanged();
         // Remove the bookmark before it? (as on the desktop, the owner's request of 2026-11-26: a bookmark usually
         // marks where reading got to, and the old one is then in the way). The question is the screen's to show.
@@ -3405,7 +3418,7 @@ void MobileApp::toggleWordBookmark(QObject* object)
         b.cfi = m_engine->cfiFor({spine, from});
         if (const auto ix = m_engine->index()) b.pageLabel = ix->pageLabel({spine, from});
         b.chapter = chapterTitleAt({spine, from});
-        m_notes->add(b);
+        if (m_notes->add(b)) readHere();
     }
     page->clearSelection();
     emit annotationsChanged();

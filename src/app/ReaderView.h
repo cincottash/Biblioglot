@@ -126,9 +126,11 @@ public:
     void offerReturn(const core::SavedPosition& p);
     void openedAtJump() { m_turnsHere = 0; }   // opened at a page jumped to: not read there yet
     void setBookTitle(const QString& title);   // Edit Details… changed the open book's title
-    // Pages turned forward since the last jump: a place counts as read (and goes to the other devices) after two.
+    // Pages turned forward since the last jump: a place counts as read (and goes to the other devices) after two, or
+    // at once when a highlight, note or bookmark is made on it (readHere).
     static constexpr int kTurnsToRead = 2;
     int turnsHere() const { return m_turnsHere; }
+    void readHere();
 
     // Highlights, notes, bookmarks (phase 4).
     void setAnnotations(core::Annotations* a) { m_notes = a; }
