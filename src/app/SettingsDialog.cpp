@@ -270,6 +270,7 @@ QWidget* SettingsDialog::buildTranslationTab()
         m_order->setSelectionMode(QAbstractItemView::SingleSelection);
         m_order->setFixedWidth(page->fontMetrics().averageCharWidth() * 40);
         m_order->setFixedHeight(4 * (page->fontMetrics().height() + 10) + 6);
+        m_order->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);   // all four rows fit: no bar beside them
         auto* side = new QVBoxLayout;
         auto* up = new QPushButton(tr("Move Up"));
         up->setProperty("testId", "orderUp");

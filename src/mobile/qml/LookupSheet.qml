@@ -110,13 +110,6 @@ Drawer {
                     font.weight: Font.DemiBold
                     color: sheet.theme.fg
                 }
-                Label {
-                    visible: (sheet.r.lemma || "").length > 0
-                    text: "→ " + (sheet.r.lemma || "")
-                    font.family: sheet.theme.serif
-                    font.pixelSize: 16
-                    color: sheet.theme.muted
-                }
                 // Highlight (as on the desktop's translation pop-up): not for Explain This Sentence (not words to keep).
                 HighlightButton {
                     id: highlightButton
@@ -136,6 +129,19 @@ Drawer {
                     visible: sheet.r.isWord === true && (sheet.r.text || "").length > 0
                     onClicked: sheet.app.hear(sheet.r.text)
                 }
+            }
+            // Its dictionary form, on a line of its own: beside the word it left a long word too little room, and the
+            // word broke in the middle ("acontec / imiento / s", found in the README's pictures, 2026-12-06).
+            Label {
+                objectName: "lookupLemma"
+                Layout.fillWidth: true
+                Layout.topMargin: -6
+                visible: (sheet.r.lemma || "").length > 0
+                text: "→ " + (sheet.r.lemma || "")
+                wrapMode: Text.Wrap
+                font.family: sheet.theme.serif
+                font.pixelSize: 16
+                color: sheet.theme.muted
             }
             Label {
                 visible: (sheet.r.partOfSpeech || "").length > 0
