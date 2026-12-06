@@ -247,6 +247,37 @@ bool OfflineDictionary::open(const QString& path)
     return true;
 }
 
+namespace {
+
+// An article before the word ("el mango", "la casa", "unos perros", "the house"): the word without it, when the
+// dictionary has no entry for the whole (the owner's report, 2026-12-06: "El mango" found nothing, "mango" did).
+QString withoutArticle(const QSqlDatabase& db, const QString& language, const QString& word)
+{
+    static const QHash<QString, QStringList> articles{
+        {QStringLiteral("es"), {"el", "la", "los", "las", "lo", "un", "una", "unos", "unas", "al", "del"}},
+        {QStringLiteral("en"), {"the", "a", "an"}},
+        {QStringLiteral("fr"), {"le", "la", "les", "un", "une", "des", "du"}},
+        {QStringLiteral("it"), {"il", "lo", "la", "i", "gli", "le", "un", "uno", "una"}},
+        {QStringLiteral("pt"), {"o", "a", "os", "as", "um", "uma", "uns", "umas"}},
+        {QStringLiteral("de"), {"der", "die", "das", "den", "dem", "des", "ein", "eine", "einen", "einem", "einer"}},
+    };
+    const int space = int(word.indexOf(QLatin1Char(' ')));
+    if (space <= 0) {
+        // French and Italian elision: "l'homme", "l’uomo".
+        if ((language == QLatin1String("fr") || language == QLatin1String("it")) && word.size() > 3 &&
+            word.at(0).toLower() == QLatin1Char('l') && (word.at(1) == QLatin1Char('\'') || word.at(1) == QChar(0x2019)) &&
+            entriesFor(db, word, 1).isEmpty())
+            return word.mid(2);
+        return word;
+    }
+    if (!articles.value(language).contains(word.left(space).toLower())) return word;
+    const QString rest = word.mid(space + 1).trimmed();
+    if (rest.isEmpty() || !entriesFor(db, word, 1).isEmpty()) return word;
+    return rest;
+}
+
+}  // namespace
+
 TranslationResult OfflineDictionary::lookUp(const QString& text, const QString& language) const
 {
     TranslationResult r;
@@ -263,6 +294,7 @@ TranslationResult OfflineDictionary::lookUp(const QString& text, const QString& 
         (word.endsWith(QLatin1String("'s"), Qt::CaseInsensitive) || word.endsWith(QStringLiteral("’s"), Qt::CaseInsensitive)) &&
         entriesFor(db, word, 1).isEmpty())
         word.chop(2);
+    word = withoutArticle(db, m_info.language, word);
 
     const QList<Entry> own = entriesFor(db, word);
     // An inflected form: its description and its dictionary form (the closest spelling match).
@@ -404,7 +436,7 @@ QString bareWord(const QSqlDatabase& db, const QString& language, const QString&
         (word.endsWith(QLatin1String("'s"), Qt::CaseInsensitive) || word.endsWith(QStringLiteral("’s"), Qt::CaseInsensitive)) &&
         entriesFor(db, word, 1).isEmpty())
         word.chop(2);
-    return word;
+    return withoutArticle(db, language, word);
 }
 
 DictionaryEntry cardEntry(const Entry& e)

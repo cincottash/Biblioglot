@@ -15,7 +15,14 @@ Drawer {
     edge: Qt.BottomEdge
     bottomPadding: app ? app.safeBottom : 0
     width: parent ? parent.width : 400
-    height: Math.min(content.implicitHeight + 40, (parent ? parent.height : 800) * 0.6) + bottomPadding
+    // As tall as its answer (at most 60% of the screen), or the height it was dragged to at its top edge (the owner's
+    // request, 2026-12-06), kept for the next lookup; while dragging, the finger's height.
+    readonly property real screenHeight: parent ? parent.height : 800
+    property real dragHeight: -1
+    readonly property int chosenPct: app ? (app.options.lookupSheetPct || 0) : 0
+    height: (dragHeight > 0 ? dragHeight
+             : chosenPct > 0 ? screenHeight * chosenPct / 100
+             : Math.min(content.implicitHeight + 40, screenHeight * 0.6)) + bottomPadding
     interactive: opened
     onOpened: highlightButton.refresh()
     // A new lookup while the sheet is open: Highlight for its words.
@@ -44,6 +51,39 @@ Drawer {
         }
     }
 
+    // The top edge (the handle): pull up for a taller sheet, down for a shorter one; pulled down past a fifth of the
+    // screen, the sheet closes.
+    MouseArea {
+        id: resizer
+        objectName: "sheetResizer"
+        z: 5
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
+        height: 26
+        preventStealing: true
+        // A double tap: as tall as its answer again.
+        onDoubleClicked: { sheet.dragHeight = -1; sheet.app.setOption("lookupSheetPct", 0) }
+        property real startY: 0
+        property real startHeight: 0
+        onPressed: (mouse) => {
+            startY = mapToItem(null, mouse.x, mouse.y).y
+            startHeight = sheet.height - sheet.bottomPadding
+        }
+        onPositionChanged: (mouse) => {
+            const dy = mapToItem(null, mouse.x, mouse.y).y - startY
+            sheet.dragHeight = Math.max(80, Math.min(sheet.screenHeight * 0.92, startHeight - dy))
+        }
+        onReleased: {
+            const h = sheet.dragHeight
+            sheet.dragHeight = -1
+            if (h < 0) return   // a tap
+            if (h < sheet.screenHeight * 0.2) { sheet.close(); return }
+            sheet.app.setOption("lookupSheetPct", Math.round(h * 100 / sheet.screenHeight))
+        }
+        onCanceled: sheet.dragHeight = -1
+    }
+
     Flickable {
         id: flick
         anchors.fill: parent
@@ -70,13 +110,6 @@ Drawer {
                     font.weight: Font.DemiBold
                     color: sheet.theme.fg
                 }
-                Label {
-                    visible: (sheet.r.lemma || "").length > 0
-                    text: "→ " + (sheet.r.lemma || "")
-                    font.family: sheet.theme.serif
-                    font.pixelSize: 16
-                    color: sheet.theme.muted
-                }
                 // Highlight (as on the desktop's translation pop-up): not for Explain This Sentence (not words to keep).
                 HighlightButton {
                     id: highlightButton
@@ -96,6 +129,19 @@ Drawer {
                     visible: sheet.r.isWord === true && (sheet.r.text || "").length > 0
                     onClicked: sheet.app.hear(sheet.r.text)
                 }
+            }
+            // Its dictionary form, on a line of its own: beside the word it left a long word too little room, and the
+            // word broke in the middle ("acontec / imiento / s", found in the README's pictures, 2026-12-06).
+            Label {
+                objectName: "lookupLemma"
+                Layout.fillWidth: true
+                Layout.topMargin: -6
+                visible: (sheet.r.lemma || "").length > 0
+                text: "→ " + (sheet.r.lemma || "")
+                wrapMode: Text.Wrap
+                font.family: sheet.theme.serif
+                font.pixelSize: 16
+                color: sheet.theme.muted
             }
             Label {
                 visible: (sheet.r.partOfSpeech || "").length > 0

@@ -17,6 +17,9 @@ Page {
     // When a tap last closed the selection's bar (it closes on a press outside it): that tap does nothing more, or it
     // would select the word under it again (Tap a Word to Select It) or open the menu.
     property double dismissedAt: 0
+    property double pinchedAt: 0   // when a pinch last ended: its fingers lifting is no swipe
+    // The translation or the dictionary up (or closing): the page under it doesn't turn.
+    function sheetUp() { return sheet.visible || card.visible }
     signal settingsRequested()
     signal closeRequested()
 
@@ -55,6 +58,8 @@ Page {
     // Practice, the Word List and Translate under the book (the owner's request, 2026-11-29: "split some of the screen
     // with the book, just like on desktop"); beside it on a wide screen.
     property bool practiceShown: false
+    // Practice's height under the book, as last dragged (half the screen at first).
+    readonly property real dockHeight: Math.round(height * Math.max(20, Math.min(80, app ? (app.options.practiceDockPct || 50) : 50)) / 100)
 
     BookPage {
         id: book
@@ -63,8 +68,11 @@ Page {
         anchors.left: parent.left
         anchors.right: practiceDock.visible && reader.wide ? practiceDock.left
                        : alongsidePanel.visible && reader.wide ? alongsidePanel.left : parent.right
-        anchors.bottom: practiceDock.visible && !reader.wide ? practiceDock.top
-                        : alongsidePanel.visible && !reader.wide ? alongsidePanel.top : footer.top
+        // Under the book: Practice at the height it was last left at (not the one being dragged: the page is laid out
+        // again only when the finger lifts), and English Alongside.
+        anchors.bottom: footer.top
+        anchors.bottomMargin: reader.wide ? 0
+                              : (practiceDock.visible ? reader.dockHeight : 0) + (alongsidePanel.visible ? alongsidePanel.height : 0)
         app: reader.app
         steady: reader.selecting
         onPositionChanged: reader.app.pageMoved(book)
@@ -111,19 +119,54 @@ Page {
             xAxis.enabled: true
             yAxis.enabled: reader.selecting
             property real swipeX: 0   // how far the finger moved sideways, while it is down
+            // Begun with the translation or the dictionary up (a swipe that only closes it), or part of a pinch: no
+            // page turn (the owner's request, 2026-12-06: the page changed with the translation up).
+            property bool noTurn: false
             onCentroidChanged: {
                 if (!active) return
                 swipeX = centroid.position.x - centroid.pressPosition.x
                 if (reader.selecting) book.extendSelectionTo(centroid.position.x, centroid.position.y)
             }
             onActiveChanged: {
-                if (active) { swipeX = 0; return }
+                if (active) {
+                    swipeX = 0
+                    noTurn = reader.sheetUp()
+                    return
+                }
                 if (reader.selecting) return
+                if (noTurn || pagePinch.active || Date.now() - reader.pinchedAt < 400) return
                 // Right to left, a swipe to the right goes forward.
                 const forward = reader.app.rightToLeft ? swipeX > 40 : swipeX < -40
                 const back = reader.app.rightToLeft ? swipeX < -40 : swipeX > 40
                 if (forward) book.nextPage()
                 else if (back) book.previousPage()
+            }
+        }
+        // Pinch: the page grows or shrinks under the fingers, and the text size follows when they lift (the owner's
+        // request, 2026-12-06), between the sizes Text Size allows.
+        PinchHandler {
+            id: pagePinch
+            objectName: "pagePinch"
+            target: null
+            enabled: !reader.selecting && !reader.sheetUp()
+            property real startSize: 100
+            readonly property int size: Math.max(60, Math.min(250, Math.round(startSize * activeScale / 10) * 10))
+            onActiveChanged: {
+                if (active) {
+                    startSize = reader.app.textSize
+                    reader.chrome = false
+                    return
+                }
+                reader.pinchedAt = Date.now()
+                book.scale = 1
+                if (size !== reader.app.textSize) reader.app.textSize = size
+                pinchLabel.visible = false
+            }
+            onActiveScaleChanged: if (active) {
+                book.transformOrigin = Item.Center
+                book.scale = Math.max(0.5, Math.min(2.5, size / startSize))
+                pinchLabel.text = qsTr("Text Size %1 %").arg(size)
+                pinchLabel.visible = true
             }
         }
         // Lifting the finger after a long press shows what to do with the words.
@@ -145,9 +188,49 @@ Page {
         anchors.right: parent.right
         anchors.bottom: alongsidePanel.visible && !reader.wide ? alongsidePanel.top : footer.top
         width: reader.wide ? Math.min(420, parent.width * 0.45) : parent.width
-        height: reader.wide ? parent.height - footer.height : Math.round(parent.height * 0.5)
+        height: reader.wide ? parent.height - footer.height : (dockResizer.dragHeight > 0 ? dockResizer.dragHeight : reader.dockHeight)
         z: 2
         Rectangle { width: reader.wide ? 1 : parent.width; height: reader.wide ? parent.height : 1; color: reader.theme.line; z: 1 }
+        // Its top edge: drag up for more practice, down for more page (the owner's request, 2026-12-06). The page is
+        // laid out again for the new height when the finger lifts.
+        MouseArea {
+            id: dockResizer
+            objectName: "practiceResizer"
+            visible: !reader.wide
+            z: 3
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.topMargin: -12
+            height: 28
+            preventStealing: true
+            property real startY: 0
+            property real startHeight: 0
+            property real dragHeight: -1
+            onPressed: (mouse) => {
+                startY = mapToItem(null, mouse.x, mouse.y).y
+                startHeight = practiceDock.height
+            }
+            onPositionChanged: (mouse) => {
+                const dy = mapToItem(null, mouse.x, mouse.y).y - startY
+                dragHeight = Math.max(reader.height * 0.2, Math.min(reader.height * 0.8, startHeight - dy))
+            }
+            onReleased: {
+                const h = dragHeight
+                dragHeight = -1
+                if (h > 0) reader.app.setOption("practiceDockPct", Math.round(h * 100 / reader.height))
+            }
+            onCanceled: dragHeight = -1
+            // The grip, in the middle of the edge.
+            Rectangle {
+                anchors.centerIn: parent
+                width: 40
+                height: 4
+                radius: 2
+                color: reader.theme.muted
+                opacity: dockResizer.pressed ? 0.9 : 0.5
+            }
+        }
         Loader {
             id: dockLoader
             anchors.fill: parent
@@ -645,6 +728,20 @@ Page {
         }
     }
 
+    // The text size while pinching.
+    Label {
+        id: pinchLabel
+        objectName: "pinchLabel"
+        visible: false
+        z: 11
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: 72
+        padding: 10
+        font.pixelSize: reader.theme.body
+        color: reader.theme.fg
+        background: Rectangle { color: reader.theme.pop; radius: 8; border.color: reader.theme.line }
+    }
+
     // A new bookmark where the book has others: remove the earlier one(s)? (as on the desktop)
     Dialog {
         id: bookmarkDialog
@@ -691,6 +788,7 @@ Page {
 
     LookupSheet {
         id: sheet
+        objectName: "lookupSheet"
         app: reader.app
         theme: reader.theme
         page: book

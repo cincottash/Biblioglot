@@ -1,24 +1,64 @@
 # Biblioglot
 
-An e-book reader for DRM-free books (EPUB, PDF, Kindle, FB2, comics, documents and more), for Windows (tested) and Linux (experimental), built to make reading in
-another language easy: right-click a word or a passage and its English meaning appears next to it. Every word you
-highlight is saved, ready to practice as flashcards. (Biblioglot was called FreeReader until version 0.7.18; your
-library, settings and keys carry over.) Website: [cincottash.github.io/Biblioglot](https://cincottash.github.io/Biblioglot/).
+**Read books in another language: tap or right-click a word and its meaning is right there.** Every word you
+highlight becomes a flashcard, and your place, highlights and words follow you between your computer and your phone.
 
-![Biblioglot showing Don Quijote with the contents panel open](.github/screenshot.png)
+**[Download for Windows](https://github.com/cincottash/Biblioglot/releases/latest/download/Biblioglot.exe)** ·
+[Linux AppImage (experimental)](https://github.com/cincottash/Biblioglot/releases/latest/download/Biblioglot-x86_64.AppImage) ·
+Android: in testing on Google Play ·
+[Website](https://cincottash.github.io/Biblioglot/)
 
-**Status:** early development (phase 4 of 7). The library, reading, themes, text settings, translation, the word
-log, flashcard practice, highlights, notes, bookmarks and search work, in many book formats, PDF included. A
-phone app (Android) with the same reader is being built; it isn't released yet.
+![Don Quijote with a word's dictionary card open: its meanings, Highlight and Flip to Spanish](.github/screenshot.png)
 
-## Download
+## A quick look
 
-Get the latest version from the [Releases](https://github.com/cincottash/Biblioglot/releases) page.
+![A page of Don Quijote turning with the Page Curl animation](.github/readme/page-curl.gif)
+
+<table>
+<tr>
+<td width="50%"><img src=".github/readme/practice-workspace.png" alt="Flashcards beside the book, with the page's highlights"><br><b>Practice beside the book:</b> flashcards, the Word List and Translate next to the page.</td>
+<td width="50%"><img src=".github/readme/settings-sync.png" alt="Settings, Sync: signed in with Google, Sync Automatically on"><br><b>Sync with your Google Drive:</b> places, highlights, notes, words, flashcards and books on every device.</td>
+</tr>
+<tr>
+<td><img src=".github/readme/notebook.png" alt="Highlights on the page and the Notebook beside it"><br><b>Highlights, notes and bookmarks</b> in four colors, all in the Notebook.</td>
+<td><img src=".github/readme/statistics.png" alt="Statistics: time read, days in a row, minutes read in the last 30 days, words and reviews"><br><b>Statistics:</b> time read, days in a row, new words and reviews.</td>
+</tr>
+<tr>
+<td><img src=".github/readme/pdf.png" alt="A PDF of the Spanish Constitution read as flowing text"><br><b>PDFs read like e-books:</b> the text flows to the window, so every word can be translated.</td>
+<td><img src=".github/readme/translation-order.png" alt="Settings, Translation Order: Gemini, LM Studio, the offline dictionaries, the offline translator"><br><b>Your choice of engines, in your order:</b> Gemini, LM Studio, offline dictionaries and translator.</td>
+</tr>
+</table>
+
+**On your phone (Android):**
+
+<table>
+<tr>
+<td width="25%"><img src=".github/readme/phone-translate.png" alt="The phone: a word's meaning in the translation sheet"><br><b>Tap a word</b> for its meaning.</td>
+<td width="25%"><img src=".github/readme/phone-menu.png" alt="The phone: highlights on the page and the reading menu"><br><b>Highlights</b> and the menu.</td>
+<td width="25%"><img src=".github/readme/phone-notebook.png" alt="The phone: the Notebook with a bookmark and highlights"><br><b>The Notebook.</b></td>
+<td width="25%"><img src=".github/readme/phone-practice.png" alt="The phone: a flashcard"><br><b>Flashcards.</b></td>
+</tr>
+</table>
+
+- **Translation in context:** a word opens as a dictionary card (its meaning in that sentence first); a passage
+  is translated; **Explain This Sentence** shows how it works. Online with Google's Gemini (free tier), or with no
+  internet from the offline dictionaries and translator.
+- **Practice:** highlighted and looked-up words become flashcards and a Word List you can export to Anki.
+- **Many formats:** EPUB, PDF, Kindle (MOBI, AZW3), FB2, comics and manga, Word and OpenDocument files, text and
+  more, all DRM-free.
+- **Your language: English or Spanish**, for the app and every answer.
+- **The phone and the computer together:** open a book on your phone where you stopped on the computer.
 
 | System | File | Status |
 | --- | --- | --- |
-| Windows 10 and 11 | `Biblioglot.exe` (one file, nothing to install) | Tested |
-| Linux | `Biblioglot-x86_64.AppImage` | Experimental |
+| Windows 10 and 11 | [`Biblioglot.exe`](https://github.com/cincottash/Biblioglot/releases/latest/download/Biblioglot.exe) (one file, nothing to install) | Tested |
+| Linux | [`Biblioglot-x86_64.AppImage`](https://github.com/cincottash/Biblioglot/releases/latest/download/Biblioglot-x86_64.AppImage) | Experimental |
+| Android | Google Play | In closed testing |
+
+Every version is on the [Releases](https://github.com/cincottash/Biblioglot/releases) page. Biblioglot was
+called FreeReader until version 0.7.18; your library, settings and keys carry over.
+
+---
 
 ## Book formats
 
@@ -33,9 +73,6 @@ Get the latest version from the [Releases](https://github.com/cincottash/Bibliog
 | Help files | CHM |
 
 - Everything works the same in every format: translation, highlights, notes, the word log, search.
-
-![A PDF of the Spanish Constitution read as flowing text, with its bookmarks as the contents](.github/readme/pdf.png)
-
 - A **PDF** with text reads like any other book: the text flows to the window and the text size, so every word
   can be translated. Paragraphs run on across lines and pages, words split at a line's end are joined again,
   poems keep their lines, and page headers, footers and numbers are left out. Headings come from the type size.
@@ -67,12 +104,14 @@ Get the latest version from the [Releases](https://github.com/cincottash/Bibliog
   Ctrl+-) makes them bigger or smaller; they re-flow to fit the window.
 - **Continue Reading** at the bottom reopens the last book where you left off.
 - A book whose file was moved shows **File Not Found**; right-click it to **Locate File…**.
+- Right-click a book for **Edit Details…** (its title and author, here and on your other devices; the file isn't
+  changed), **Mark as Finished**, and **Mark as Unread** (the place reached is forgotten on every device; highlights,
+  notes, words and reading time stay).
+- Signed in to Sync, the books on your other devices show too, marked **On Google Drive**: opening one downloads it.
 
 <br clear="right">
 
 ## Translation
-
-![A word's translation: the dictionary card, all in English](.github/readme/translation.png)
 
 - **Right-click** a word (it's selected for you) or a selection and choose **Translate** (or select and press
   Ctrl+E). A word opens as a dictionary card, all in English but the word itself: each part of speech with its
@@ -99,13 +138,17 @@ Get the latest version from the [Releases](https://github.com/cincottash/Bibliog
 - **Show English Alongside** (View menu, Ctrl+Shift+B; for a Spanish speaker, Spanish): your language for every
   paragraph on the page in a panel beside it, a page at a time; pages you've seen stay translated.
 - Prefer the pop-up as soon as you select? Turn on **Settings ▸ Translation ▸ Translate When Text Is Selected**.
-- Answers come from one engine at a time, always in this order: **Google's Gemini** (free tier, no card needed),
-  then **LM Studio** on your own computer (optional), then the **offline dictionaries** and the **offline
-  translator**, and last of all what your **Word List** already says (a meaning saved for another sentence may not
-  fit this one). The next one is asked only when the one before can't answer or is
+- Answers come from one engine at a time, in the order of **Settings ▸ Translation ▸ Translation Order** (on the
+  phone, **Settings › Translation Order**): at first **Google's Gemini** (free tier, no card needed), then **LM
+  Studio** on your own computer (optional), then the **offline dictionaries** and the **offline translator**. **Move
+  Up** and **Move Down** change it: put the dictionaries first, for example, and Gemini answers only the words
+  they don't have. Last of all comes what your **Word List** already says (a meaning saved for another sentence
+  may not fit this one). The next one is asked only when the one before can't answer or is
   switched off (**Settings ▸ Translation**), or when Gemini or LM Studio takes longer than its **Wait** time there
   over a word or passage (2.5 seconds at first): its late answer doesn't replace the one showing, and is kept for
-  next time. Every Gemini and LM Studio answer is kept, so looking up the same words
+  next time.
+- The offline dictionaries look past an article: "el mango" finds **mango**, "las lanzas" finds **lanza** (unless
+  the dictionary has the whole phrase, as with "La Mancha"). Every Gemini and LM Studio answer is kept, so looking up the same words
   again costs nothing and works offline; a kept answer follows the same order (Gemini's is used while Gemini is on).
 - **Gemini for explanations only:** turn on **Settings ▸ Translation ▸ Use Gemini Only for Explain This Sentence**
   and Gemini answers only **Explain This Sentence**. Words, passages and the paragraphs alongside then come from
@@ -158,10 +201,9 @@ Get the latest version from the [Releases](https://github.com/cincottash/Bibliog
 
 ## Practice
 
-![The practice workspace beside the book, with a flashcard](.github/readme/practice-workspace.png)
-
 - **Practice while you read:** the **Practice** button in the reader's header (or Ctrl+P) opens a practice
-  workspace beside the page, the way Kindle shows its notes beside the book. It has the flashcards and the
+  workspace beside the page, the way Kindle shows its notes beside the book. It has the flashcards, **Translate**
+  (type or paste, and the translation appears as you type, with its own choice of engine) and the
   **Word List** of **This Page** (the words you looked up or highlighted on the pages showing), this book or all
   books, with their meanings. It stays open as you turn pages, and new words show in it at once. Drag its left
   edge to make it wider. **Maximize** at its top right spreads it over the page; the same button, now
@@ -192,14 +234,15 @@ Get the latest version from the [Releases](https://github.com/cincottash/Bibliog
 
 ## Highlights, notes and search
 
-![Highlights on the page and the Notebook](.github/readme/notebook.png)
-
 - **Highlight** in pink, orange, yellow or blue from the dots at the top of the right-click menu; the color you
   used last is the first dot. Highlights cover whole words; right-click one to change its color, add a note or
   remove it (its own color again removes it too). A selection made with the mouse blinks gently until it's
   highlighted or cleared, so it doesn't look like a highlight.
 - **Bookmark This Page** (Ctrl+D, or the bookmark button), or **Bookmark Here** (right-click a word): a bookmark on
-  that word, marked with a small ribbon. Going to it from the Notebook selects the word.
+  that word, marked with a small ribbon. Going to it from the Notebook selects the word. When the book has other
+  bookmarks, you're asked whether to remove the one before (or all of them), on the computer and the phone.
+- **Recently Deleted** (File menu, the Notebook, Settings ▸ Sync): highlights, notes and bookmarks you deleted, on
+  any device, with **Restore**.
 - **Go to Latest Bookmark** (Ctrl+Shift+D, or the bookmark-with-an-arrow button in the reader's and the library's
   header): the book with the bookmark you added last opens at its page, whichever book you're in.
 - **Notebook** (Ctrl+Shift+N): the book's highlights, notes and bookmarks in reading order, filtered by kind or
@@ -220,7 +263,10 @@ Biblioglot never changes your book files: highlights and notes live in its own d
 ## Reading
 
 - **Turn pages:** arrow keys, Page Up and Page Down, Space, the mouse wheel, or the arrows at the window's left and
-  right edges (only a narrow strip there: a click in the margin beside the text does nothing).
+  right edges (only a narrow strip there: a click in the margin beside the text does nothing). With a translation
+  or dictionary card open, the first turn only closes it.
+- **Text size:** Ctrl+wheel, Ctrl+= and Ctrl+-, or pinch on a touch screen or touchpad (apart: larger; together:
+  smaller).
 - **Contents:** the list button in the header (Ctrl+T). The current chapter is marked.
 - **Go to a page or point:** Ctrl+G, then a page number or a percentage such as `45%`. Click the progress bar
   to jump there. **Back to Page …** (or Alt+Left) returns to where you were.
@@ -239,6 +285,40 @@ Biblioglot never changes your book files: highlights and notes live in its own d
 
 Page numbers stay the same whatever the text size or the window: one page is 1,800 characters of the book, or
 the publisher's own page numbers when the book has them.
+
+## Sync between devices
+
+**Settings ▸ Sync** (on the phone, **Settings › Sync**): sign in with the same Google account on each device, and
+your places, highlights, notes, bookmarks, Word List, flashcards, reading statistics and settings stay the same
+everywhere. They're kept in a hidden folder of your own Google Drive that only Biblioglot can see; your API keys
+stay on each device.
+
+- **Sync Automatically** syncs at the start, when a book opens or closes, every 5 minutes, 15 seconds after you
+  stop reading (at once if you switch to another program first), when you come back after a while, and on closing.
+- **Where you stopped:** a book opens at the newest place read on any device. If a later place arrives before
+  you turn a page, the book moves there (**Back to Page …** returns); once you're reading, it's offered instead. A
+  page you only jumped to stays on that device, until you turn a couple of pages or make a highlight, note or
+  bookmark on it.
+- **The books themselves:** **Upload Books** puts each book's file in the same Drive folder once; another device
+  downloads it when you open it (**Download All Books** gets them all). The phone moves books only on Wi-Fi unless
+  you allow mobile data.
+- **Nothing is lost by accident:** a sync that would delete more than 10 highlights, notes and bookmarks at once,
+  or a book, waits until you say so; **Undo Last Sync** puts back the highlights, notes and bookmarks the last sync
+  removed or changed; deleted ones stay in **Recently Deleted**.
+
+## The phone app (Android)
+
+The same reader on your phone, with the same library, translation, highlights, Notebook, practice and sync. It's
+in closed testing on Google Play.
+
+- **Swipe** to turn the page (a tap never turns it). **Tap a word** to select it and see what to do with it:
+  highlight, note, bookmark, Dictionary, Translate, Copy. Press and hold, then drag, for several words.
+- **The translation sheet** slides up from the bottom; drag its top edge to make it taller or shorter (it remembers),
+  pull it down to close it, double-tap the edge to fit the answer again. A swipe never turns the page under it.
+- **Pinch** for the text size: fingers apart, larger; together, smaller.
+- **Practice under the book:** flashcards, the Word List and Translate share the screen with the page; drag the edge
+  between them to give either one more room.
+- **Back** goes back a screen; pull down in the library to refresh and sync.
 
 ## Text and layout
 
@@ -365,7 +445,10 @@ cmake --build build
   offline translator, which runs Bergamot as a separate program) and the service that
   tries them in order and caches answers.
 - `src/core/practice`: the FSRS scheduler and typed-answer checking for flashcards.
-- `src/app`: the windows.
+- `src/core/services/Sync.cpp`: sync between devices, one file per device in the app's folder of Google Drive,
+  merged newest-wins with guards against losing anything.
+- `src/app`: the desktop windows (Qt Widgets).
+- `src/mobile`: the phone app (Qt Quick), built for Android.
 
 </details>
 

@@ -843,6 +843,18 @@ void MainWindow::applyTranslationSettings()
     // How long a word or passage waits for each before the next engine answers (the owner's requests, 2026-11-26).
     m_translator->setWait(m_gemini->name(), qMax(0, m_settings.geminiWaitMs));
     m_translator->setWait(m_lmStudio->name(), qMax(0, m_settings.lmStudioWaitMs));
+    // The order chosen in Settings > Translation > Translation Order (as on the phone); the Word List last whatever the
+    // order (its meaning was right for another sentence: the owner's rule, 2026-11-27).
+    std::vector<core::TranslationProvider*> order;
+    for (const QString& k : m_settings.translationOrderOrDefault()) {
+        if (k == QLatin1String("gemini")) order.push_back(m_gemini);
+        else if (k == QLatin1String("lmstudio")) order.push_back(m_lmStudio);
+        else if (k == QLatin1String("dictionary"))
+            for (core::OfflineDictionary* d : {m_dictionary, m_dictionaryEn, m_dictionaryEnEs, m_definitionsEs}) order.push_back(d);
+        else if (k == QLatin1String("translator")) order.push_back(m_offline);
+    }
+    order.push_back(m_savedWords);
+    m_translator->setProviders(order);
     m_translator->clearPauses();
     // Translate's engine drop-down lists the engines set up now.
     for (PracticeView* v : {m_practice, m_practiceSide})

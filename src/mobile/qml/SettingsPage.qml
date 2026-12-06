@@ -283,6 +283,57 @@ Page {
                 text: settings.app.sync.undo || ""
             }
 
+            // The order the engines are asked in: the first that answers is shown (the owner's request, 2026-12-06).
+            Section { text: qsTr("TRANSLATION ORDER") }
+            Note { text: qsTr("A word or passage goes to the first engine; when it has no answer, or doesn't answer in time, the next one is asked. The Word List always comes last.") }
+            Repeater {
+                id: orderRows
+                objectName: "translationOrder"
+                model: settings.app.options.translationOrder || []
+                delegate: RowLayout {
+                    id: orderRow
+                    required property string modelData
+                    required property int index
+                    objectName: "order_" + modelData
+                    Layout.fillWidth: true
+                    spacing: 4
+                    function move(by) {
+                        const list = (settings.app.options.translationOrder || []).slice()
+                        const to = index + by
+                        if (to < 0 || to >= list.length) return
+                        list.splice(index, 1)
+                        list.splice(to, 0, modelData)
+                        settings.app.setOption("translationOrder", list)
+                    }
+                    Label {
+                        text: (orderRow.index + 1) + ".  " + (orderRow.modelData === "gemini" ? qsTr("Gemini")
+                                                            : orderRow.modelData === "lmstudio" ? qsTr("LM Studio")
+                                                            : qsTr("Offline Dictionaries"))
+                        color: settings.theme.fg
+                        font.pixelSize: settings.theme.body
+                        Layout.fillWidth: true
+                    }
+                    IconButton {
+                        objectName: "orderUp_" + orderRow.modelData
+                        theme: settings.theme
+                        iconName: "chevronUp"
+                        text: qsTr("Earlier")
+                        enabled: orderRow.index > 0
+                        opacity: enabled ? 1 : 0.3
+                        onClicked: orderRow.move(-1)
+                    }
+                    IconButton {
+                        objectName: "orderDown_" + orderRow.modelData
+                        theme: settings.theme
+                        iconName: "chevronDown"
+                        text: qsTr("Later")
+                        enabled: orderRow.index < orderRows.count - 1
+                        opacity: enabled ? 1 : 0.3
+                        onClicked: orderRow.move(1)
+                    }
+                }
+            }
+
             Section { text: qsTr("GEMINI (GOOGLE, ONLINE)") }
             Note {
                 text: settings.app.keyStoreAvailable

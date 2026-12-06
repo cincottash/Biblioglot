@@ -10,7 +10,9 @@
 #include "core/services/BookEngine.h"
 
 #include <QContextMenuEvent>
+#include <QGestureEvent>
 #include <QHash>
+#include <QNativeGestureEvent>
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
@@ -33,6 +35,7 @@ PageView::PageView(core::BookEngine* engine, QWidget* parent) : QWidget(parent),
     setMouseTracking(true);
     setAttribute(Qt::WA_OpaquePaintEvent);
     setMinimumSize(320, 300);
+    grabGesture(Qt::PinchGesture);   // a touch screen's pinch: the text size
     m_resizeTimer.setSingleShot(true);
     m_resizeTimer.setInterval(120);
     connect(&m_resizeTimer, &QTimer::timeout, this, &PageView::applyParams);
@@ -317,8 +320,44 @@ void PageView::startLiveLayout()
     m_liveBusy = current() == nullptr;   // the same parameters as before: nothing to wait for
 }
 
+bool PageView::event(QEvent* e)
+{
+    // Pinch (the owner's request, 2026-12-06, as on the phone): fingers spread, larger text; closed, smaller. A step
+    // (10%) for each tenth the spread changes.
+    auto pinchBy = [this](double factor) {
+        m_pinchScale *= factor;
+        while (m_pinchScale >= 1.1) {
+            m_pinchScale /= 1.1;
+            emit zoomRequested(1);
+        }
+        while (m_pinchScale <= 1 / 1.1) {
+            m_pinchScale *= 1.1;
+            emit zoomRequested(-1);
+        }
+    };
+    if (e->type() == QEvent::Gesture) {
+        auto* g = static_cast<QGestureEvent*>(e);
+        if (auto* pinch = static_cast<QPinchGesture*>(g->gesture(Qt::PinchGesture))) {
+            if (pinch->state() == Qt::GestureStarted) m_pinchScale = 1.0;
+            if (pinch->changeFlags() & QPinchGesture::ScaleFactorChanged) pinchBy(pinch->scaleFactor());
+            g->accept(pinch);
+            return true;
+        }
+    }
+    if (e->type() == QEvent::NativeGesture) {
+        auto* n = static_cast<QNativeGestureEvent*>(e);
+        if (n->gestureType() == Qt::BeginNativeGesture) m_pinchScale = 1.0;
+        if (n->gestureType() == Qt::ZoomNativeGesture) {
+            pinchBy(1.0 + n->value());
+            return true;
+        }
+    }
+    return QWidget::event(e);
+}
+
 bool PageView::nextScreen()
 {
+    if (m_turnGuard && m_turnGuard()) return false;
     flushResize();
     const auto cl = current();
     if (!cl) return false;   // still laying out: ignore, the page appears in a moment
@@ -330,6 +369,7 @@ bool PageView::nextScreen()
 
 bool PageView::previousScreen()
 {
+    if (m_turnGuard && m_turnGuard()) return false;
     flushResize();
     const auto cl = current();
     if (!cl) return false;

@@ -16,6 +16,7 @@
 #include <QTimer>
 #include <QWidget>
 
+#include <functional>
 #include <memory>
 
 namespace core {
@@ -54,6 +55,10 @@ public:
     bool canGoPrevious() const;
     bool nextScreen();
     bool previousScreen();
+    // Asked before a page turn: true keeps the page (the translation was up, and closing it was all the turn did).
+    void setTurnGuard(std::function<bool()> guard) { m_turnGuard = std::move(guard); }
+    // A pinch on a touch screen (or a touchpad's zoom gesture): zoomRequested steps as the fingers spread or close.
+    bool event(QEvent* e) override;
     void flushResize();   // apply a resize still waiting in its short delay
     // While a panel beside the page is dragged wider or narrower: the page is laid out for its new width as the drag
     // goes, one layout at a time (the next starts when the last is ready, for the width then; none wait for the
@@ -199,6 +204,8 @@ private:
     QPixmap m_fromPix, m_toPix;
     int m_turnDir = 1;
     int m_zoomWheel = 0;
+    double m_pinchScale = 1.0;   // the pinch's spread since the last text size step
+    std::function<bool()> m_turnGuard;
     QString m_notice;
     QTimer m_noticeTimer;
     // The selection (made with the mouse, not a highlight) blinks gently, so it reads as temporary.

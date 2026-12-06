@@ -66,7 +66,10 @@ void fields(Settings& s, F&& f)
     f("speech_volume_pct", s.speechVolumePct);
     f("speech_voices", s.speechVoices);
     f("tap_selects_word", s.tapSelectsWord);
+    f("lookup_sheet_pct", s.lookupSheetPct);
+    f("practice_dock_pct", s.practiceDockPct);
     f("practice_translate_engine", s.practiceTranslateEngine);
+    f("translation_order", s.translationOrder);
     f("practice_directions", s.practiceDirections);
     f("practice_typed", s.practiceTyped);
     f("practice_sentence_front", s.practiceSentenceFront);
@@ -107,6 +110,24 @@ void put(QJsonObject& o, const char* k, const QByteArray& v) { o[QLatin1String(k
 void put(QJsonObject& o, const char* k, const QStringList& v) { o[QLatin1String(k)] = QJsonArray::fromStringList(v); }
 
 }  // namespace
+
+QStringList Settings::translationOrderKeys()
+{
+    // The offline sentence translator is the desktop's only (the phone leaves it out).
+    return {QStringLiteral("gemini"), QStringLiteral("lmstudio"), QStringLiteral("dictionary"), QStringLiteral("translator")};
+}
+
+QStringList Settings::translationOrderOrDefault() const
+{
+    // The keys chosen first (unknown or repeated ones left out), then any not named yet in the usual order.
+    QStringList out;
+    const QStringList known = translationOrderKeys();
+    for (const QString& k : translationOrder)
+        if (known.contains(k) && !out.contains(k)) out << k;
+    for (const QString& k : known)
+        if (!out.contains(k)) out << k;
+    return out;
+}
 
 bool Settings::load(const QString& path)
 {

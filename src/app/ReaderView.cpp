@@ -375,6 +375,19 @@ ReaderView::ReaderView(core::BookEngine* engine, core::Library* library, Setting
         emit appearanceChanged();
     });
     connect(m_pages, &PageView::zoomRequested, this, [this](int steps) { stepTextSize(steps * 10); });
+    // A page turn (a key, the wheel, a click at the side, a swipe) with the translation or the dictionary card up only
+    // closes it: the page stays (the owner's request, 2026-12-06, on the phone and the desktop alike).
+    // The rest of that scroll (a wheel or touchpad sends many) doesn't turn it either.
+    auto closedAt = std::make_shared<QElapsedTimer>();
+    m_pages->setTurnGuard([this, closedAt] {
+        if (closedAt->isValid() && closedAt->elapsed() < 400) return true;
+        const bool up = (m_translate && m_translate->isVisible()) || (m_dictCard && m_dictCard->isVisible());
+        if (!up) return false;
+        m_translate->hide();
+        m_dictCard->hide();
+        closedAt->start();
+        return true;
+    });
     connect(m_pages, &PageView::marginsRequested, this, [this](int steps) { stepMargins(steps * 16); });
     connect(m_panel, &AppearancePanel::themesRequested, this, [this] {
         m_panel->hide();
