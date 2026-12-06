@@ -1306,16 +1306,24 @@ void MainWindow::closeEvent(QCloseEvent* e)
     m_reader->closeBook();
     if (m_interactive) startupTrace("closing: settings");
     saveSettingsNow();
-    // The last place and notes go to the other devices before the app closes (6 seconds at most).
+    // The last place and notes go to the other devices before the app closes (12 seconds at most). A sync already under
+    // way may have read the library before the last bookmark or page: the one queued after it carries them, so the wait
+    // lasts until no sync runs (the owner's report, 2026-12-05: a bookmark made just before closing never left).
+    if (m_placeSyncTimer) m_placeSyncTimer->stop();
     if (m_sync && m_googleAccount->signedIn() && m_settings.syncAuto) {
-        QEventLoop wait;
-        const auto done = connect(m_sync, &core::SyncController::finished, &wait, &QEventLoop::quit);
         m_sync->syncNow();
         if (m_sync->isRunning()) {
-            QTimer::singleShot(6000, &wait, &QEventLoop::quit);
+            QEventLoop wait;
+            const auto done = connect(m_sync, &core::SyncController::finished, &wait, [this, &wait] {
+                // Checked once the run has ended: a sync queued behind it has started by then.
+                QTimer::singleShot(0, &wait, [this, &wait] {
+                    if (!m_sync->isRunning()) wait.quit();
+                });
+            });
+            QTimer::singleShot(12000, &wait, &QEventLoop::quit);
             wait.exec();
+            disconnect(done);
         }
-        disconnect(done);
     }
     if (m_interactive) startupTrace("closing: done");
     e->accept();

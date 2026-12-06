@@ -262,8 +262,10 @@ public:
     Q_INVOKABLE QVariantList recentlyDeleted() const;
     Q_INVOKABLE bool restoreDeleted(const QString& uid);
     Q_INVOKABLE int restoreAllDeleted();
-    // Pages turned forward since the last jump: a place counts as read (and goes to the other devices) after two.
+    // Pages turned forward since the last jump: a place counts as read (and goes to the other devices) after two, or
+    // at once when a highlight, note or bookmark is made on it (readHere).
     static constexpr int kTurnsToRead = 2;
+    void readHere();
     // Away this long (the app in the background, the screen off), the open book counts as opened again for a later
     // place arriving from another device: gone to, not only offered.
     static constexpr qint64 kAwayMs = 60 * 1000;

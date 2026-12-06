@@ -914,6 +914,17 @@ void ReaderView::cameBack()
     m_syncOffered.clear();
 }
 
+void ReaderView::readHere()
+{
+    // A highlight, note or bookmark made on the page shown: it is being read, also before a page is turned (a learner
+    // can spend minutes on one page; the owner's report, 2026-12-05: a bookmark left on a page jumped to never reached
+    // the phone). Saved again now as the place read, though still on the screen.
+    if (!m_bookId || m_turnsHere >= kTurnsToRead) return;
+    m_turnsHere = kTurnsToRead;
+    m_savedAt = {-1, 0};
+    m_saveTimer.start();
+}
+
 void ReaderView::savePendingPlace()
 {
     if (!m_saveTimer.isActive()) return;
@@ -1842,6 +1853,7 @@ int ReaderView::highlightSelection(const QString& color, bool chosen)
     const core::HighlightChange c = core::highlightRange(*m_notes, *m_engine, m_bookId, spine, start, end, color,
                                                          chapterTitleAt({spine, start}), m_pages->selectedText());
     if (c.id && !c.recolored) markHighlightedWord(c.text, spine, c.from, c.to, sentence);
+    if (c.id) readHere();
     // A color used (not one clicked again to take a highlight away) moves to the front of the dots.
     if (c.id && chosen) {
         m_settings.highlightOrder = core::Annotations::usedColor(m_settings.highlightOrder, color);
@@ -1904,6 +1916,7 @@ int ReaderView::addNoteToSelection(const QString& note)
     if (!id) id = highlightSelection(QStringLiteral("yellow"), false);
     if (!id) return 0;
     setNote(id, note);
+    readHere();
     return id;
 }
 
@@ -1978,6 +1991,7 @@ int ReaderView::toggleWordBookmark()
     if (const auto ix = m_engine->index()) b.pageLabel = ix->pageLabel({spine, from});
     b.chapter = chapterTitleAt({spine, from});
     const int id = m_notes->add(b);
+    if (id) readHere();
     clearSelectionKeepingPopup();
     refreshAnnotations();
     offerToRemoveEarlierBookmarks(id);
@@ -2061,6 +2075,7 @@ bool ReaderView::toggleBookmark()
         if (const auto ix = m_engine->index()) b.pageLabel = ix->pageLabel(a);
         b.chapter = chapterTitleAt(a);
         const int id = m_notes->add(b);
+        if (id) readHere();
         refreshAnnotations();
         offerToRemoveEarlierBookmarks(id);
         return true;
