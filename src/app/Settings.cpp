@@ -113,7 +113,8 @@ void put(QJsonObject& o, const char* k, const QStringList& v) { o[QLatin1String(
 
 QStringList Settings::translationOrderKeys()
 {
-    return {QStringLiteral("gemini"), QStringLiteral("lmstudio"), QStringLiteral("dictionary")};
+    // The offline sentence translator is the desktop's only (the phone leaves it out).
+    return {QStringLiteral("gemini"), QStringLiteral("lmstudio"), QStringLiteral("dictionary"), QStringLiteral("translator")};
 }
 
 QStringList Settings::translationOrderOrDefault() const

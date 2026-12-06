@@ -155,6 +155,8 @@ signals:
 
 private:
     QWidget* buildTranslationTab();
+    void fillOrder();                       // Translation Order, from the settings
+    class QListWidget* m_order = nullptr;
     QWidget* buildShortcutsTab();
     QWidget* buildGeneralTab();
     QWidget* buildAudioTab();

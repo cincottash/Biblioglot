@@ -2530,7 +2530,11 @@ QVariantMap MobileApp::options() const
             {QStringLiteral("speechRate"), s.speechRatePct},
             {QStringLiteral("speechVolume"), s.speechVolumePct},
             {QStringLiteral("useLmStudio"), s.useLmStudio},
-            {QStringLiteral("translationOrder"), s.translationOrderOrDefault()},
+            {QStringLiteral("translationOrder"), [&s] {
+                 QStringList o = s.translationOrderOrDefault();
+                 o.removeAll(QStringLiteral("translator"));   // the desktop's offline sentence translator
+                 return o;
+             }()},
             // The desktop's default (this computer) means nothing on a phone: shown empty.
             {QStringLiteral("lmStudioAddress"), lmStudioUsable() || !QUrl::fromUserInput(s.lmStudioAddress).host().contains(QLatin1String("localhost"))
                                                      ? s.lmStudioAddress : QString()},

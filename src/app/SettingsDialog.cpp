@@ -231,12 +231,78 @@ void SettingsDialog::accept()
 
 // ---------------------------------------------------------------- Translation
 
+void SettingsDialog::fillOrder()
+{
+    // The engines in the order chosen, numbered.
+    if (!m_order) return;
+    const QSignalBlocker block(m_order);
+    const int row = m_order->currentRow();
+    m_order->clear();
+    const QStringList keys = m_settings.translationOrderOrDefault();
+    for (int i = 0; i < keys.size(); ++i) {
+        const QString& k = keys.at(i);
+        const QString name = k == QLatin1String("gemini") ? tr("Gemini")
+                             : k == QLatin1String("lmstudio") ? tr("LM Studio")
+                             : k == QLatin1String("dictionary") ? tr("Offline Dictionaries")
+                                                                : tr("Offline Translator");
+        auto* item = new QListWidgetItem(QStringLiteral("%1.  %2").arg(i + 1).arg(name));
+        item->setData(Qt::UserRole, k);
+        m_order->addItem(item);
+    }
+    m_order->setCurrentRow(row);
+}
+
 QWidget* SettingsDialog::buildTranslationTab()
 {
     auto* page = new QWidget;
     auto* lay = new QVBoxLayout(page);
     lay->setContentsMargins(12, 4, 12, 8);
     lay->setSpacing(6);
+
+    // The order the engines are asked in (the owner's request, 2026-12-06, on the phone and the desktop alike).
+    lay->addWidget(sectionTitle(tr("TRANSLATION ORDER")));
+    lay->addWidget(muted(tr("A word or passage goes to the first engine; when it has no answer, or doesn't answer in "
+                            "time, the next one is asked. The Word List always comes last.")));
+    {
+        auto* row = new QHBoxLayout;
+        m_order = new QListWidget;
+        m_order->setProperty("testId", "translationOrder");
+        m_order->setSelectionMode(QAbstractItemView::SingleSelection);
+        m_order->setFixedWidth(page->fontMetrics().averageCharWidth() * 40);
+        m_order->setFixedHeight(4 * (page->fontMetrics().height() + 10) + 6);
+        auto* side = new QVBoxLayout;
+        auto* up = new QPushButton(tr("Move Up"));
+        up->setProperty("testId", "orderUp");
+        auto* down = new QPushButton(tr("Move Down"));
+        down->setProperty("testId", "orderDown");
+        side->addWidget(up);
+        side->addWidget(down);
+        side->addStretch(1);
+        row->addWidget(m_order);
+        row->addLayout(side);
+        row->addStretch(1);
+        lay->addLayout(row);
+        auto move = [this](int by) {
+            const int from = m_order->currentRow(), to = from + by;
+            if (from < 0 || to < 0 || to >= m_order->count()) return;
+            QStringList keys;
+            for (int i = 0; i < m_order->count(); ++i) keys << m_order->item(i)->data(Qt::UserRole).toString();
+            keys.move(from, to);
+            m_settings.translationOrder = keys;
+            fillOrder();
+            m_order->setCurrentRow(to);
+            emit translationChanged();
+        };
+        connect(up, &QPushButton::clicked, this, [move] { move(-1); });
+        connect(down, &QPushButton::clicked, this, [move] { move(1); });
+        auto enable = [this, up, down] {
+            up->setEnabled(m_order->currentRow() > 0);
+            down->setEnabled(m_order->currentRow() >= 0 && m_order->currentRow() < m_order->count() - 1);
+        };
+        connect(m_order, &QListWidget::currentRowChanged, this, enable);
+        fillOrder();
+        enable();
+    }
 
     lay->addWidget(sectionTitle(tr("GEMINI (GOOGLE, ONLINE)")));
     lay->addWidget(muted(tr("Answers first when the computer is online. The free tier needs no card; Google uses what it "
@@ -562,6 +628,7 @@ void SettingsDialog::refreshTranslation()
 {
     const QSignalBlocker b1(m_useGemini), b2(m_useLm), b3(m_auto), b5(m_model), b6(m_geminiWait), b7(m_lmWait),
         b8(m_geminiExplainOnly);
+    fillOrder();   // the settings put back (Cancel) or changed elsewhere
     m_geminiWait->setValue(m_settings.geminiWaitMs / 1000.0);
     m_lmWait->setValue(m_settings.lmStudioWaitMs / 1000.0);
     m_useGemini->setChecked(m_settings.useGemini);

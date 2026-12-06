@@ -105,9 +105,10 @@ struct Settings {
     // long as it takes). Settings > Translation.
     int geminiWaitMs = 2500;
     int lmStudioWaitMs = 2500;
-    // The order the engines are asked in, first to last ("gemini", "lmstudio", "dictionary"): when one has no answer
-    // (or doesn't answer in time), the next is asked; the Word List always comes last. Empty: the usual order. The
-    // phone's Settings › Translation Order (the owner's request, 2026-12-06).
+    // The order the engines are asked in, first to last ("gemini", "lmstudio", "dictionary", "translator"): when one
+    // has no answer (or doesn't answer in time), the next is asked; the Word List always comes last. Empty: the usual
+    // order. Settings > Translation > Translation Order, and the phone's Settings › Translation Order (the owner's
+    // request, 2026-12-06).
     QStringList translationOrder;
     static QStringList translationOrderKeys();             // the usual order
     QStringList translationOrderOrDefault() const;          // every key once, in the order chosen
