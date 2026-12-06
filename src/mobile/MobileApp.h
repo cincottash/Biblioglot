@@ -737,6 +737,7 @@ private:
     QString m_verdict;                   // Type the Answer: how the typed answer went
     int m_suggested = 0;                 // the rating it suggests
     QList<int> m_earlierBookmarks;       // the book's other bookmarks when one was added (newest first)
+    void askAboutEarlierBookmarks(int newId);   // bookmarkQuestion, when the book has others
     QString m_wordSearch;                // the Word List's search (this session)
     int m_wordBook = 0;                  // the Word List's book (0: all)
     struct PendingWord {                 // Show in Book in a book not open yet: where to go once it is

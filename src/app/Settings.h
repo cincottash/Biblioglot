@@ -82,6 +82,10 @@ struct Settings {
     // The phone: a tap on a word selects it (a long press and drag still selects several); off, a tap shows the menu as
     // before (the owner's request, 2026-11-29: tap rather than tap-and-hold, by default).
     bool tapSelectsWord = true;
+    // The phone's heights, dragged (the owner's request, 2026-12-06), in percent of the screen: the translation sheet
+    // (0: as tall as its answer, at most 60%) and Practice under the book.
+    int lookupSheetPct = 0;
+    int practiceDockPct = 50;
 
     // Practice > Translate: the engine it asks ("Gemini", "LM Studio", an offline one's name); empty: Automatic, the
     // order of Settings > Translation. Only there (the owner's request, 2026-11-29).
@@ -101,6 +105,12 @@ struct Settings {
     // long as it takes). Settings > Translation.
     int geminiWaitMs = 2500;
     int lmStudioWaitMs = 2500;
+    // The order the engines are asked in, first to last ("gemini", "lmstudio", "dictionary"): when one has no answer
+    // (or doesn't answer in time), the next is asked; the Word List always comes last. Empty: the usual order. The
+    // phone's Settings › Translation Order (the owner's request, 2026-12-06).
+    QStringList translationOrder;
+    static QStringList translationOrderKeys();             // the usual order
+    QStringList translationOrderOrDefault() const;          // every key once, in the order chosen
     // The Word List's order: recent, newest, oldest, az, za, meaning, meaning-za, book, book-reverse, lookups,
     // lookups-least, starred, review, review-latest.
     QString wordListSort = QStringLiteral("recent");

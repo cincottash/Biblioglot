@@ -2516,6 +2516,8 @@ QVariantMap MobileApp::options() const
             {QStringLiteral("practiceLookups"), s.practiceLookups},
             {QStringLiteral("practiceTyped"), s.practiceTyped},
             {QStringLiteral("tapSelectsWord"), s.tapSelectsWord},
+            {QStringLiteral("lookupSheetPct"), s.lookupSheetPct},
+            {QStringLiteral("practiceDockPct"), s.practiceDockPct},
             {QStringLiteral("translateEngine"), s.practiceTranslateEngine},
             {QStringLiteral("practiceSentenceFront"), s.practiceSentenceFront},
             {QStringLiteral("practicePassages"), s.practicePassages},
@@ -2528,6 +2530,7 @@ QVariantMap MobileApp::options() const
             {QStringLiteral("speechRate"), s.speechRatePct},
             {QStringLiteral("speechVolume"), s.speechVolumePct},
             {QStringLiteral("useLmStudio"), s.useLmStudio},
+            {QStringLiteral("translationOrder"), s.translationOrderOrDefault()},
             // The desktop's default (this computer) means nothing on a phone: shown empty.
             {QStringLiteral("lmStudioAddress"), lmStudioUsable() || !QUrl::fromUserInput(s.lmStudioAddress).host().contains(QLatin1String("localhost"))
                                                      ? s.lmStudioAddress : QString()},
@@ -2684,6 +2687,10 @@ void MobileApp::setOption(const QString& key, const QVariant& value)
     } else if (key == QLatin1String("practiceHighlights")) s.practiceHighlights = value.toBool();
     else if (key == QLatin1String("practiceLookups")) s.practiceLookups = value.toBool();
     else if (key == QLatin1String("useLmStudio")) s.useLmStudio = value.toBool();
+    else if (key == QLatin1String("translationOrder")) {
+        s.translationOrder = value.toStringList();
+        s.translationOrder = s.translationOrderOrDefault();
+    }
     else if (key == QLatin1String("lmStudioAddress")) {
         QString a = value.toString().trimmed();
         if (!a.isEmpty() && !a.contains(QLatin1String("://"))) a.prepend(QStringLiteral("http://"));   // "192.168.1.20:1234"
@@ -2694,6 +2701,8 @@ void MobileApp::setOption(const QString& key, const QVariant& value)
     else if (key == QLatin1String("speechVolume")) s.speechVolumePct = qBound(0, value.toInt(), 100);
     else if (key == QLatin1String("practiceTyped")) s.practiceTyped = value.toBool();
     else if (key == QLatin1String("tapSelectsWord")) s.tapSelectsWord = value.toBool();
+    else if (key == QLatin1String("lookupSheetPct")) s.lookupSheetPct = value.toInt() <= 0 ? 0 : qBound(20, value.toInt(), 92);
+    else if (key == QLatin1String("practiceDockPct")) s.practiceDockPct = qBound(20, value.toInt(), 80);
     else if (key == QLatin1String("translateEngine")) s.practiceTranslateEngine = value.toString();
     else if (key == QLatin1String("practiceSentenceFront")) s.practiceSentenceFront = value.toBool();
     else if (key == QLatin1String("practicePassages")) s.practicePassages = value.toBool();
@@ -2721,6 +2730,17 @@ void MobileApp::applyTranslationSettings()
     m_lmStudio->setAddress(m_settings.lmStudioAddress);
     m_lmStudio->setModel(m_settings.lmStudioModel);
     m_translator->setWait(m_lmStudio->name(), qMax(0, m_settings.lmStudioWaitMs));
+    // The order chosen in Settings › Translation Order; the Word List last whatever the order (its meaning was right
+    // for another sentence: the owner's rule, 2026-11-27).
+    std::vector<core::TranslationProvider*> order;
+    for (const QString& k : m_settings.translationOrderOrDefault()) {
+        if (k == QLatin1String("gemini")) order.push_back(m_gemini);
+        else if (k == QLatin1String("lmstudio")) order.push_back(m_lmStudio);
+        else if (k == QLatin1String("dictionary"))
+            for (core::OfflineDictionary* d : {m_dictionary, m_dictionaryEnEs, m_dictionaryEn}) order.push_back(d);
+    }
+    order.push_back(m_savedWords);
+    m_translator->setProviders(order);
     m_translator->clearPauses();
 }
 
@@ -3332,26 +3352,33 @@ void MobileApp::toggleBookmark()
         const int newId = m_notes->add(a);
         if (newId) readHere();
         emit annotationsChanged();
-        // Remove the bookmark before it? (as on the desktop, the owner's request of 2026-11-26: a bookmark usually
-        // marks where reading got to, and the old one is then in the way). The question is the screen's to show.
-        QList<core::Annotation> earlier;
-        for (const core::Annotation& b : m_notes->forBook(m_bookId))
-            if (b.kind == core::Annotation::Bookmark && b.id != newId) earlier << b;
-        if (earlier.isEmpty()) return;
-        std::sort(earlier.begin(), earlier.end(), [](const core::Annotation& x, const core::Annotation& y) {
-            return x.created != y.created ? x.created > y.created : x.id > y.id;
-        });
-        m_earlierBookmarks.clear();
-        for (const core::Annotation& b : earlier) m_earlierBookmarks << b.id;
-        const core::Annotation& last = earlier.first();
-        const QString where = !last.pageLabel.isEmpty() ? tr("page %1").arg(last.pageLabel) : QStringLiteral("“%1…”").arg(last.text.left(40).trimmed());
-        const int n = int(earlier.size());
-        emit bookmarkQuestion(n == 1 ? tr("This book also has a bookmark on %1. Remove it?").arg(where)
-                                     : tr("This book also has %1 other bookmarks; the last one added is on %2. Remove it?").arg(QLocale().toString(n), where),
-                              n);
+        askAboutEarlierBookmarks(newId);
         return;
     }
     emit annotationsChanged();
+}
+
+void MobileApp::askAboutEarlierBookmarks(int newId)
+{
+    // Remove the bookmark before it? (as on the desktop, the owner's request of 2026-11-26: a bookmark usually marks
+    // where reading got to, and the old one is then in the way). For a page's bookmark and a word's alike (the owner's
+    // report, 2026-12-06: the phone didn't ask). The question is the screen's to show.
+    if (!m_notes || !m_bookId || !newId) return;
+    QList<core::Annotation> earlier;
+    for (const core::Annotation& b : m_notes->forBook(m_bookId))
+        if (b.kind == core::Annotation::Bookmark && b.id != newId) earlier << b;
+    if (earlier.isEmpty()) return;
+    std::sort(earlier.begin(), earlier.end(), [](const core::Annotation& x, const core::Annotation& y) {
+        return x.created != y.created ? x.created > y.created : x.id > y.id;
+    });
+    m_earlierBookmarks.clear();
+    for (const core::Annotation& b : earlier) m_earlierBookmarks << b.id;
+    const core::Annotation& last = earlier.first();
+    const QString where = !last.pageLabel.isEmpty() ? tr("page %1").arg(last.pageLabel) : QStringLiteral("“%1…”").arg(last.text.left(40).trimmed());
+    const int n = int(earlier.size());
+    emit bookmarkQuestion(n == 1 ? tr("This book also has a bookmark on %1. Remove it?").arg(where)
+                                 : tr("This book also has %1 other bookmarks; the last one added is on %2. Remove it?").arg(QLocale().toString(n), where),
+                          n);
 }
 
 void MobileApp::removeEarlierBookmarks(bool all)
@@ -3402,6 +3429,7 @@ void MobileApp::toggleWordBookmark(QObject* object)
     auto* page = qobject_cast<BookPage*>(object);
     if (!page || !m_notes || !m_bookId || !page->hasSelection()) return;
     const int spine = page->selectionSpine();
+    int newId = 0;
     if (const int existing = m_notes->wordBookmarkAt(m_bookId, spine, page->selectionStart(), page->selectionEnd())) {
         m_notes->remove(existing);
     } else {
@@ -3418,10 +3446,12 @@ void MobileApp::toggleWordBookmark(QObject* object)
         b.cfi = m_engine->cfiFor({spine, from});
         if (const auto ix = m_engine->index()) b.pageLabel = ix->pageLabel({spine, from});
         b.chapter = chapterTitleAt({spine, from});
-        if (m_notes->add(b)) readHere();
+        newId = m_notes->add(b);
+        if (newId) readHere();
     }
     page->clearSelection();
     emit annotationsChanged();
+    askAboutEarlierBookmarks(newId);
 }
 
 std::vector<std::pair<int, int>> MobileApp::wordBookmarksIn(int spine) const
