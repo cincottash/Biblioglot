@@ -919,8 +919,13 @@ MergeResult SyncEngine::merge(const QByteArray& file)
         const int action = exists ? (m > modified ? 2 : 0) : 1;
         if (action) {
             QSqlQuery up(db);
-            up.prepare(QStringLiteral("INSERT OR REPLACE INTO positions_remote (device, book_id, sync_modified, %1, received) VALUES (?,?,?,%2,%3)")
-                           .arg(columns(kPositionCols), marks(int(kPositionCols.size())), kNow));
+            // A statement that can't be prepared says why (a missing column), not "Parameter count mismatch" from the
+            // values bound to it afterwards (2026-12-06).
+            if (!up.prepare(QStringLiteral("INSERT OR REPLACE INTO positions_remote (device, book_id, sync_modified, %1, received) VALUES (?,?,?,%2,%3)")
+                                .arg(columns(kPositionCols), marks(int(kPositionCols.size())), kNow))) {
+                if (sqlError.isEmpty()) sqlError = up.lastError().text();
+                continue;
+            }
             up.addBindValue(by);
             up.addBindValue(bid);
             up.addBindValue(m);

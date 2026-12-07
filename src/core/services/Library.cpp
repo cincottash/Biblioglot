@@ -17,7 +17,7 @@ namespace core {
 
 namespace {
 
-constexpr int kSchemaVersion = 13;
+constexpr int kSchemaVersion = 14;
 
 QString nowIso() { return QDateTime::currentDateTimeUtc().toString(Qt::ISODate); }
 
@@ -232,6 +232,16 @@ bool Library::open(const QString& databaseFile, QString* error)
         if (q.exec(QStringLiteral("PRAGMA table_info(books)")))
             while (q.next()) has = has || q.value(1).toString() == QLatin1String("unread_at");
         if (!has && !run("ALTER TABLE books ADD COLUMN unread_at TEXT DEFAULT ''")) return false;
+    }
+    if (version < 14) {
+        // When a place from another device arrived (positions_remote.received, 2026-12-05). It was added inside Sync's
+        // guards, which run only for a library older than version 11, so a library made before it never got the
+        // column, and every merge of another device's places failed ("Parameter count mismatch": the owner's report,
+        // 2026-12-06, v0.7.31 to v0.7.34). Only when missing: a library made since has it already.
+        bool has = false;
+        if (q.exec(QStringLiteral("PRAGMA table_info(positions_remote)")))
+            while (q.next()) has = has || q.value(1).toString() == QLatin1String("received");
+        if (!has && !run("ALTER TABLE positions_remote ADD COLUMN received TEXT NOT NULL DEFAULT ''")) return false;
     }
     if (version < kSchemaVersion) q.exec(QStringLiteral("PRAGMA user_version=%1").arg(kSchemaVersion));
     sync::resetApplying(db);
