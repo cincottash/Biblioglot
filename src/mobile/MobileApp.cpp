@@ -380,6 +380,10 @@ MobileApp::MobileApp(const QString& dataFolder, QObject* parent) : QObject(paren
         core::WordLog::setLemmatizer([translator](const QString& word, const QString& language) {
             return translator ? translator->offlineMeaning(word, language).lemma : QString();
         });
+        // Once, before anything below (or a sync) changes the words: a copy of the library to undo them by.
+        if (m_words)
+            m_words->copyLibraryOnce(QDir(m_folder).filePath(
+                QStringLiteral("library-before-word-list-changes-%1.sqlite").arg(QDate::currentDate().toString(Qt::ISODate))));
         QTimer::singleShot(1500, this, [this] {
             if (!m_words) return;
             int changed = m_words->mergeSameWords();

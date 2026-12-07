@@ -158,6 +158,10 @@ public:
     // and after of every word changed go to `undoFile` (tab-separated). Returns how many words changed; -1 when done
     // already. `force` runs it again (tests).
     int lookupsFromHighlights(const QString& undoFile, bool force = false);
+    // Once on each device, before the Word List's one-time changes (words merged, meanings filled, Looked Up raised):
+    // a copy of the whole library at `path` (SQLite's VACUUM INTO), to undo them by. True when copied now; false when
+    // copied before, or the file is there already, or it failed.
+    bool copyLibraryOnce(const QString& path);
 
 private:
     void setMatchKey(int wordId, const QString& language, const QString& key);

@@ -325,6 +325,25 @@ int WordLog::mergeSameWords()
     return merged;
 }
 
+bool WordLog::copyLibraryOnce(const QString& path)
+{
+    if (!isOpen() || path.isEmpty()) return false;
+    QSqlDatabase db = QSqlDatabase::database(m_connection);
+    QSqlQuery q(db);
+    const QString flag = QStringLiteral("word_list_copy_before_changes");
+    if (q.exec(QStringLiteral("SELECT 1 FROM local_state WHERE key='%1'").arg(flag)) && q.next()) return false;
+    if (QFile::exists(path)) return false;   // never written over
+    QSqlQuery v(db);
+    v.prepare(QStringLiteral("VACUUM INTO ?"));
+    v.addBindValue(path);
+    if (!v.exec()) return false;
+    q.prepare(QStringLiteral("INSERT OR REPLACE INTO local_state (key, value) VALUES (?, ?)"));
+    q.addBindValue(flag);
+    q.addBindValue(path);
+    q.exec();
+    return true;
+}
+
 int WordLog::lookupsFromHighlights(const QString& undoFile, bool force)
 {
     if (!isOpen()) return 0;
