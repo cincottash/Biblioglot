@@ -45,11 +45,6 @@ QToolButton* iconButton(const QString& tip, const char* testId)
     return b;
 }
 
-QString figure(double v)
-{
-    return std::abs(v - std::round(v)) < 0.05 ? QLocale().toString(qint64(std::llround(v))) : QLocale().toString(v, 'f', 1);
-}
-
 }  // namespace
 
 // ---------------------------------------------------------------- StatTile
@@ -574,35 +569,11 @@ StatisticsView::StatisticsView(core::Library* library, Settings& settings, QWidg
     connect(m_detailNext, &QToolButton::clicked, this, [step] { step(1); });
 }
 
-QString StatisticsView::styleName(const QString& style)
-{
-    static const QHash<QString, const char*> names{{QStringLiteral("number"), QT_TR_NOOP("Number")},
-                                                    {QStringLiteral("bars"), QT_TR_NOOP("Bars")},
-                                                    {QStringLiteral("line"), QT_TR_NOOP("Line")},
-                                                    {QStringLiteral("area"), QT_TR_NOOP("Area")},
-                                                    {QStringLiteral("table"), QT_TR_NOOP("Table")},
-                                                    {QStringLiteral("hbars"), QT_TR_NOOP("Horizontal Bars")},
-                                                    {QStringLiteral("donut"), QT_TR_NOOP("Donut")},
-                                                    {QStringLiteral("list"), QT_TR_NOOP("List")},
-                                                    {QStringLiteral("calendar"), QT_TR_NOOP("Calendar")}};
-    return names.contains(style) ? tr(names.value(style)) : style;
-}
+QString StatisticsView::styleName(const QString& style) { return core::stats::styleName(style); }
 
-void StatisticsView::setPair(QStringList& list, const QString& id, const QString& value)
-{
-    const QString key = id + QLatin1Char('=');
-    for (int i = int(list.size()) - 1; i >= 0; --i)
-        if (list[i].startsWith(key)) list.removeAt(i);
-    if (!value.isEmpty()) list << key + value;
-}
+void StatisticsView::setPair(QStringList& list, const QString& id, const QString& value) { core::stats::setPair(list, id, value); }
 
-QString StatisticsView::pairValue(const QStringList& list, const QString& id)
-{
-    const QString key = id + QLatin1Char('=');
-    for (const QString& s : list)
-        if (s.startsWith(key)) return s.mid(key.size());
-    return {};
-}
+QString StatisticsView::pairValue(const QStringList& list, const QString& id) { return core::stats::pairValue(list, id); }
 
 const Card* StatisticsView::card(const QString& id) const
 {
@@ -622,19 +593,13 @@ QString StatisticsView::cardValue(const QString& id) const
 QString StatisticsView::styleOf(const QString& id) const
 {
     const Card* c = card(id);
-    if (!c) return {};
-    const QStringList styles = core::stats::stylesFor(c->kind);
-    const QString chosen = pairValue(m_settings.statsStyles, id);
-    if (styles.contains(chosen)) return chosen;
-    return styles.contains(c->style) ? c->style : styles.value(0);
+    return c ? core::stats::chosenStyle(*c, m_settings.statsStyles) : QString();
 }
 
 bool StatisticsView::wideOf(const QString& id) const
 {
-    const QString chosen = pairValue(m_settings.statsWide, id);
-    if (!chosen.isEmpty()) return chosen == QLatin1String("1");
     const Card* c = card(id);
-    return c && c->wide;
+    return c && core::stats::chosenWide(*c, m_settings.statsWide);
 }
 
 bool StatisticsView::shownOf(const QString& id) const { return !m_settings.statsHidden.contains(id); }
@@ -643,12 +608,7 @@ QStringList StatisticsView::orderedIds() const
 {
     QStringList all;
     for (const Card& c : m_cards.isEmpty() ? m_defaults : m_cards) all << c.id;
-    QStringList ids;
-    for (const QString& id : m_settings.statsOrder)
-        if (all.contains(id) && !ids.contains(id)) ids << id;
-    for (const QString& id : std::as_const(all))
-        if (!ids.contains(id)) ids << id;   // cards added in a later version go at the end
-    return ids;
+    return core::stats::orderedIds(m_settings.statsOrder, all);
 }
 
 void StatisticsView::placeTiles(bool animate)
@@ -878,7 +838,7 @@ void StatisticsView::setLocked(bool on)
 void StatisticsView::resetLayout()
 {
     m_settings.statsOrder.clear();
-    m_settings.statsHidden.clear();
+    m_settings.statsHidden = Settings().statsHidden;   // the cards hidden at first
     m_settings.statsStyles.clear();
     m_settings.statsWide.clear();
     for (const Card& c : std::as_const(m_cards))
@@ -973,36 +933,18 @@ void StatisticsView::fillDetail()
     }
     m_detailStyles->setVisible(styles.size() > 1);
     m_bigChart->setCard(*c, styleOf(c->id));
-    // Every figure.
+    // Every figure (the phone's table is the same).
     m_detailTable->clear();
-    const QString unit = c->unit.isEmpty() ? QString() : QStringLiteral(" (%1)").arg(c->unit);
-    if (c->kind == Kind::List) {
-        m_detailTable->setHeaderLabels(c->columns);
-        for (const QStringList& r : c->rows) new QTreeWidgetItem(m_detailTable, r);
-    } else if (c->kind == Kind::Number) {
-        m_detailTable->setHeaderLabels({tr("Figure"), tr("Value")});
-        new QTreeWidgetItem(m_detailTable, {c->title, c->value});
-        if (!c->detail.isEmpty()) new QTreeWidgetItem(m_detailTable, {QString(), c->detail});
-    } else if (c->kind == Kind::Breakdown) {
-        m_detailTable->setHeaderLabels({tr("Part"), tr("Value") + unit, QStringLiteral("%")});
-        double total = 0;
-        for (double v : c->values) total += v;
-        for (int i = 0; i < c->values.size(); ++i)
-            new QTreeWidgetItem(m_detailTable, {c->labels.value(i), figure(c->values[i]),
-                                                total > 0 ? QStringLiteral("%1%").arg(qRound(100.0 * c->values[i] / total)) : QString()});
-    } else {
-        m_detailTable->setHeaderLabels({tr("Day"), tr("Value") + unit});
-        for (int i = int(c->values.size()) - 1; i >= 0; --i) {
-            const QDate d = QDate::fromString(c->labels.value(i), Qt::ISODate);
-            new QTreeWidgetItem(m_detailTable, {d.isValid() ? QLocale().toString(d, QStringLiteral("ddd d MMM yyyy")) : c->labels.value(i), figure(c->values[i])});
-        }
-    }
+    const core::stats::Table table = core::stats::tableOf(*c);
+    m_detailTable->setColumnCount(qMax(1, int(table.columns.size())));
+    m_detailTable->setHeaderLabels(table.columns);
+    for (const QStringList& r : table.rows) new QTreeWidgetItem(m_detailTable, r);
     m_detailTable->header()->setSectionResizeMode(0, QHeaderView::Stretch);
     m_detailTable->header()->setStretchLastSection(false);
     for (int col = 1; col < m_detailTable->columnCount(); ++col) {
         m_detailTable->header()->setSectionResizeMode(col, QHeaderView::ResizeToContents);
         for (int i = 0; i < m_detailTable->topLevelItemCount(); ++i)
-            m_detailTable->topLevelItem(i)->setTextAlignment(col, c->kind == Kind::List ? Qt::AlignLeft | Qt::AlignVCenter : Qt::AlignRight | Qt::AlignVCenter);
+            m_detailTable->topLevelItem(i)->setTextAlignment(col, table.numbers ? Qt::AlignRight | Qt::AlignVCenter : Qt::AlignLeft | Qt::AlignVCenter);
     }
     // Previous and Next go through the cards shown, in their order.
     QStringList ids;

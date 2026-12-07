@@ -34,6 +34,8 @@
 #include "core/translate/LanguagePacks.h"
 #include "core/translate/TranslationService.h"
 #include "core/layout/PageTurn.h"
+#include "core/services/Dashboard.h"
+#include "core/services/DashboardChart.h"
 
 #include <QClipboard>
 #include <QCollator>
@@ -1285,6 +1287,148 @@ QVariantMap MobileApp::statistics() const
             {QStringLiteral("books"), books}};
 }
 
+namespace {
+
+QVariantList stylesOf(const core::stats::Card& c)
+{
+    QVariantList out;
+    for (const QString& s : core::stats::stylesFor(c.kind)) out << QVariantMap{{QStringLiteral("key"), s}, {QStringLiteral("name"), core::stats::styleName(s)}};
+    return out;
+}
+
+}  // namespace
+
+QVariantList MobileApp::dashboard(int bookId) const
+{
+    // The open book's time so far counts too.
+    if (m_library) {
+        const_cast<MobileApp*>(this)->creditReading(false, 0);
+        const_cast<MobileApp*>(this)->flushReading();
+    }
+    core::stats::Range range;
+    range.days = m_settings.statsRangeDays;
+    range.bookId = bookId;
+    const QList<core::stats::Card> cards = core::stats::dashboard(m_library.get(), range, QDate::currentDate());
+    QStringList all;
+    for (const core::stats::Card& c : cards) all << c.id;
+    QVariantList out;
+    for (const QString& id : core::stats::orderedIds(m_settings.statsOrder, all)) {
+        if (m_settings.statsHidden.contains(id)) continue;
+        const core::stats::Card& c = cards[all.indexOf(id)];
+        QVariantMap m = core::stats::toVariant(c);
+        m.insert(QStringLiteral("chosen"), core::stats::chosenStyle(c, m_settings.statsStyles));
+        m.insert(QStringLiteral("styles"), stylesOf(c));
+        m.insert(QStringLiteral("wideNow"), core::stats::chosenWide(c, m_settings.statsWide));
+        out << m;
+    }
+    return out;
+}
+
+QVariantList MobileApp::dashboardChoices() const
+{
+    const QList<core::stats::Card> cards = core::stats::dashboard(nullptr, core::stats::Range(), QDate::currentDate());
+    QStringList all;
+    for (const core::stats::Card& c : cards) all << c.id;
+    QVariantList out;
+    // In the default order, by group (as the desktop's Customize lists them).
+    for (const core::stats::Card& c : cards)
+        out << QVariantMap{{QStringLiteral("id"), c.id},
+                           {QStringLiteral("group"), c.group},
+                           {QStringLiteral("title"), c.title},
+                           {QStringLiteral("about"), c.about},
+                           {QStringLiteral("shown"), !m_settings.statsHidden.contains(c.id)},
+                           {QStringLiteral("chosen"), core::stats::chosenStyle(c, m_settings.statsStyles)},
+                           {QStringLiteral("styles"), stylesOf(c)},
+                           {QStringLiteral("wideNow"), core::stats::chosenWide(c, m_settings.statsWide)}};
+    return out;
+}
+
+void MobileApp::setStatsCardShown(const QString& id, bool shown)
+{
+    m_settings.statsHidden.removeAll(id);
+    if (!shown) m_settings.statsHidden << id;
+    saveSettings();
+    emit statsLayoutChanged();
+}
+
+void MobileApp::setStatsCardStyle(const QString& id, const QString& style)
+{
+    core::stats::setPair(m_settings.statsStyles, id, style);
+    saveSettings();
+    emit statsLayoutChanged();
+}
+
+void MobileApp::setStatsCardWide(const QString& id, bool wide)
+{
+    core::stats::setPair(m_settings.statsWide, id, wide ? QStringLiteral("1") : QStringLiteral("0"));
+    saveSettings();
+    emit statsLayoutChanged();
+}
+
+void MobileApp::setStatsOrder(const QStringList& shown)
+{
+    // The hidden cards keep their places among the others.
+    QStringList all;
+    for (const core::stats::Card& c : core::stats::dashboard(nullptr, core::stats::Range(), QDate::currentDate())) all << c.id;
+    QStringList order = core::stats::orderedIds(m_settings.statsOrder, all);
+    int k = 0;
+    for (QString& id : order)
+        if (!m_settings.statsHidden.contains(id) && k < shown.size()) id = shown[k++];
+    m_settings.statsOrder = order;
+    saveSettings();
+}
+
+void MobileApp::moveStatsCard(const QString& id, bool toStart)
+{
+    QStringList all;
+    for (const core::stats::Card& c : core::stats::dashboard(nullptr, core::stats::Range(), QDate::currentDate())) all << c.id;
+    QStringList order = core::stats::orderedIds(m_settings.statsOrder, all);
+    if (!order.contains(id)) return;
+    order.removeAll(id);
+    toStart ? order.prepend(id) : order.append(id);
+    m_settings.statsOrder = order;
+    saveSettings();
+    emit statsLayoutChanged();
+}
+
+void MobileApp::showAllStatsCards(bool shown)
+{
+    m_settings.statsHidden.clear();
+    if (!shown)
+        for (const core::stats::Card& c : core::stats::dashboard(nullptr, core::stats::Range(), QDate::currentDate())) m_settings.statsHidden << c.id;
+    saveSettings();
+    emit statsLayoutChanged();
+}
+
+void MobileApp::resetStatsLayout()
+{
+    const Settings defaults;
+    m_settings.statsOrder.clear();
+    m_settings.statsHidden = defaults.statsHidden;
+    m_settings.statsStyles.clear();
+    m_settings.statsWide.clear();
+    saveSettings();
+    emit statsLayoutChanged();
+}
+
+QVariantList MobileApp::statsBooks() const
+{
+    QVariantList out;
+    if (!m_library) return out;
+    QList<core::LibraryBook> books = m_library->books();
+    std::sort(books.begin(), books.end(), [](const core::LibraryBook& a, const core::LibraryBook& b) { return a.title.localeAwareCompare(b.title) < 0; });
+    for (const core::LibraryBook& b : books) out << QVariantMap{{QStringLiteral("id"), b.id}, {QStringLiteral("title"), b.title}};
+    return out;
+}
+
+QVariantMap MobileApp::statsTable(const QVariantMap& card) const
+{
+    const core::stats::Table t = core::stats::tableOf(core::stats::fromVariant(card));
+    QVariantList rows;
+    for (const QStringList& r : t.rows) rows << QVariant(r);
+    return {{QStringLiteral("columns"), t.columns}, {QStringLiteral("rows"), rows}, {QStringLiteral("numbers"), t.numbers}};
+}
+
 // ---------------------------------------------------------------- Import Highlights and Notebook export
 
 void MobileApp::readHighlights(const QUrl& url)
@@ -2366,6 +2510,8 @@ bool MobileApp::swipeCard(bool forward)
     // Swiped, turned over or not: the next card or the one before, and nothing else (the owner's request,
     // 2026-11-30: no rating, the cards are only browsed; a card is marked with the star, never by itself).
     if (!m_session || !m_session->isActive()) return false;
+    // A card gone through counts in Statistics (Flashcards Gone Through), as Next Card does on the desktop.
+    if (forward && m_library) core::ReadingLog(m_library.get()).addPractised(QDate::currentDate());
     if (!forward) {
         if (!m_session->back()) {   // the first card: nothing before it
             haptic(QStringLiteral("reject"));
@@ -2562,6 +2708,8 @@ QVariantMap MobileApp::options() const
             {QStringLiteral("lookupSheetPct"), s.lookupSheetPct},
             {QStringLiteral("practiceDockPct"), s.practiceDockPct},
             {QStringLiteral("practiceOnLeft"), s.practiceOnLeft},
+            {QStringLiteral("statsRangeDays"), s.statsRangeDays},
+            {QStringLiteral("statsLocked"), s.statsLocked},
             {QStringLiteral("translateEngine"), s.practiceTranslateEngine},
             {QStringLiteral("practiceSentenceFront"), s.practiceSentenceFront},
             {QStringLiteral("practicePassages"), s.practicePassages},
@@ -2752,6 +2900,8 @@ void MobileApp::setOption(const QString& key, const QVariant& value)
     else if (key == QLatin1String("lookupSheetPct")) s.lookupSheetPct = value.toInt() <= 0 ? 0 : qBound(20, value.toInt(), 92);
     else if (key == QLatin1String("practiceDockPct")) s.practiceDockPct = qBound(20, value.toInt(), 80);
     else if (key == QLatin1String("practiceOnLeft")) s.practiceOnLeft = value.toBool();
+    else if (key == QLatin1String("statsRangeDays")) s.statsRangeDays = qMax(0, value.toInt());
+    else if (key == QLatin1String("statsLocked")) s.statsLocked = value.toBool();
     else if (key == QLatin1String("translateEngine")) s.practiceTranslateEngine = value.toString();
     else if (key == QLatin1String("practiceSentenceFront")) s.practiceSentenceFront = value.toBool();
     else if (key == QLatin1String("practicePassages")) s.practicePassages = value.toBool();

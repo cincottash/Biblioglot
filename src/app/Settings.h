@@ -39,7 +39,10 @@ struct Settings {
     // The statistics dashboard (the owner's request, 2026-12-07), on both apps: the cards' order (ids; cards added
     // in later versions go at the end), the ones hidden, how each is shown ("reading.time=line"), the ones made wide or
     // narrow ("reading.time=1"), the days shown (0: all time) and whether the cards can be dragged.
-    QStringList statsOrder, statsHidden, statsStyles, statsWide;
+    // Rated Answers and Flashcards (new, learning, learned) start hidden: rating was taken out on 2026-12-07 (so no
+    // card is learned any more), and the phone showed no cards learned, reviews or "remembered" before (the owner's
+    // request, 2026-11-29). Customize shows them.
+    QStringList statsOrder, statsHidden = {QStringLiteral("practice.reviews"), QStringLiteral("practice.cards")}, statsStyles, statsWide;
     int statsRangeDays = 30;
     bool statsLocked = false;
 

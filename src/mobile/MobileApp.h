@@ -369,6 +369,23 @@ public:
     // Statistics (as on the desktop): {today, week, streak, finished, words, learned, reviewsToday, retention,
     // summary, empty, days [{label, minutes, words, reviews}], books [{id, title, time, pages, words, progress}]}.
     Q_INVOKABLE QVariantMap statistics() const;
+    // The statistics dashboard (as on the desktop, the owner's request, 2026-12-07): the cards shown, in the order
+    // chosen, over the days of Settings' statsRangeDays (options), for every book or one (bookId 0: all). Each is a
+    // card of core::stats::toVariant plus "chosen" (how it is shown), "styles" [{key, name}] and "wideNow".
+    Q_INVOKABLE QVariantList dashboard(int bookId = 0) const;
+    // Every card for Customize: {id, group, title, about, shown, chosen, styles, wideNow}.
+    Q_INVOKABLE QVariantList dashboardChoices() const;
+    Q_INVOKABLE void setStatsCardShown(const QString& id, bool shown);
+    Q_INVOKABLE void setStatsCardStyle(const QString& id, const QString& style);
+    Q_INVOKABLE void setStatsCardWide(const QString& id, bool wide);
+    // The cards shown, in their new order (a drag): the hidden ones keep their places among them.
+    Q_INVOKABLE void setStatsOrder(const QStringList& shown);
+    Q_INVOKABLE void moveStatsCard(const QString& id, bool toStart);
+    Q_INVOKABLE void showAllStatsCards(bool shown);
+    Q_INVOKABLE void resetStatsLayout();
+    Q_INVOKABLE QVariantList statsBooks() const;   // [{id, title}], by title: the books to choose from
+    // An opened card's figures as a table: {columns, rows, numbers} (core::stats::tableOf, as on the desktop).
+    Q_INVOKABLE QVariantMap statsTable(const QVariantMap& card) const;
     // The app went to the background (or came back): reading time stops counting meanwhile.
     void setAppActive(bool active);
     void setReadingClockForTests(std::function<qint64()> clock) { m_readingClock = std::move(clock); }
@@ -600,6 +617,7 @@ signals:
     void wordsChanged();
     void practiceChanged();   // the reader goes there (contents, notebook, search)
     void optionsChanged();
+    void statsLayoutChanged();   // the dashboard's cards: shown, hidden, moved, restyled
     void geminiTested(const QString& result);
     void lmStudioChecked(const QString& result, const QVariantList& models);   // models: {id, label}
     void speakingChanged();
