@@ -276,6 +276,24 @@ QString withoutArticle(const QSqlDatabase& db, const QString& language, const QS
     return rest;
 }
 
+// Pronouns before a verb ("se enfurece", "me arrancará", "se lo dijo"): the verb, when the dictionary has no entry for
+// the whole (the owner's report, 2026-12-07: highlighted words like these had no meaning).
+QString withoutPronouns(const QSqlDatabase& db, const QString& language, const QString& word)
+{
+    static const QHash<QString, QStringList> pronouns{
+        {QStringLiteral("es"), {"me", "te", "se", "nos", "os", "le", "les", "lo", "la", "los", "las"}},
+        {QStringLiteral("fr"), {"me", "te", "se", "nous", "vous", "le", "la", "les", "lui", "leur", "y", "en", "ne"}},
+        {QStringLiteral("it"), {"mi", "ti", "si", "ci", "vi", "lo", "la", "li", "le", "gli", "ne"}},
+        {QStringLiteral("pt"), {"me", "te", "se", "nos", "vos", "o", "a", "os", "as", "lhe", "lhes"}},
+    };
+    const QStringList list = pronouns.value(language);
+    if (list.isEmpty() || !word.contains(QLatin1Char(' ')) || !entriesFor(db, word, 1).isEmpty()) return word;
+    QStringList parts = word.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    while (parts.size() > 1 && list.contains(parts.first().toLower())) parts.removeFirst();
+    // Only a verb left: what was before it was pronouns (a phrase stays a phrase).
+    return parts.size() == 1 ? parts.first() : word;
+}
+
 }  // namespace
 
 TranslationResult OfflineDictionary::lookUp(const QString& text, const QString& language) const
@@ -294,7 +312,7 @@ TranslationResult OfflineDictionary::lookUp(const QString& text, const QString& 
         (word.endsWith(QLatin1String("'s"), Qt::CaseInsensitive) || word.endsWith(QStringLiteral("’s"), Qt::CaseInsensitive)) &&
         entriesFor(db, word, 1).isEmpty())
         word.chop(2);
-    word = withoutArticle(db, m_info.language, word);
+    word = withoutPronouns(db, m_info.language, withoutArticle(db, m_info.language, word));
 
     const QList<Entry> own = entriesFor(db, word);
     // An inflected form: its description and its dictionary form (the closest spelling match).
@@ -436,7 +454,7 @@ QString bareWord(const QSqlDatabase& db, const QString& language, const QString&
         (word.endsWith(QLatin1String("'s"), Qt::CaseInsensitive) || word.endsWith(QStringLiteral("’s"), Qt::CaseInsensitive)) &&
         entriesFor(db, word, 1).isEmpty())
         word.chop(2);
-    return withoutArticle(db, language, word);
+    return withoutPronouns(db, language, withoutArticle(db, language, word));
 }
 
 DictionaryEntry cardEntry(const Entry& e)

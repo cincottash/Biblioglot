@@ -15,6 +15,7 @@
 #include "SearchPanel.h"
 #include "TranslationPopup.h"
 #include "DictionaryPopup.h"
+#include "VoiceOptions.h"
 
 #include "core/services/BookEngine.h"
 #include "core/services/Library.h"
@@ -277,6 +278,14 @@ ReaderView::ReaderView(core::BookEngine* engine, core::Library* library, Setting
     m_practicePanel->hide();
     m_practicePanel->setProperty("testId", "practicePanel");
     body->addWidget(m_practicePanel);
+    m_body = body;
+    placePractice();
+    // To the page's other side, kept (the owner's request, 2026-12-07).
+    connect(m_practicePanel, &PracticePanel::sideRequested, this, [this] {
+        m_settings.practiceOnLeft = !m_settings.practiceOnLeft;
+        placePractice();
+        emit appearanceChanged();   // the settings file needs saving
+    });
     connect(m_practicePanel, &PracticePanel::closeRequested, this, [this] {
         setPracticeVisible(false);
         m_pages->setFocus();
@@ -345,6 +354,24 @@ ReaderView::ReaderView(core::BookEngine* engine, core::Library* library, Setting
     connect(m_translate, &TranslationPopup::speechSettingsRequested, this, speechSettings);
     connect(m_dictCard, &DictionaryPopup::speechSettingsRequested, this, speechSettings);
     connect(m_dictCard, &DictionaryPopup::speakRequested, this, &ReaderView::speak);
+    // The read-aloud settings in both pop-ups, beside the speaker (the owner's request, 2026-12-06): speed, volume and
+    // the voice for the book's language, the same settings as Settings > Audio, saved at once.
+    auto voices = [this] {
+        QList<VoiceOptions::Voice> out;
+        for (const SpeechVoice& v : speechVoices()) out << VoiceOptions::Voice{v.name, v.locale};
+        return out;
+    };
+    for (auto [popup, options] : {std::pair<QWidget*, VoiceOptions*>{m_translate, new VoiceOptions(m_settings, voices)},
+                                  std::pair<QWidget*, VoiceOptions*>{m_dictCard, new VoiceOptions(m_settings, voices)}}) {
+        connect(options, &VoiceOptions::changed, this, &ReaderView::appearanceChanged);   // the settings file is saved
+        if (auto* t = qobject_cast<TranslationPopup*>(popup)) {
+            t->setVoiceOptions(options);
+            connect(t, &TranslationPopup::voiceOptionsShown, options, [this, options] { options->setLanguage(languageCode()); });
+        } else if (auto* d = qobject_cast<DictionaryPopup*>(popup)) {
+            d->setVoiceOptions(options);
+            connect(d, &DictionaryPopup::voiceOptionsShown, options, [this, options] { options->setLanguage(languageCode()); });
+        }
+    }
     m_panel = new AppearancePanel(this);
     m_lookTimer.setSingleShot(true);
     m_lookTimer.setInterval(60);   // sliders move in many small steps; lay out once they pause
@@ -1478,6 +1505,9 @@ void ReaderView::onTranslated(int id, const core::TranslationResult& r, const QS
     if (!r.isEmpty() && m_lookupKind != core::TranslationRequest::Kind::Explain && m_words && m_bookId && m_settings.practiceLookups) {
         m_words->record(r, wordPlace(m_lookupSpine, m_lookupStart, m_lookupEnd, m_lookupSentence));
         emit wordLogged();
+    } else if (!r.isEmpty() && m_lookupKind == core::TranslationRequest::Kind::Lookup && m_words && m_bookId) {
+        // Not added to the Word List, but counted when the word is there (Looked Up; the owner's report, 2026-12-07).
+        if (m_words->countLookup(r, languageCode())) emit wordLogged();
     }
 }
 
@@ -1557,12 +1587,14 @@ int ReaderView::markHighlightedWord(const QString& highlighted, int spine, int s
     // The meaning of the lookup just shown when it was of these words (highlighted from its card, or right after);
     // else the offline dictionary's when it has one, else none yet.
     core::TranslationResult meaning;
-    if (!m_lastLookupResult.isEmpty() && m_lastLookupResult.text.simplified().compare(text, Qt::CaseInsensitive) == 0)
+    const bool fromLookup = !m_lastLookupResult.isEmpty() && m_lastLookupResult.text.simplified().compare(text, Qt::CaseInsensitive) == 0;
+    if (fromLookup)
         meaning = m_lastLookupResult;
     else if (m_translator)
         meaning = m_translator->offlineMeaning(text, languageCode());
     meaning.text = text;
-    const int id = m_words->mark(meaning, wordPlace(spine, start, end, core::contextAround(sentence, text)));
+    // Highlighted from its lookup: a new entry counts that lookup (one already there counted it when looked up).
+    const int id = m_words->mark(meaning, wordPlace(spine, start, end, core::contextAround(sentence, text)), QDateTime::currentDateTimeUtc(), fromLookup);
     if (id) emit wordLogged();
     return id;
 }
@@ -2201,6 +2233,15 @@ void ReaderView::setBilingualVisible(bool on)
 // ---------------------------------------------------------------- the practice workspace
 
 void ReaderView::setPracticeView(PracticeView* view) { m_practicePanel->setView(view); }
+
+void ReaderView::placePractice()
+{
+    // Practice on the page's left (after the contents or search panel) or on its right.
+    if (!m_body) return;
+    m_body->removeWidget(m_practicePanel);
+    m_body->insertWidget(m_settings.practiceOnLeft ? m_body->indexOf(m_pages) : m_body->count(), m_practicePanel);
+    m_practicePanel->setOnLeft(m_settings.practiceOnLeft);
+}
 
 void ReaderView::setInteractive(bool on)
 {

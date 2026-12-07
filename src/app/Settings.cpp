@@ -2,6 +2,7 @@
 
 #include "core/translate/LanguagePacks.h"
 
+#include <QCoreApplication>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -21,6 +22,7 @@ void fields(Settings& s, F&& f)
     f("show_bilingual", s.showBilingual);
     f("show_practice", s.showPractice);
     f("practice_width", s.practiceWidth);
+    f("practice_on_left", s.practiceOnLeft);
     f("text_size_pct", s.look.textSizePct);
     f("line_spacing_pct", s.look.lineSpacingPct);
     f("margin_px", s.look.marginPx);
@@ -35,7 +37,14 @@ void fields(Settings& s, F&& f)
     f("footer_shows_pages", s.footerPagesLeft);
     f("highlight_order", s.highlightOrder);
     f("library_list", s.libraryList);
+    f("stats_order", s.statsOrder);
+    f("stats_hidden", s.statsHidden);
+    f("stats_styles", s.statsStyles);
+    f("stats_wide", s.statsWide);
+    f("stats_range_days", s.statsRangeDays);
+    f("stats_locked", s.statsLocked);
     f("library_sort", s.librarySort);
+    f("library_sort_reversed", s.librarySortReversed);
     f("library_zoom_pct", s.libraryZoomPct);
     f("page_turn", s.pageTurn);
     f("page_turn_ms", s.pageTurnMs);
@@ -110,6 +119,17 @@ void put(QJsonObject& o, const char* k, const QByteArray& v) { o[QLatin1String(k
 void put(QJsonObject& o, const char* k, const QStringList& v) { o[QLatin1String(k)] = QJsonArray::fromStringList(v); }
 
 }  // namespace
+
+QString Settings::librarySortOrderName(const QString& sort, bool reversed)
+{
+    // Each sort's own way first: names A to Z, the newest first, the most read first. Short, so the library's top row
+    // fits a narrow window in Spanish too ("Más recientes", not "Más recientes primero").
+    if (sort == QLatin1String("title") || sort == QLatin1String("author") || sort == QLatin1String("language"))
+        return reversed ? QCoreApplication::translate("Settings", "Z to A") : QCoreApplication::translate("Settings", "A to Z");
+    if (sort == QLatin1String("progress"))
+        return reversed ? QCoreApplication::translate("Settings", "Least Read") : QCoreApplication::translate("Settings", "Most Read");
+    return reversed ? QCoreApplication::translate("Settings", "Oldest") : QCoreApplication::translate("Settings", "Newest");
+}
 
 QStringList Settings::translationOrderKeys()
 {

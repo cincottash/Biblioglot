@@ -42,6 +42,26 @@ void ReadingLog::add(int bookId, const QDate& day, int seconds, int pages, qint6
     q.addBindValue(qMax(0, pages));
     q.addBindValue(qMax<qint64>(0, chars));
     q.exec();
+    // The hour of the day it was read in (the dashboard's Time of Day; this device's, from 2026-12-07 on).
+    if (seconds > 0) {
+        QSqlQuery h(QSqlDatabase::database(m_connection));
+        h.prepare(QStringLiteral("INSERT INTO reading_hours (day, hour, seconds) VALUES (?,?,?) "
+                                 "ON CONFLICT(day, hour) DO UPDATE SET seconds=seconds+excluded.seconds"));
+        h.addBindValue(day.toString(Qt::ISODate));
+        h.addBindValue(QTime::currentTime().hour());
+        h.addBindValue(seconds);
+        h.exec();
+    }
+}
+
+void ReadingLog::addPractised(const QDate& day, int cards)
+{
+    if (!isOpen() || !day.isValid() || cards <= 0) return;
+    QSqlQuery q(QSqlDatabase::database(m_connection));
+    q.prepare(QStringLiteral("INSERT INTO practice_log (day, cards) VALUES (?,?) ON CONFLICT(day) DO UPDATE SET cards=cards+excluded.cards"));
+    q.addBindValue(day.toString(Qt::ISODate));
+    q.addBindValue(cards);
+    q.exec();
 }
 
 Statistics computeStatistics(Library* library, const QDate& today, int dayCount)

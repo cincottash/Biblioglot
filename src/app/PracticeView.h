@@ -104,7 +104,10 @@ public:
     bool startSession();        // false when there is nothing to practise
     void revealAnswer();
     void checkTyped();          // type mode: compares and suggests a rating
-    void rate(core::practice::Rating r);
+    void rate(core::practice::Rating r);   // records a rating (the scheduler's tests); the screen has no rating any more
+    void nextCard();                       // the next card, nothing rated
+    void previousCard();                   // the card before
+    void turnBack();                       // the front again (a second click on the card)
     void endSession();
     int remaining() const { return int(m_queue.size()); }
     const core::PracticeCard& current() const { return m_card; }
@@ -125,6 +128,7 @@ signals:
     void settingsChanged();
     void speakRequested(const QString& text, const QString& language);   // the dictionary card's Hear Pronunciation
     void translationSettingsRequested();                                 // its Get Definitions…
+    void cardGoneThrough();        // Next Card: one more flashcard practised today (the statistics count them)
 
 protected:
     void keyPressEvent(QKeyEvent* e) override;
@@ -245,9 +249,10 @@ private:
     QLabel* m_backSentence;
     QLabel* m_backSource;
     QPushButton* m_lookUp;
-    QWidget* m_rateRow;
-    QPushButton* m_rate[4];
-    QLabel* m_rateWhen[4];
+    QWidget* m_rateRow;                       // after the answer: Previous Card, Next Card
+    QPushButton* m_previousCard = nullptr;
+    QPushButton* m_nextCard = nullptr;
+    QList<core::PracticeCard> m_seen;          // the cards gone past this session (Previous Card)
 
     // Done
     QLabel* m_doneText;

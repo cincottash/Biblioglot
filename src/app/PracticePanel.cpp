@@ -44,16 +44,20 @@ protected:
     }
     void mouseMoveEvent(QMouseEvent* e) override
     {
-        if (m_dragging) m_moving(m_startWidth + int(m_startX - e->globalPosition().x()));
+        if (m_dragging) m_moving(widthAt(e->globalPosition().x()));
     }
     void mouseReleaseEvent(QMouseEvent* e) override
     {
         if (!m_dragging) return;
         m_dragging = false;
-        m_done(m_startWidth + int(m_startX - e->globalPosition().x()));
+        m_done(widthAt(e->globalPosition().x()));
     }
 
+public:
+    bool onLeft = false;   // the panel on the page's left: its right edge is dragged (right: wider)
+
 private:
+    int widthAt(qreal x) const { return m_startWidth + int(onLeft ? x - m_startX : m_startX - x); }
     QWidget* m_panel;
     std::function<void(int)> m_moving, m_done;
     std::function<void()> m_reset;
@@ -96,6 +100,10 @@ PracticePanel::PracticePanel(QWidget* parent) : QFrame(parent)
     title->setProperty("testId", "practicePanelTitle");
     connect(title, &QWidget::customContextMenuRequested, this, [this, title](const QPoint& at) { showWidthMenu(title->mapToGlobal(at)); });
     top->addWidget(title, 1);
+    // To the page's other side (the owner's request, 2026-12-07).
+    m_side = headerButton(tr("Move to the Left"), "practicePanelSide");
+    top->addWidget(m_side);
+    connect(m_side, &QToolButton::clicked, this, &PracticePanel::sideRequested);
     m_full = headerButton(tr("Maximize"), "practicePanelFull");
     m_close = headerButton(tr("Close (Ctrl+P)"), "practicePanelClose");
     top->addWidget(m_full);
@@ -114,7 +122,25 @@ QMenu* PracticePanel::widthMenu()
     QAction* reset = menu->addAction(tr("Reset Panel Width"), this, &PracticePanel::resetWidthRequested);
     reset->setProperty("testId", "practiceResetWidth");
     reset->setEnabled(!m_maximized);
+    QAction* side = menu->addAction(m_onLeft ? tr("Move to the Right") : tr("Move to the Left"), this, &PracticePanel::sideRequested);
+    side->setProperty("testId", "practiceMoveSide");
     return menu;
+}
+
+void PracticePanel::setOnLeft(bool on)
+{
+    m_onLeft = on;
+    static_cast<PanelGrip*>(m_grip)->onLeft = on;
+    m_side->setToolTip(on ? tr("Move to the Right") : tr("Move to the Left"));
+    setTheme(m_theme);   // the line on the page's side, and the button's icon
+    placeGrip();
+}
+
+void PracticePanel::placeGrip()
+{
+    // At the edge facing the page.
+    m_grip->setGeometry(m_onLeft ? width() - 6 : 0, 0, 6, height());
+    m_grip->raise();
 }
 
 void PracticePanel::showWidthMenu(const QPoint& globalPos)
@@ -127,8 +153,7 @@ void PracticePanel::showWidthMenu(const QPoint& globalPos)
 void PracticePanel::resizeEvent(QResizeEvent* e)
 {
     QFrame::resizeEvent(e);
-    m_grip->setGeometry(0, 0, 6, height());
-    m_grip->raise();
+    placeGrip();
 }
 
 void PracticePanel::setView(PracticeView* view)
@@ -142,9 +167,11 @@ void PracticePanel::setView(PracticeView* view)
 
 void PracticePanel::setTheme(const Theme& t)
 {
-    // A line between the page and the workspace.
-    setStyleSheet(QStringLiteral("#Panel { border: 0; border-left: 1px solid %1; }").arg(t.line.name()));
+    // A line between the page and the workspace, on the page's side.
+    m_theme = t;
+    setStyleSheet(QStringLiteral("#Panel { border: 0; border-%1: 1px solid %2; }").arg(m_onLeft ? QStringLiteral("right") : QStringLiteral("left"), t.line.name()));
     m_fg = t.fg;
+    m_side->setIcon(icons::icon(m_onLeft ? "sideRight" : "sideLeft", t.fg));
     m_full->setIcon(icons::icon(m_maximized ? "collapse" : "expand", t.fg));
     m_close->setIcon(icons::icon("close", t.fg));
     if (m_view) m_view->setTheme(t);

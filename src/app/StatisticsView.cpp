@@ -2,389 +2,968 @@
 
 #include "Icons.h"
 
-#include <QFrame>
-#include <QGridLayout>
+#include "core/services/Library.h"
+
+#include <QApplication>
+#include <QCheckBox>
+#include <QComboBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLocale>
+#include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
-#include <QPainterPath>
+#include <QPropertyAnimation>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QScrollBar>
+#include <QStackedWidget>
 #include <QToolButton>
-#include <QToolTip>
 #include <QTreeWidget>
 #include <QVBoxLayout>
 
 #include <algorithm>
 #include <cmath>
 
+using core::stats::Card;
+using core::stats::Kind;
+
 namespace {
 
-QString duration(int seconds)
+QToolButton* iconButton(const QString& tip, const char* testId)
 {
-    const int minutes = (seconds + 30) / 60;
-    if (minutes < 60) return QObject::tr("%1 min").arg(QLocale().toString(minutes));
-    return QObject::tr("%1 h %2 min").arg(QLocale().toString(minutes / 60)).arg(minutes % 60, 2, 10, QLatin1Char('0'));
-}
-
-QString number(int n) { return QLocale().toString(n); }
-
-QLabel* sectionTitle(const QString& text)
-{
-    auto* l = new QLabel(text);
-    l->setObjectName(QStringLiteral("PanelTitle"));
-    l->setStyleSheet(QStringLiteral("padding: 16px 0 4px 0;"));
-    return l;
+    auto* b = new QToolButton;
+    b->setObjectName(QStringLiteral("Icon"));
+    b->setFixedSize(40, 40);
+    b->setIconSize(QSize(20, 20));
+    b->setToolTip(tip);
+    b->setCursor(Qt::PointingHandCursor);
+    b->setFocusPolicy(Qt::NoFocus);
+    b->setProperty("testId", testId);
+    return b;
 }
 
 }  // namespace
 
-// ---------------------------------------------------------------- DayBarChart
+// ---------------------------------------------------------------- StatTile
 
-DayBarChart::DayBarChart(QWidget* parent) : QWidget(parent)
+StatTile::StatTile(QWidget* parent) : QFrame(parent)
 {
-    setMouseTracking(true);
-    setMinimumHeight(150);
-    setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    setObjectName(QStringLiteral("StatTile"));
+    setAttribute(Qt::WA_StyledBackground);
+    setProperty("testId", "statTile");
+    setCursor(Qt::PointingHandCursor);
+    auto* v = new QVBoxLayout(this);
+    v->setContentsMargins(14, 6, 6, 12);
+    v->setSpacing(2);
+    auto* top = new QHBoxLayout;
+    top->setSpacing(4);
+    m_title = new QLabel;
+    m_title->setObjectName(QStringLiteral("Title"));
+    m_menu = new QToolButton;
+    m_menu->setObjectName(QStringLiteral("Icon"));
+    m_menu->setFixedSize(30, 30);
+    m_menu->setIconSize(QSize(18, 18));
+    m_menu->setToolTip(tr("Card Options"));
+    m_menu->setFocusPolicy(Qt::NoFocus);
+    m_menu->setProperty("testId", "statTileMenu");
+    top->addWidget(m_title, 1);
+    top->addWidget(m_menu);
+    v->addLayout(top);
+    auto* chartRow = new QHBoxLayout;
+    chartRow->setContentsMargins(0, 0, 8, 0);   // as far from the right edge as from the left
+    m_chart = new StatChart;
+    chartRow->addWidget(m_chart);
+    v->addLayout(chartRow, 1);
+    connect(m_menu, &QToolButton::clicked, this, [this] { emit menuRequested(m_menu->mapToGlobal(QPoint(0, m_menu->height()))); });
+    setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(this, &QWidget::customContextMenuRequested, this, [this](const QPoint& p) { emit menuRequested(mapToGlobal(p)); });
 }
 
-void DayBarChart::setTheme(const Theme& t)
+void StatTile::setTheme(const Theme& t)
+{
+    setStyleSheet(QStringLiteral("#StatTile { background: %1; border: 1px solid %2; border-radius: 14px; } #StatTile:hover { border-color: %3; }")
+                      .arg(t.pop.name(), t.line.name(), t.accent.name()));
+    m_menu->setIcon(icons::icon("more", t.muted));
+    m_chart->setTheme(t);
+}
+
+void StatTile::setCard(const Card& card, const QString& style)
+{
+    m_title->setText(card.title);
+    m_title->setToolTip(card.about);
+    m_chart->setCard(card, style);
+}
+
+// ---------------------------------------------------------------- CardGrid
+
+CardGrid::CardGrid(QWidget* parent) : QWidget(parent)
+{
+    setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
+    setProperty("testId", "statsGrid");
+    m_step.setInterval(16);   // the drag's moves, at most 60 a second
+    connect(&m_step, &QTimer::timeout, this, &CardGrid::dragStep);
+}
+
+void CardGrid::setTheme(const Theme& t)
 {
     m_theme = t;
     update();
 }
 
-void DayBarChart::setData(const QList<QDate>& days, const QList<double>& values, std::function<QString(double)> format)
+void CardGrid::watch(QWidget* w)
 {
-    m_days = days;
-    m_values = values;
-    m_format = std::move(format);
-    m_hover = -1;
-    // The whole series in words, for screen readers and as the chart's own tooltip.
-    double total = 0;
-    for (double v : values) total += v;
-    setToolTip(tr("Total over %1 days: %2").arg(values.size()).arg(m_format ? m_format(total) : QString::number(total)));
+    // The card and everything in it but its menu button: a press anywhere on it may start a drag or open it.
+    if (w->property("cardGridWatched").toBool()) return;
+    w->setProperty("cardGridWatched", true);
+    w->installEventFilter(this);
+    for (QWidget* c : w->findChildren<QWidget*>())
+        if (!qobject_cast<QToolButton*>(c)) c->installEventFilter(this);
+}
+
+void CardGrid::setTiles(const QList<StatTile*>& tiles, const QList<int>& spans, bool animate)
+{
+    for (StatTile* t : std::as_const(m_tiles))
+        if (!tiles.contains(t)) t->hide();
+    QList<StatTile*> appearing;
+    for (StatTile* t : tiles) {
+        if (t->parentWidget() != this) t->setParent(this);
+        watch(t);
+        if (!m_tiles.contains(t) || t->isHidden()) appearing << t;
+    }
+    m_tiles = tiles;
+    m_spans = spans;
+    // A card shown again appears in its place (it doesn't slide in from where it was).
+    for (StatTile* t : appearing) t->hide();
+    relayout(animate);
+    for (StatTile* t : appearing)
+        if (t != m_drag) t->show();
+}
+
+QStringList CardGrid::order() const
+{
+    QStringList ids;
+    for (StatTile* t : m_tiles) ids << t->id();
+    return ids;
+}
+
+QRect CardGrid::slotOf(StatTile* t) const { return m_rects.value(int(m_tiles.indexOf(t))); }
+
+void CardGrid::relayout(bool animate)
+{
+    const int w = qMax(1, width());
+    m_columns = qMax(1, (w + kGap) / (kMinTileWidth + kGap));
+    const double colW = (w - (m_columns - 1) * kGap) / double(m_columns);
+    m_rects.clear();
+    int row = 0, col = 0;
+    for (int i = 0; i < m_tiles.size(); ++i) {
+        const int span = qBound(1, m_spans.value(i, 1), m_columns);
+        if (col + span > m_columns) {
+            ++row;
+            col = 0;
+        }
+        const int x = qRound(col * (colW + kGap)), right = qRound((col + span) * (colW + kGap) - kGap);
+        m_rects << QRect(x, row * (kTileHeight + kGap), right - x, kTileHeight);
+        col += span;
+    }
+    setMinimumHeight(m_tiles.isEmpty() ? 0 : (row + 1) * (kTileHeight + kGap) - kGap);
+    for (int i = 0; i < m_tiles.size(); ++i) {
+        StatTile* t = m_tiles[i];
+        if (t == m_drag) continue;
+        if (QPropertyAnimation* running = m_anims.value(t)) running->stop();
+        const QRect r = m_rects[i];
+        if (!animate || t->isHidden() || !isVisible() || t->geometry() == r) {
+            t->setGeometry(r);
+            continue;
+        }
+        auto* a = new QPropertyAnimation(t, "geometry", this);
+        a->setDuration(kSlideMs);
+        a->setEasingCurve(QEasingCurve::OutCubic);
+        a->setEndValue(r);
+        m_anims[t] = a;
+        a->start(QAbstractAnimation::DeleteWhenStopped);
+    }
     update();
 }
 
-QString DayBarChart::textAt(int i) const
+void CardGrid::resizeEvent(QResizeEvent* e)
 {
-    if (i < 0 || i >= m_values.size()) return {};
-    return QLocale().toString(m_days.value(i), QStringLiteral("ddd d MMM")) + QStringLiteral(": ") +
-           (m_format ? m_format(m_values[i]) : QString::number(m_values[i]));
+    QWidget::resizeEvent(e);
+    relayout(false);
 }
 
-QRectF DayBarChart::plotRect() const { return QRectF(44, 8, width() - 44 - 8, height() - 8 - 24); }
-
-double DayBarChart::niceMax() const
+void CardGrid::paintEvent(QPaintEvent*)
 {
-    double m = 0;
-    for (double v : m_values) m = qMax(m, v);
-    // 2, 5 or 10 times a power of ten, at or above the largest value, and at least 2 (so the middle line is a
-    // whole number: 0, 1, 2, never 0, 0.5, 1).
-    if (m <= 2) return 2;
-    const double p = std::pow(10.0, std::floor(std::log10(m)));
-    for (double f : {1.0, 2.0, 5.0, 10.0})
-        if (f * p >= m && std::fmod(f * p, 2.0) == 0.0) return f * p;
-    return 10 * p;
-}
-
-int DayBarChart::barAt(const QPoint& pos) const
-{
-    const QRectF r = plotRect();
-    if (m_values.isEmpty() || !r.adjusted(0, -8, 0, 8).contains(pos)) return -1;
-    const double slot = r.width() / m_values.size();
-    const int i = int((pos.x() - r.left()) / slot);
-    return i >= 0 && i < m_values.size() ? i : -1;
-}
-
-void DayBarChart::paintEvent(QPaintEvent*)
-{
+    // The spot the dragged card will land on: an outline, faintly filled.
+    StatTile* t = m_drag ? m_drag : nullptr;
+    if (!t && m_ghost == nullptr) {
+        for (StatTile* x : std::as_const(m_tiles))
+            if (x->isHidden() && x->property("cardGridLanding").toBool()) t = x;
+    }
+    if (!t) return;
+    const QRect r = slotOf(t);
+    if (r.isNull()) return;
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
-    const QRectF r = plotRect();
-    const double max = niceMax();
-    QFont small = font();
-    small.setPixelSize(11);
-    p.setFont(small);
-    // A faint grid at 0, half and the top, with its values in muted ink.
-    QColor grid = m_theme.line;
-    grid.setAlphaF(0.6);
-    for (int k = 0; k <= 2; ++k) {
-        const double v = max * k / 2.0;
-        const double y = r.bottom() - r.height() * k / 2.0;
-        p.setPen(QPen(k == 0 ? m_theme.line : grid, 1));
-        p.drawLine(QPointF(r.left(), y), QPointF(r.right(), y));
-        p.setPen(m_theme.muted);
-        const QString label = m_format ? m_format(v) : QString::number(v);
-        p.drawText(QRectF(0, y - 8, r.left() - 6, 16), Qt::AlignRight | Qt::AlignVCenter, label);
-    }
-    if (m_values.isEmpty()) return;
-    // Thin bars with a 2 px gap and a rounded top, anchored to the baseline.
-    const double slot = r.width() / m_values.size();
-    const double w = qBound(2.0, slot - 2.0, 18.0);
-    for (int i = 0; i < m_values.size(); ++i) {
-        const double v = m_values[i];
-        if (v <= 0) continue;
-        const double h = qMax(2.0, r.height() * v / max);
-        const QRectF bar(r.left() + i * slot + (slot - w) / 2, r.bottom() - h, w, h);
-        const double radius = std::min({4.0, w / 2, h / 2});
-        QPainterPath path;
-        path.setFillRule(Qt::WindingFill);   // the two shapes overlap: both filled, not cancelled
-        path.addRoundedRect(bar, radius, radius);
-        path.addRect(QRectF(bar.left(), bar.top() + radius, bar.width(), bar.height() - radius));   // square at the base
-        p.fillPath(path.simplified(), i == m_hover ? m_theme.accentHover : m_theme.accent);
-    }
-    // Days along the bottom: the first, the middle and the last.
-    p.setPen(m_theme.muted);
-    for (int i : {0, int(m_days.size()) / 2, int(m_days.size()) - 1}) {
-        if (i < 0 || i >= m_days.size()) continue;
-        const double x = r.left() + (i + 0.5) * slot;
-        const QString label = QLocale().toString(m_days[i], QStringLiteral("d MMM"));
-        Qt::Alignment a = i == 0 ? Qt::AlignLeft : i == m_days.size() - 1 ? Qt::AlignRight : Qt::AlignHCenter;
-        QRectF box(x - 60, r.bottom() + 4, 120, 16);
-        if (i == 0) box.moveLeft(qMax(0.0, x - slot / 2));
-        if (i == m_days.size() - 1) box.moveRight(qMin(double(width()), x + slot / 2));
-        p.drawText(box, a | Qt::AlignTop, label);
-    }
+    QColor fill = m_theme.accent;
+    fill.setAlphaF(0.08);
+    p.setBrush(fill);
+    p.setPen(QPen(m_theme.accent, 2, Qt::DashLine));
+    p.drawRoundedRect(QRectF(r).adjusted(1, 1, -1, -1), 14, 14);
 }
 
-void DayBarChart::mouseMoveEvent(QMouseEvent* e)
+QScrollArea* CardGrid::scrollArea() const
 {
-    const int i = barAt(e->position().toPoint());
-    if (i != m_hover) {
-        m_hover = i;
-        update();
-    }
-    if (i >= 0) QToolTip::showText(e->globalPosition().toPoint(), textAt(i), this);
-    else QToolTip::hideText();
+    for (QWidget* w = parentWidget(); w; w = w->parentWidget())
+        if (auto* s = qobject_cast<QScrollArea*>(w)) return s;
+    return nullptr;
 }
 
-void DayBarChart::leaveEvent(QEvent*)
+bool CardGrid::eventFilter(QObject* o, QEvent* e)
 {
-    m_hover = -1;
+    auto tileOf = [this](QObject* x) -> StatTile* {
+        for (; x; x = x->parent())
+            if (auto* t = qobject_cast<StatTile*>(x)) return m_tiles.contains(t) ? t : nullptr;
+        return nullptr;
+    };
+    switch (e->type()) {
+    case QEvent::MouseButtonPress: {
+        auto* me = static_cast<QMouseEvent*>(e);
+        StatTile* t = tileOf(o);
+        if (me->button() != Qt::LeftButton || !t || m_drag) break;
+        m_press = t;
+        m_pressGlobal = me->globalPosition().toPoint();
+        m_pressOffset = t->mapFromGlobal(m_pressGlobal);
+        return true;
+    }
+    case QEvent::MouseMove: {
+        auto* me = static_cast<QMouseEvent*>(e);
+        if (m_drag) {
+            // The grid has the pointer while dragging; a move sent to the card itself (tests send them so) counts too.
+            m_pointer = me->globalPosition().toPoint();
+            if (m_ghost) m_ghost->move(mapFromGlobal(m_pointer) - m_pressOffset);
+            return true;
+        }
+        if (!m_press) break;   // a hover: the chart says what is under the pointer
+        if (!(me->buttons() & Qt::LeftButton)) {
+            m_press = nullptr;
+            break;
+        }
+        m_pointer = me->globalPosition().toPoint();
+        if (!m_locked && (m_pointer - m_pressGlobal).manhattanLength() >= QApplication::startDragDistance()) startDrag();
+        return true;
+    }
+    case QEvent::MouseButtonRelease: {
+        auto* me = static_cast<QMouseEvent*>(e);
+        if (m_drag && me->button() == Qt::LeftButton) {
+            m_pointer = me->globalPosition().toPoint();
+            dragStep();
+            finishDrag();
+            return true;
+        }
+        if (!m_press || m_drag || me->button() != Qt::LeftButton) break;
+        StatTile* t = m_press;
+        m_press = nullptr;
+        if (t->rect().contains(t->mapFromGlobal(me->globalPosition().toPoint()))) emit tileClicked(t);
+        return true;
+    }
+    default:
+        break;
+    }
+    return QWidget::eventFilter(o, e);
+}
+
+void CardGrid::startDrag()
+{
+    m_drag = m_press;
+    m_orderBefore = order();
+    // The see-through copy that follows the pointer.
+    const QPixmap shot = m_drag->grab();
+    QPixmap faded(shot.size());
+    faded.setDevicePixelRatio(shot.devicePixelRatio());
+    faded.fill(Qt::transparent);
+    {
+        QPainter p(&faded);
+        p.setOpacity(0.85);
+        p.drawPixmap(0, 0, shot);
+    }
+    m_ghost = new QLabel(this);
+    m_ghost->setAttribute(Qt::WA_TransparentForMouseEvents);
+    m_ghost->setPixmap(faded);
+    m_ghost->resize(m_drag->size());
+    m_ghost->move(mapFromGlobal(m_pointer) - m_pressOffset);
+    m_ghost->show();
+    m_ghost->raise();
+    // The grid takes the pointer until the button is let go (the card under it is hidden).
+    grabMouse(Qt::ClosedHandCursor);
+    m_drag->hide();
+    m_lastMove = mapFromGlobal(m_pressGlobal);
+    m_step.start();
     update();
+}
+
+void CardGrid::dragStep()
+{
+    if (!m_drag) {
+        m_step.stop();
+        return;
+    }
+    // Near the top or bottom of the page it scrolls, faster nearer the edge.
+    if (QScrollArea* sa = scrollArea()) {
+        const QPoint v = sa->viewport()->mapFromGlobal(m_pointer);
+        const int edge = 48, h = sa->viewport()->height();
+        int dy = 0;
+        if (v.y() < edge) dy = -qMax(4, (edge - v.y()) / 2);
+        else if (v.y() > h - edge) dy = qMax(4, (v.y() - (h - edge)) / 2);
+        QScrollBar* bar = sa->verticalScrollBar();
+        if (dy && bar->value() + dy >= bar->minimum() - 4 && bar->value() + dy <= bar->maximum() + 4) bar->setValue(bar->value() + dy);
+    }
+    const QPoint p = mapFromGlobal(m_pointer);
+    if (m_ghost) m_ghost->move(p - m_pressOffset);
+    // A move needs the pointer a little away from where the last one happened, so a wide card doesn't flip back and forth.
+    if ((p - m_lastMove).manhattanLength() < 6) return;
+    int to = -1;
+    for (int i = 0; i < m_rects.size(); ++i)
+        if (m_rects[i].contains(p)) to = i;
+    const int from = int(m_tiles.indexOf(m_drag));
+    if (to < 0 || to == from || from < 0) return;
+    m_tiles.move(from, to);
+    m_spans.move(from, to);
+    m_lastMove = p;
+    relayout(true);
+}
+
+void CardGrid::mouseMoveEvent(QMouseEvent* e)
+{
+    if (!m_drag) return QWidget::mouseMoveEvent(e);
+    m_pointer = e->globalPosition().toPoint();
+    if (m_ghost) m_ghost->move(mapFromGlobal(m_pointer) - m_pressOffset);
+}
+
+void CardGrid::mouseReleaseEvent(QMouseEvent* e)
+{
+    if (!m_drag || e->button() != Qt::LeftButton) return QWidget::mouseReleaseEvent(e);
+    m_pointer = e->globalPosition().toPoint();
+    dragStep();
+    finishDrag();
+}
+
+void CardGrid::finishDrag()
+{
+    m_step.stop();
+    releaseMouse();
+    StatTile* t = m_drag;
+    m_drag = nullptr;
+    m_press = nullptr;
+    QLabel* ghost = m_ghost;
+    m_ghost = nullptr;
+    // The copy glides onto the spot, then the card takes its place.
+    t->setProperty("cardGridLanding", true);
+    const QRect target = slotOf(t);
+    QPointer<StatTile> card(t);
+    auto land = [this, card, ghost] {
+        if (card) {
+            card->setProperty("cardGridLanding", false);
+            card->setGeometry(slotOf(card));
+            if (m_tiles.contains(card)) card->show();
+        }
+        ghost->deleteLater();
+        update();
+    };
+    if (isVisible() && ghost->pos() != target.topLeft()) {
+        auto* a = new QPropertyAnimation(ghost, "pos", this);
+        a->setDuration(kSlideMs);
+        a->setEasingCurve(QEasingCurve::OutCubic);
+        a->setEndValue(target.topLeft());
+        connect(a, &QPropertyAnimation::finished, this, land);
+        a->start(QAbstractAnimation::DeleteWhenStopped);
+    } else {
+        land();
+    }
+    update();
+    if (order() != m_orderBefore) emit orderChanged(order());
 }
 
 // ---------------------------------------------------------------- StatisticsView
 
-StatisticsView::StatisticsView(core::Library* library, QWidget* parent) : QWidget(parent), m_library(library)
+StatisticsView::StatisticsView(core::Library* library, Settings& settings, QWidget* parent)
+    : QWidget(parent), m_library(library), m_settings(settings)
 {
     setObjectName(QStringLiteral("Page"));
     setAttribute(Qt::WA_StyledBackground);
+    m_defaults = core::stats::dashboard(nullptr, core::stats::Range(), QDate::currentDate());
     auto* lay = new QVBoxLayout(this);
     lay->setContentsMargins(0, 0, 0, 0);
     lay->setSpacing(0);
 
+    // The bar: back, the title, the days and the book counted, Lock Cards, Customize.
     auto* bar = new QWidget;
     bar->setObjectName(QStringLiteral("Bar"));
     bar->setAttribute(Qt::WA_StyledBackground);
     auto* h = new QHBoxLayout(bar);
     h->setContentsMargins(8, 4, 12, 4);
     h->setSpacing(8);
-    m_back = new QToolButton;
-    m_back->setObjectName(QStringLiteral("Icon"));
-    m_back->setFixedSize(40, 40);
-    m_back->setIconSize(QSize(20, 20));
-    m_back->setToolTip(tr("Back"));
-    m_back->setCursor(Qt::PointingHandCursor);
-    m_back->setFocusPolicy(Qt::NoFocus);
-    m_back->setProperty("testId", "statisticsBack");
+    m_back = iconButton(tr("Back"), "statisticsBack");
     h->addWidget(m_back);
     auto* heading = new QLabel(tr("Statistics"));
     heading->setObjectName(QStringLiteral("Title"));
     h->addWidget(heading, 1);
+    m_range = new QComboBox;
+    m_range->setProperty("testId", "statsRange");
+    m_range->setToolTip(tr("The days the cards count"));
+    m_range->addItem(tr("Last 7 Days"), 7);
+    m_range->addItem(tr("Last 30 Days"), 30);
+    m_range->addItem(tr("Last 90 Days"), 90);
+    m_range->addItem(tr("Last Year"), 365);
+    m_range->addItem(tr("All Time"), 0);
+    h->addWidget(m_range);
+    m_book = new QComboBox;
+    m_book->setProperty("testId", "statsBook");
+    m_book->setToolTip(tr("Every book, or one"));
+    m_book->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+    m_book->setMaximumWidth(280);
+    h->addWidget(m_book);
+    m_lock = iconButton(tr("Lock the Cards"), "statsLock");
+    m_lock->setCheckable(true);
+    h->addWidget(m_lock);
+    m_customize = iconButton(tr("Choose the Cards"), "statsCustomize");
+    m_customize->setCheckable(true);
+    h->addWidget(m_customize);
     lay->addWidget(bar);
 
-    auto* scroll = new QScrollArea;
-    scroll->setWidgetResizable(true);
-    scroll->setFrameShape(QFrame::NoFrame);
+    auto* middle = new QHBoxLayout;
+    middle->setContentsMargins(0, 0, 0, 0);
+    middle->setSpacing(0);
+    m_pages = new QStackedWidget;
+    middle->addWidget(m_pages, 1);
+
+    // The cards.
+    m_scroll = new QScrollArea;
+    m_scroll->setWidgetResizable(true);
+    m_scroll->setFrameShape(QFrame::NoFrame);
     auto* page = new QWidget;
     page->setObjectName(QStringLiteral("Page"));
-    scroll->setWidget(page);
-    lay->addWidget(scroll, 1);
-    auto* outer = new QHBoxLayout(page);
-    outer->addStretch(1);
-    auto* col = new QWidget;
-    col->setMaximumWidth(900);
-    outer->addWidget(col, 8);
-    outer->addStretch(1);
-    auto* body = new QVBoxLayout(col);
-    body->setContentsMargins(16, 12, 16, 24);
-    body->setSpacing(6);
-
+    auto* body = new QVBoxLayout(page);
+    body->setContentsMargins(20, 14, 20, 24);
+    body->setSpacing(10);
     m_empty = new QLabel(tr("Nothing yet. Reading time is counted as you turn pages; words and reviews come from translating, "
                             "highlighting and practicing."));
     m_empty->setObjectName(QStringLiteral("Muted"));
     m_empty->setWordWrap(true);
     m_empty->setProperty("testId", "statisticsEmpty");
     body->addWidget(m_empty);
-
-    body->addWidget(sectionTitle(tr("READING")));
-    auto* readGrid = new QGridLayout;
-    readGrid->setSpacing(8);
-    tile(readGrid, 0, 0, "statToday", tr("Read today"));
-    tile(readGrid, 0, 1, "statWeek", tr("Read in the last 7 days"));
-    tile(readGrid, 0, 2, "statStreak", tr("Days in a row"));
-    tile(readGrid, 0, 3, "statFinished", tr("Books finished"));
-    body->addLayout(readGrid);
-    m_summary = new QLabel;
-    m_summary->setObjectName(QStringLiteral("Muted"));
-    m_summary->setWordWrap(true);
-    m_summary->setProperty("testId", "statSummary");
-    body->addWidget(m_summary);
-    body->addWidget(sectionTitle(tr("MINUTES READ, LAST 30 DAYS")));
-    m_reading = new DayBarChart;
-    m_reading->setProperty("testId", "chartReading");
-    body->addWidget(m_reading);
-
-    body->addWidget(sectionTitle(tr("LEARNING")));
-    auto* learnGrid = new QGridLayout;
-    learnGrid->setSpacing(8);
-    tile(learnGrid, 0, 0, "statWords", tr("Words in the word log"));
-    tile(learnGrid, 0, 1, "statLearned", tr("Cards learned"));
-    tile(learnGrid, 0, 2, "statReviewsToday", tr("Reviews today"));
-    tile(learnGrid, 0, 3, "statRetention", tr("Remembered, last 30 days"));
-    body->addLayout(learnGrid);
-    body->addWidget(sectionTitle(tr("NEW WORDS, LAST 30 DAYS")));
-    m_words = new DayBarChart;
-    m_words->setProperty("testId", "chartWords");
-    body->addWidget(m_words);
-    body->addWidget(sectionTitle(tr("REVIEWS, LAST 30 DAYS")));
-    m_reviews = new DayBarChart;
-    m_reviews->setProperty("testId", "chartReviews");
-    body->addWidget(m_reviews);
-
-    m_showTable = new QPushButton(tr("Show the Numbers"));
-    m_showTable->setObjectName(QStringLiteral("Link"));
-    m_showTable->setCursor(Qt::PointingHandCursor);
-    m_showTable->setProperty("testId", "statShowTable");
-    body->addWidget(m_showTable, 0, Qt::AlignLeft);
-    m_table = new QTreeWidget;
-    m_table->setProperty("testId", "statTable");
-    m_table->setRootIsDecorated(false);
-    m_table->setHeaderLabels({tr("Day"), tr("Minutes Read"), tr("Pages"), tr("New Words"), tr("Reviews")});
-    m_table->setMinimumHeight(260);
-    m_table->hide();
-    body->addWidget(m_table);
-
-    body->addWidget(sectionTitle(tr("BOOKS")));
-    m_books = new QTreeWidget;
-    m_books->setProperty("testId", "statBooks");
-    m_books->setRootIsDecorated(false);
-    m_books->setHeaderLabels({tr("Book"), tr("Time Read"), tr("Pages"), tr("Words"), tr("Progress")});
-    m_books->header()->setSectionResizeMode(0, QHeaderView::Stretch);
-    m_books->header()->setStretchLastSection(false);
-    m_books->setMinimumHeight(200);
-    m_books->setToolTip(tr("Double-click a book to open it"));
-    body->addWidget(m_books);
+    m_grid = new CardGrid;
+    body->addWidget(m_grid);
     body->addStretch(1);
+    m_scroll->setWidget(page);
+    m_pages->addWidget(m_scroll);
+
+    // A card opened: a large chart, the other ways to show it and every figure.
+    auto* detail = new QWidget;
+    detail->setObjectName(QStringLiteral("Page"));
+    auto* dv = new QVBoxLayout(detail);
+    dv->setContentsMargins(0, 0, 0, 0);
+    dv->setSpacing(0);
+    auto* top = new QHBoxLayout;
+    top->setContentsMargins(12, 8, 16, 0);
+    top->setSpacing(6);
+    m_detailBack = iconButton(tr("Back to the Cards"), "statsDetailBack");
+    top->addWidget(m_detailBack);
+    m_detailTitle = new QLabel;
+    m_detailTitle->setObjectName(QStringLiteral("Title"));
+    QFont tf = m_detailTitle->font();
+    tf.setPixelSize(20);
+    m_detailTitle->setFont(tf);
+    m_detailTitle->setProperty("testId", "statsDetailTitle");
+    top->addWidget(m_detailTitle, 1);
+    m_detailPrevious = iconButton(tr("Previous Card"), "statsDetailPrevious");
+    m_detailNext = iconButton(tr("Next Card"), "statsDetailNext");
+    top->addWidget(m_detailPrevious);
+    top->addWidget(m_detailNext);
+    dv->addLayout(top);
+    auto* detailScroll = new QScrollArea;
+    detailScroll->setWidgetResizable(true);
+    detailScroll->setFrameShape(QFrame::NoFrame);
+    auto* detailBody = new QWidget;
+    detailBody->setObjectName(QStringLiteral("Page"));
+    auto* db = new QVBoxLayout(detailBody);
+    db->setContentsMargins(64, 4, 32, 24);
+    db->setSpacing(12);
+    m_detailAbout = new QLabel;
+    m_detailAbout->setObjectName(QStringLiteral("Muted"));
+    m_detailAbout->setWordWrap(true);
+    db->addWidget(m_detailAbout);
+    m_detailStyles = new QWidget;
+    auto* chips = new QHBoxLayout(m_detailStyles);
+    chips->setContentsMargins(0, 0, 0, 0);
+    chips->setSpacing(6);
+    chips->addStretch(1);
+    db->addWidget(m_detailStyles);
+    m_bigChart = new StatChart;
+    m_bigChart->setLarge(true);
+    m_bigChart->setMinimumHeight(360);
+    m_bigChart->setProperty("testId", "statsDetailChart");
+    db->addWidget(m_bigChart);
+    m_detailTable = new QTreeWidget;
+    m_detailTable->setProperty("testId", "statsDetailTable");
+    m_detailTable->setRootIsDecorated(false);
+    m_detailTable->setMinimumHeight(260);
+    db->addWidget(m_detailTable);
+    detailScroll->setWidget(detailBody);
+    dv->addWidget(detailScroll, 1);
+    m_pages->addWidget(detail);
+
+    // Customize: every card, to show or hide, its style and its width.
+    m_panel = new QWidget;
+    m_panel->setObjectName(QStringLiteral("StatsPanel"));
+    m_panel->setAttribute(Qt::WA_StyledBackground);
+    m_panel->setProperty("testId", "statsCustomizePanel");
+    m_panel->setFixedWidth(360);
+    auto* pv = new QVBoxLayout(m_panel);
+    pv->setContentsMargins(0, 0, 0, 0);
+    pv->setSpacing(0);
+    auto* panelScroll = new QScrollArea;
+    panelScroll->setWidgetResizable(true);
+    panelScroll->setFrameShape(QFrame::NoFrame);
+    panelScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    auto* panelBody = new QWidget;
+    panelBody->setObjectName(QStringLiteral("StatsPanel"));
+    m_panelList = new QVBoxLayout(panelBody);
+    m_panelList->setContentsMargins(0, 0, 0, 16);
+    m_panelList->setSpacing(2);
+    panelScroll->setWidget(panelBody);
+    pv->addWidget(panelScroll);
+    m_panel->hide();
+    middle->addWidget(m_panel);
+    lay->addLayout(middle, 1);
+    fillCustomize();
 
     connect(m_back, &QToolButton::clicked, this, &StatisticsView::backRequested);
-    connect(m_showTable, &QPushButton::clicked, this, [this] {
-        m_table->setVisible(m_table->isHidden());
-        m_showTable->setText(m_table->isHidden() ? tr("Show the Numbers") : tr("Hide the Numbers"));
+    connect(m_range, &QComboBox::activated, this, [this](int i) { setRangeDays(m_range->itemData(i).toInt()); });
+    connect(m_book, &QComboBox::activated, this, [this](int i) { setBook(m_book->itemData(i).toInt()); });
+    connect(m_lock, &QToolButton::toggled, this, [this](bool on) {
+        if (!m_filling) setLocked(on);
     });
-    connect(m_books, &QTreeWidget::itemActivated, this, [this](QTreeWidgetItem* it) { emit openBookRequested(it->data(0, Qt::UserRole).toInt()); });
+    connect(m_customize, &QToolButton::toggled, m_panel, &QWidget::setVisible);
+    connect(m_grid, &CardGrid::tileClicked, this, [this](StatTile* t) { openCard(t->id()); });
+    connect(m_grid, &CardGrid::orderChanged, this, [this](const QStringList& shown) {
+        // The hidden cards keep their places among the others.
+        QStringList all = orderedIds();
+        int k = 0;
+        for (QString& id : all)
+            if (shownOf(id) && k < shown.size()) id = shown[k++];
+        m_settings.statsOrder = all;
+        emit settingsChanged();
+    });
+    connect(m_detailBack, &QToolButton::clicked, this, &StatisticsView::closeCard);
+    auto step = [this](int by) {
+        QStringList ids;
+        for (const QString& id : orderedIds())
+            if (shownOf(id)) ids << id;
+        const int i = int(ids.indexOf(m_opened)) + by;
+        if (i >= 0 && i < ids.size()) openCard(ids[i]);
+    };
+    connect(m_detailPrevious, &QToolButton::clicked, this, [step] { step(-1); });
+    connect(m_detailNext, &QToolButton::clicked, this, [step] { step(1); });
 }
 
-QLabel* StatisticsView::tile(QGridLayout* grid, int row, int col, const char* id, const QString& caption)
+QString StatisticsView::styleName(const QString& style) { return core::stats::styleName(style); }
+
+void StatisticsView::setPair(QStringList& list, const QString& id, const QString& value) { core::stats::setPair(list, id, value); }
+
+QString StatisticsView::pairValue(const QStringList& list, const QString& id) { return core::stats::pairValue(list, id); }
+
+const Card* StatisticsView::card(const QString& id) const
 {
-    auto* box = new QFrame;
-    box->setObjectName(QStringLiteral("Pop"));
-    box->setAttribute(Qt::WA_StyledBackground);
-    auto* v = new QVBoxLayout(box);
-    v->setContentsMargins(14, 10, 14, 10);
-    v->setSpacing(2);
-    auto* value = new QLabel(QStringLiteral("0"));
-    QFont f = value->font();
-    f.setPixelSize(24);
-    f.setWeight(QFont::DemiBold);
-    value->setFont(f);
-    value->setProperty("testId", id);
-    auto* text = new QLabel(caption);
-    text->setObjectName(QStringLiteral("Muted"));
-    text->setWordWrap(true);
-    v->addWidget(value);
-    v->addWidget(text);
-    grid->addWidget(box, row, col);
-    grid->setColumnStretch(col, 1);
-    m_tiles << value;
-    return value;
+    for (const Card& c : m_cards)
+        if (c.id == id) return &c;
+    for (const Card& c : m_defaults)
+        if (c.id == id) return &c;
+    return nullptr;
 }
 
-QString StatisticsView::tileText(const char* id) const
+QString StatisticsView::cardValue(const QString& id) const
 {
-    for (QLabel* l : m_tiles)
-        if (l->property("testId").toString() == QLatin1String(id)) return l->text();
-    return {};
+    const Card* c = card(id);
+    return c ? c->value : QString();
+}
+
+QString StatisticsView::styleOf(const QString& id) const
+{
+    const Card* c = card(id);
+    return c ? core::stats::chosenStyle(*c, m_settings.statsStyles) : QString();
+}
+
+bool StatisticsView::wideOf(const QString& id) const
+{
+    const Card* c = card(id);
+    return c && core::stats::chosenWide(*c, m_settings.statsWide);
+}
+
+bool StatisticsView::shownOf(const QString& id) const { return !m_settings.statsHidden.contains(id); }
+
+QStringList StatisticsView::orderedIds() const
+{
+    QStringList all;
+    for (const Card& c : m_cards.isEmpty() ? m_defaults : m_cards) all << c.id;
+    return core::stats::orderedIds(m_settings.statsOrder, all);
+}
+
+void StatisticsView::placeTiles(bool animate)
+{
+    QList<StatTile*> tiles;
+    QList<int> spans;
+    for (const QString& id : orderedIds()) {
+        StatTile* t = m_tileById.value(id);
+        if (!t || !shownOf(id)) continue;
+        tiles << t;
+        spans << (wideOf(id) ? 2 : 1);
+    }
+    m_grid->setTiles(tiles, spans, animate);
+}
+
+void StatisticsView::fillCustomize()
+{
+    auto* title = new QLabel(tr("CARDS"));
+    title->setObjectName(QStringLiteral("PanelTitle"));
+    m_panelList->addWidget(title);
+    auto* about = new QLabel(tr("Drag a card to move it; click it to open it. Each card's menu has these choices too."));
+    about->setObjectName(QStringLiteral("Muted"));
+    about->setWordWrap(true);
+    about->setContentsMargins(20, 0, 20, 4);
+    m_panelList->addWidget(about);
+    auto* buttons = new QHBoxLayout;
+    buttons->setContentsMargins(20, 0, 20, 4);
+    buttons->setSpacing(16);
+    auto link = [&](const QString& text, const char* id) {
+        auto* b = new QPushButton(text);
+        b->setObjectName(QStringLiteral("Link"));
+        b->setCursor(Qt::PointingHandCursor);
+        b->setProperty("testId", id);
+        buttons->addWidget(b);
+        return b;
+    };
+    QPushButton* showAll = link(tr("Show All"), "statsShowAll");
+    QPushButton* hideAll = link(tr("Hide All"), "statsHideAll");
+    QPushButton* reset = link(tr("Reset Layout"), "statsReset");
+    buttons->addStretch(1);
+    m_panelList->addLayout(buttons);
+    connect(showAll, &QPushButton::clicked, this, [this] {
+        m_settings.statsHidden.clear();
+        placeTiles(true);
+        syncCustomize();
+        emit settingsChanged();
+    });
+    connect(hideAll, &QPushButton::clicked, this, [this] {
+        m_settings.statsHidden.clear();
+        for (const Card& c : std::as_const(m_defaults)) m_settings.statsHidden << c.id;
+        placeTiles(true);
+        syncCustomize();
+        emit settingsChanged();
+    });
+    connect(reset, &QPushButton::clicked, this, &StatisticsView::resetLayout);
+
+    QString group;
+    for (const Card& c : std::as_const(m_defaults)) {
+        if (c.group != group) {
+            group = c.group;
+            auto* g = new QLabel(group.toUpper());
+            g->setObjectName(QStringLiteral("PanelTitle"));
+            m_panelList->addWidget(g);
+        }
+        // Two lines a card: shown or not, then how (indented under its name), so the panel stays narrow.
+        auto* row = new QWidget;
+        auto* rv = new QVBoxLayout(row);
+        rv->setContentsMargins(20, 4, 16, 6);
+        rv->setSpacing(4);
+        auto* show = new QCheckBox(c.title);
+        show->setToolTip(c.about);
+        show->setProperty("testId", QStringLiteral("statsShow:%1").arg(c.id));
+        rv->addWidget(show);
+        auto* rh = new QHBoxLayout;
+        rh->setContentsMargins(26, 0, 0, 0);
+        rh->setSpacing(12);
+        rv->addLayout(rh);
+        m_showBoxes.insert(c.id, show);
+        const QString id = c.id;
+        connect(show, &QCheckBox::toggled, this, [this, id](bool on) {
+            if (!m_filling) setCardShown(id, on);
+        });
+        const QStringList styles = core::stats::stylesFor(c.kind);
+        if (styles.size() > 1) {
+            auto* box = new QComboBox;
+            box->setProperty("testId", QStringLiteral("statsStyle:%1").arg(c.id));
+            box->setToolTip(tr("How the card shows it"));
+            for (const QString& s : styles) box->addItem(styleName(s), s);
+            rh->addWidget(box);
+            m_styleBoxes.insert(c.id, box);
+            connect(box, &QComboBox::activated, this, [this, id, box](int i) { setCardStyle(id, box->itemData(i).toString()); });
+        }
+        auto* wide = new QCheckBox(tr("Wide"));
+        wide->setToolTip(tr("Two columns wide"));
+        wide->setProperty("testId", QStringLiteral("statsWide:%1").arg(c.id));
+        rh->addWidget(wide);
+        rh->addStretch(1);
+        m_wideBoxes.insert(c.id, wide);
+        connect(wide, &QCheckBox::toggled, this, [this, id](bool on) {
+            if (!m_filling) setCardWide(id, on);
+        });
+        m_panelList->addWidget(row);
+    }
+    m_panelList->addStretch(1);
+}
+
+void StatisticsView::syncCustomize()
+{
+    m_filling = true;
+    for (auto it = m_showBoxes.cbegin(); it != m_showBoxes.cend(); ++it) it.value()->setChecked(shownOf(it.key()));
+    for (auto it = m_wideBoxes.cbegin(); it != m_wideBoxes.cend(); ++it) it.value()->setChecked(wideOf(it.key()));
+    for (auto it = m_styleBoxes.cbegin(); it != m_styleBoxes.cend(); ++it) it.value()->setCurrentIndex(qMax(0, it.value()->findData(styleOf(it.key()))));
+    m_lock->setChecked(m_settings.statsLocked);
+    m_filling = false;
 }
 
 void StatisticsView::setTheme(const Theme& t)
 {
     m_theme = t;
     m_back->setIcon(icons::icon("back", t.fg));
-    for (DayBarChart* c : {m_reading, m_words, m_reviews}) c->setTheme(t);
+    m_detailBack->setIcon(icons::icon("back", t.fg));
+    m_detailPrevious->setIcon(icons::icon("chevronLeft", t.fg));
+    m_detailNext->setIcon(icons::icon("chevronRight", t.fg));
+    m_customize->setIcon(icons::icon("tune", t.fg));
+    m_lock->setIcon(icons::icon(m_settings.statsLocked ? "lock" : "unlock", t.fg));
+    m_panel->setStyleSheet(QStringLiteral("#StatsPanel { background: %1; } QWidget#StatsPanel { border-left: 1px solid %2; }").arg(t.surface.name(), t.line.name()));
+    m_grid->setTheme(t);
+    for (StatTile* tile : std::as_const(m_tileById)) tile->setTheme(t);
+    m_bigChart->setTheme(t);
 }
 
 void StatisticsView::refresh()
 {
     const QDate today = m_today ? m_today() : QDate::currentDate();
     m_stats = core::computeStatistics(m_library, today, 30);
+    m_filling = true;
+    // The days counted, and the books to choose from (by title; the one chosen stays chosen).
+    m_range->setCurrentIndex(qMax(0, m_range->findData(m_settings.statsRangeDays)));
+    const int bookId = m_book->currentData().toInt();
+    m_book->clear();
+    m_book->addItem(tr("All Books"), 0);
+    if (m_library) {
+        QList<core::LibraryBook> books = m_library->books();
+        std::sort(books.begin(), books.end(), [](const core::LibraryBook& a, const core::LibraryBook& b) { return a.title.localeAwareCompare(b.title) < 0; });
+        const QFontMetrics fm(m_book->font());
+        for (const core::LibraryBook& b : books) m_book->addItem(fm.elidedText(b.title, Qt::ElideRight, 240), b.id);
+    }
+    m_book->setCurrentIndex(qMax(0, m_book->findData(bookId)));
+    m_filling = false;
+
+    core::stats::Range range;
+    range.days = m_settings.statsRangeDays;
+    range.bookId = m_book->currentData().toInt();
+    m_cards = core::stats::dashboard(m_library, range, today);
+    for (const Card& c : std::as_const(m_cards)) {
+        StatTile* t = m_tileById.value(c.id);
+        if (!t) {
+            t = new StatTile(m_grid);
+            t->hide();
+            t->setTheme(m_theme);
+            connect(t, &StatTile::menuRequested, this, [this, t](const QPoint& global) { showTileMenu(t, global); });
+            m_tileById.insert(c.id, t);
+        }
+        t->setCard(c, styleOf(c.id));
+    }
     const core::Statistics& s = m_stats;
-    auto set = [this](const char* id, const QString& text) {
-        for (QLabel* l : m_tiles)
-            if (l->property("testId").toString() == QLatin1String(id)) l->setText(text);
-    };
-    set("statToday", duration(s.todaySeconds));
-    set("statWeek", duration(s.weekSeconds));
-    set("statStreak", number(s.streak));
-    set("statFinished", number(s.booksFinished));
-    set("statWords", number(s.words));
-    set("statLearned", number(s.cardsLearned));
-    set("statReviewsToday", number(s.reviewsToday));
-    set("statRetention", s.retentionMonth < 0 ? QStringLiteral("–") : QStringLiteral("%1%").arg(s.retentionMonth));
-    m_summary->setText(tr("Best run: %1 days · Pages turned in the last 7 days: %2 · Books being read: %3 · All time: %4 · New words in the last 7 days: %5")
-                           .arg(number(s.bestStreak), number(s.pagesWeek), number(s.booksReading), duration(s.totalSeconds), number(s.wordsWeek)));
     m_empty->setVisible(s.totalSeconds == 0 && s.words == 0 && s.reviewsMonth == 0);
+    m_grid->setLocked(m_settings.statsLocked);
+    m_lock->setIcon(icons::icon(m_settings.statsLocked ? "lock" : "unlock", m_theme.fg));
+    m_lock->setToolTip(m_settings.statsLocked ? tr("Unlock the Cards") : tr("Lock the Cards"));
+    placeTiles(false);
+    syncCustomize();
+    if (!m_opened.isEmpty()) fillDetail();
+}
 
-    QList<QDate> days;
-    QList<double> minutes, words, reviews;
-    for (const core::DayStats& d : s.days) {
-        days << d.day;
-        minutes << d.readingSeconds / 60.0;
-        words << d.newWords;
-        reviews << d.reviews;
-    }
-    auto mins = [](double v) { return QObject::tr("%1 min").arg(QLocale().toString(qRound(v))); };
-    auto count = [](double v) { return QLocale().toString(qRound(v)); };
-    m_reading->setData(days, minutes, mins);
-    m_words->setData(days, words, count);
-    m_reviews->setData(days, reviews, count);
+void StatisticsView::setRangeDays(int days)
+{
+    m_settings.statsRangeDays = qMax(0, days);
+    refresh();
+    emit settingsChanged();
+}
 
-    m_table->clear();
-    for (int i = int(s.days.size()) - 1; i >= 0; --i) {
-        const core::DayStats& d = s.days[i];
-        new QTreeWidgetItem(m_table, {QLocale().toString(d.day, QLocale::ShortFormat), number(qRound(d.readingSeconds / 60.0)), number(d.pages),
-                                      number(d.newWords), number(d.reviews)});
+void StatisticsView::setBook(int bookId)
+{
+    m_book->setCurrentIndex(qMax(0, m_book->findData(bookId)));
+    refresh();
+}
+
+void StatisticsView::setCardShown(const QString& id, bool shown)
+{
+    m_settings.statsHidden.removeAll(id);
+    if (!shown) m_settings.statsHidden << id;
+    placeTiles(true);
+    syncCustomize();
+    if (!shown && m_opened == id) closeCard();
+    emit settingsChanged();
+}
+
+void StatisticsView::setCardStyle(const QString& id, const QString& style)
+{
+    setPair(m_settings.statsStyles, id, style);
+    if (StatTile* t = m_tileById.value(id))
+        if (const Card* c = card(id)) t->setCard(*c, styleOf(id));
+    if (m_opened == id) fillDetail();
+    syncCustomize();
+    emit settingsChanged();
+}
+
+void StatisticsView::setCardWide(const QString& id, bool wide)
+{
+    setPair(m_settings.statsWide, id, wide ? QStringLiteral("1") : QStringLiteral("0"));
+    placeTiles(true);
+    syncCustomize();
+    emit settingsChanged();
+}
+
+void StatisticsView::setLocked(bool on)
+{
+    m_settings.statsLocked = on;
+    m_grid->setLocked(on);
+    m_lock->setIcon(icons::icon(on ? "lock" : "unlock", m_theme.fg));
+    m_lock->setToolTip(on ? tr("Unlock the Cards") : tr("Lock the Cards"));
+    syncCustomize();
+    emit settingsChanged();
+}
+
+void StatisticsView::resetLayout()
+{
+    m_settings.statsOrder.clear();
+    m_settings.statsHidden = Settings().statsHidden;   // the cards hidden at first
+    m_settings.statsStyles.clear();
+    m_settings.statsWide.clear();
+    for (const Card& c : std::as_const(m_cards))
+        if (StatTile* t = m_tileById.value(c.id)) t->setCard(c, styleOf(c.id));
+    placeTiles(true);
+    syncCustomize();
+    if (!m_opened.isEmpty()) fillDetail();
+    emit settingsChanged();
+}
+
+QMenu* StatisticsView::tileMenu(const QString& id, QWidget* parent)
+{
+    auto* menu = new QMenu(parent);
+    const Card* c = card(id);
+    if (!c) return menu;
+    menu->addAction(tr("Open"), this, [this, id] { openCard(id); });
+    const QStringList styles = core::stats::stylesFor(c->kind);
+    if (styles.size() > 1) {
+        QMenu* as = menu->addMenu(tr("Show As"));
+        for (const QString& s : styles) {
+            QAction* a = as->addAction(styleName(s), this, [this, id, s] { setCardStyle(id, s); });
+            a->setCheckable(true);
+            a->setChecked(styleOf(id) == s);
+        }
     }
-    m_books->clear();
-    for (const core::BookStats& b : s.books) {
-        auto* it = new QTreeWidgetItem(m_books, {b.title.isEmpty() ? tr("(a removed book)") : b.title, duration(b.seconds), number(b.pages),
-                                                 number(b.words), b.finished ? tr("Finished") : QStringLiteral("%1%").arg(qRound(b.progress * 100))});
-        it->setData(0, Qt::UserRole, b.bookId);
-        for (int c = 1; c < 5; ++c) it->setTextAlignment(c, Qt::AlignRight | Qt::AlignVCenter);
+    QAction* wide = menu->addAction(tr("Wide"), this, [this, id](bool on) { setCardWide(id, on); });
+    wide->setCheckable(true);
+    wide->setChecked(wideOf(id));
+    menu->addSeparator();
+    auto moveTo = [this, id](bool start) {
+        QStringList ids = orderedIds();
+        ids.removeAll(id);
+        start ? ids.prepend(id) : ids.append(id);
+        m_settings.statsOrder = ids;
+        placeTiles(true);
+        emit settingsChanged();
+    };
+    menu->addAction(tr("Move to the Start"), this, [moveTo] { moveTo(true); });
+    menu->addAction(tr("Move to the End"), this, [moveTo] { moveTo(false); });
+    menu->addAction(tr("Hide"), this, [this, id] { setCardShown(id, false); });
+    return menu;
+}
+
+void StatisticsView::showTileMenu(StatTile* t, const QPoint& global)
+{
+    QMenu* menu = tileMenu(t->id(), this);
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    menu->popup(global);
+}
+
+void StatisticsView::openCard(const QString& id)
+{
+    if (!card(id)) return;
+    m_opened = id;
+    fillDetail();
+    m_pages->setCurrentIndex(1);
+    setFocus();
+}
+
+void StatisticsView::closeCard()
+{
+    const QString was = m_opened;
+    m_opened.clear();
+    m_pages->setCurrentIndex(0);
+    if (StatTile* t = m_tileById.value(was))
+        if (!t->isHidden()) m_scroll->ensureVisible(t->x() + t->width() / 2, t->y() + t->height() / 2 + m_grid->y(), 0, t->height() / 2 + 20);
+    setFocus();
+}
+
+void StatisticsView::fillDetail()
+{
+    const Card* c = card(m_opened);
+    if (!c) return;
+    m_detailTitle->setText(c->title);
+    m_detailAbout->setText(c->about);
+    // The ways to show it, as chips.
+    qDeleteAll(m_styleChips);
+    m_styleChips.clear();
+    const QStringList styles = core::stats::stylesFor(c->kind);
+    auto* chips = static_cast<QHBoxLayout*>(m_detailStyles->layout());
+    for (const QString& s : styles) {
+        auto* chip = new QPushButton(styleName(s));
+        chip->setObjectName(QStringLiteral("Chip"));
+        chip->setCheckable(true);
+        chip->setChecked(styleOf(c->id) == s);
+        chip->setCursor(Qt::PointingHandCursor);
+        chip->setProperty("testId", QStringLiteral("statsDetailStyle:%1").arg(s));
+        const QString id = c->id;
+        connect(chip, &QPushButton::clicked, this, [this, id, s] { setCardStyle(id, s); });
+        chips->insertWidget(chips->count() - 1, chip);
+        m_styleChips << chip;
     }
+    m_detailStyles->setVisible(styles.size() > 1);
+    m_bigChart->setCard(*c, styleOf(c->id));
+    // Every figure (the phone's table is the same).
+    m_detailTable->clear();
+    const core::stats::Table table = core::stats::tableOf(*c);
+    m_detailTable->setColumnCount(qMax(1, int(table.columns.size())));
+    m_detailTable->setHeaderLabels(table.columns);
+    for (const QStringList& r : table.rows) new QTreeWidgetItem(m_detailTable, r);
+    m_detailTable->header()->setSectionResizeMode(0, QHeaderView::Stretch);
+    m_detailTable->header()->setStretchLastSection(false);
+    for (int col = 1; col < m_detailTable->columnCount(); ++col) {
+        m_detailTable->header()->setSectionResizeMode(col, QHeaderView::ResizeToContents);
+        for (int i = 0; i < m_detailTable->topLevelItemCount(); ++i)
+            m_detailTable->topLevelItem(i)->setTextAlignment(col, table.numbers ? Qt::AlignRight | Qt::AlignVCenter : Qt::AlignLeft | Qt::AlignVCenter);
+    }
+    // Previous and Next go through the cards shown, in their order.
+    QStringList ids;
+    for (const QString& id : orderedIds())
+        if (shownOf(id)) ids << id;
+    const int at = int(ids.indexOf(m_opened));
+    m_detailPrevious->setEnabled(at > 0);
+    m_detailNext->setEnabled(at >= 0 && at < ids.size() - 1);
 }
 
 void StatisticsView::keyPressEvent(QKeyEvent* e)
 {
     if (e->key() == Qt::Key_Escape) {
-        emit backRequested();
+        if (!m_opened.isEmpty()) closeCard();
+        else emit backRequested();
+        return;
+    }
+    if (!m_opened.isEmpty() && (e->key() == Qt::Key_Left || e->key() == Qt::Key_Right)) {
+        (e->key() == Qt::Key_Left ? m_detailPrevious : m_detailNext)->click();
         return;
     }
     QWidget::keyPressEvent(e);

@@ -21,7 +21,7 @@ Android: in testing on Google Play ·
 </tr>
 <tr>
 <td><img src=".github/readme/notebook.png" alt="Highlights on the page and the Notebook beside it"><br><b>Highlights, notes and bookmarks</b> in four colors, all in the Notebook.</td>
-<td><img src=".github/readme/statistics.png" alt="Statistics: time read, days in a row, minutes read in the last 30 days, words and reviews"><br><b>Statistics:</b> time read, days in a row, new words and reviews.</td>
+<td><img src=".github/readme/statistics.png" alt="Statistics as cards: time read, days in a row, pages, a calendar of the year, days of the week, time of day, reading speed"><br><b>Statistics as cards:</b> drag them into any order, choose how each is shown, open one for more.</td>
 </tr>
 <tr>
 <td><img src=".github/readme/pdf.png" alt="A PDF of the Spanish Constitution read as flowing text"><br><b>PDFs read like e-books:</b> the text flows to the window, so every word can be translated.</td>
@@ -173,7 +173,7 @@ Each section below has a short summary; click **More…** under it for the detai
   page.
 - **Your words become cards:** every word you highlight or look up, practised in the directions you choose.
 - **Word List:** every word with its meaning, book and page; export it to Anki.
-- **Statistics** (Go menu): time read, days in a row, new words and reviews.
+- **Statistics** (Go menu): cards about your reading, books, words, practice and highlights, arranged your way.
 
 <details>
 <summary>More about practice</summary>
@@ -182,16 +182,17 @@ Each section below has a short summary; click **More…** under it for the detai
   workspace beside the page, the way Kindle shows its notes beside the book. It has the flashcards, **Translate**
   (type or paste, and the translation appears as you type, with its own choice of engine) and the
   **Word List** of **This Page** (the words you looked up or highlighted on the pages showing), this book or all
-  books, with their meanings. It stays open as you turn pages, and new words show in it at once. Drag its left
-  edge to make it wider. **Maximize** at its top right spreads it over the page; the same button, now
+  books, with their meanings. It stays open as you turn pages, and new words show in it at once. Drag its edge by
+  the page to make it wider; the button with the arrow at its top moves it to the page's other side (on the phone,
+  above the book or on its left). **Maximize** at its top right spreads it over the page; the same button, now
   **Restore**, puts it back.
 - **Practice Words** (at the bottom of the library's left column, or Ctrl+P there) turns the words you looked up or
   highlighted into flashcards (a highlighted word is never looked up for this: the offline dictionary fills in its
   meaning, or its card has a **Look Up Meaning** button). Each session goes through all your cards in the **Order**
-  you choose: Random, Alphabetical, Newest First, Oldest First, or Book Order. A card you mark **Again** comes back
-  later in the same session.
+  you choose: Random, Alphabetical, Newest First, Oldest First, or Book Order. Click anywhere on a card (or press
+  Space) to turn it; **Next Card** (→ or Enter) and **Previous Card** (←) go through them. Nothing is rated.
 - Choose the directions: Spanish → English, English → Spanish, Definition → Word, or the book's sentence with a
-  gap. Flip the card, or type the answer (missing accents are accepted but pointed out).
+  gap. Turn the card, or type the answer (missing accents are accepted but pointed out).
 
   ![A flashcard with its answer shown](.github/readme/practice.png)
 - **Word List:** every word with its meaning, book and page, in pages as long as the list has room for, numbered
@@ -200,8 +201,13 @@ Each section below has a short summary; click **More…** under it for the detai
   else: Go to Word, Change Meaning, Copy, Star, Start Over and Delete. **Sort** them by when you looked them up or
   added them, A to Z or Z to A, meaning, book order, how often you looked them up, starred first or next review (or
   click a column's heading, and again for the other way round). Drag a column's border to change its width.
-- **Statistics** (Go menu): time read today and this week, days in a row, books finished, words, cards learned,
-  reviews and how many you remembered, with charts of the last 30 days and the time spent on each book.
+- **Statistics** (Go menu): 39 cards: time read, today, days in a row, pages, a calendar of the year, days of the
+  week, time of day, reading speed and the time by book, language, device and author; books finished, being read
+  and added; words, new words, lookups, the most looked up and the newest; flashcards gone through; highlights and
+  their colors; answers by engine; your devices. Over the last 7, 30, 90 or 365 days or all time, for every book or
+  one. Drag a card to move it (on the phone, hold it), show it as bars, a line, an area, a number, a table or a
+  donut, make it wide or hide it (its menu, or Customize), and click it for a large chart and every figure. Lock the
+  Cards keeps them in place.
 
 </details>
 
@@ -285,7 +291,8 @@ in closed testing on Google Play.
   pull it down to close it, double-tap the edge to fit the answer again. A swipe never turns the page under it.
 - **Pinch** for the text size: fingers apart, larger; together, smaller. The text changes as your fingers move.
 - **Practice under the book:** flashcards, the Word List and Translate share the screen with the page; drag the edge
-  between them to give either one more room.
+  between them to give either one more room, or move them above the book (on its left when the phone is on its side).
+- **Statistics:** the same cards as on the computer; hold one to move it, tap it to open it.
 - **Back** goes back a screen; pull down in the library to refresh and sync.
 
 </details>

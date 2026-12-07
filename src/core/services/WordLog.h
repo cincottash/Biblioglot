@@ -10,6 +10,8 @@
 
 #include <QDateTime>
 #include <QHash>
+
+#include <functional>
 #include <QList>
 #include <QString>
 #include <QStringList>
@@ -75,9 +77,18 @@ public:
     // Logs a highlighted word without a lookup: `meaning` is the offline dictionary's answer, or has only `text`
     // (then the word waits for a meaning: practised Spanish -> English only, with a Look Up button on the card).
     // Not counted as a lookup; never replaces a meaning the word already has.
-    int mark(const TranslationResult& meaning, const WordPlace& place, const QDateTime& now = QDateTime::currentDateTimeUtc());
+    // `lookedUp`: the word was highlighted from its lookup (the card, or right after it): a new entry counts that
+    // lookup (the owner's report, 2026-12-07: words always looked up before highlighting showed 0 lookups).
+    int mark(const TranslationResult& meaning, const WordPlace& place, const QDateTime& now = QDateTime::currentDateTimeUtc(),
+             bool lookedUp = false);
+    // A lookup of a word already in the Word List, when lookups aren't added to it (Practice > Add Looked-Up Words
+    // off): counted on its entry. Returns the entry's id, 0 when the word isn't there.
+    int countLookup(const TranslationResult& r, const QString& language, const QDateTime& now = QDateTime::currentDateTimeUtc());
     // A lookup's answer for one entry (the Look Up button on a card): its meaning, unless edited by hand.
-    bool fillMeaning(int wordId, const TranslationResult& r);
+    bool fillMeaning(int wordId, const TranslationResult& r, bool countsAsLookup = true);
+    // The words with no meaning yet (highlighted where no dictionary knew them: "se enfurece"), given the meaning
+    // `meaningOf` finds now (the offline dictionary's), without counting a lookup. Returns how many got one.
+    int fillMissingMeanings(const std::function<TranslationResult(const QString& text, const QString& language)>& meaningOf);
     QList<WordEntry> words(int bookId = 0) const;   // newest first; 0: all books
     WordEntry word(int id) const;
     // A saved word with a meaning, found by how it was read ("tenía") or by its dictionary form ("tener"), in any
@@ -120,8 +131,41 @@ public:
     // Export: tab-separated, UTF-8, one row per word, for Anki's import or a spreadsheet.
     bool exportTsv(const QString& path, int bookId, QString* error) const;
 
+    // The same word however it was read (the owner's request, 2026-12-07: "los tobillos" and "tobillo" are one word):
+    // its matching key is the word without its leading article, in its dictionary form: the answer's own (lemma), or
+    // the offline dictionary's for a single word (the lemmatizer: the app's, for every word log). Lookups, highlights
+    // and finding a saved meaning all match by it.
+    using Lemmatizer = std::function<QString(const QString& word, const QString& language)>;   // "" when unknown
+    static void setLemmatizer(Lemmatizer lemmatizer);
+    static QString matchKey(const QString& text, const QString& lemma, const QString& language);
+    // The Word List's search: what was typed, in the word, its dictionary form, its meanings (accents ignored); or
+    // the same word read another way ("los tobillos" finds "tobillo"). Both apps' Word List.
+    class Search {
+    public:
+        explicit Search(const QString& typed);
+        bool matches(const WordEntry& w) const;
+    private:
+        QString m_typed, m_needle;
+        mutable QHash<QString, QString> m_keys;   // the typed words' matching key, by language
+    };
+    // Every word's matching key filled in, and the words that turn out to be the same merged into one: lookups added
+    // up, the meaning and the star kept, each direction's card kept (the one practised more). After the app starts and
+    // after a sync (another device's words). Returns how many entries were merged into others.
+    int mergeSameWords();
+    // Once on each device (the owner's request, 2026-12-07): Looked Up was 0 for words looked up and highlighted
+    // while lookups weren't added to the Word List. Each word's count becomes at least how many times it is
+    // highlighted (in any book, matched as above: "los tobillos" counts for "tobillo"); a higher count stays. Before
+    // and after of every word changed go to `undoFile` (tab-separated). Returns how many words changed; -1 when done
+    // already. `force` runs it again (tests).
+    int lookupsFromHighlights(const QString& undoFile, bool force = false);
+    // Once on each device, before the Word List's one-time changes (words merged, meanings filled, Looked Up raised):
+    // a copy of the whole library at `path` (SQLite's VACUUM INTO), to undo them by. True when copied now; false when
+    // copied before, or the file is there already, or it failed.
+    bool copyLibraryOnce(const QString& path);
+
 private:
-    int save(const TranslationResult& r, const WordPlace& place, const QDateTime& now, bool lookup);
+    void setMatchKey(int wordId, const QString& language, const QString& key);
+    int save(const TranslationResult& r, const WordPlace& place, const QDateTime& now, bool lookup, bool lookedUp = false);
     PracticeCard ensureCard(int wordId, const QString& direction, const QDateTime& now);
     QString m_connection;
 };

@@ -34,6 +34,8 @@
 #include "core/translate/LanguagePacks.h"
 #include "core/translate/TranslationService.h"
 #include "core/layout/PageTurn.h"
+#include "core/services/Dashboard.h"
+#include "core/services/DashboardChart.h"
 
 #include <QClipboard>
 #include <QCollator>
@@ -215,12 +217,13 @@ void BookListModel::refresh()
         auto recent = [](const core::LibraryBook& b) { return b.lastOpened.isValid() ? b.lastOpened : b.added; };
         std::stable_sort(books.begin(), books.end(), [&](const core::LibraryBook& a, const core::LibraryBook& b) {
             int c = 0;
-            if (m_sort == QLatin1String("title")) c = 0;
+            if (m_sort == QLatin1String("title")) c = collator.compare(a.title, b.title);
             else if (m_sort == QLatin1String("author")) c = collator.compare(a.author, b.author);
             else if (m_sort == QLatin1String("language")) c = collator.compare(a.language, b.language);
             else if (m_sort == QLatin1String("progress")) c = a.progress > b.progress ? -1 : a.progress < b.progress ? 1 : 0;
             else if (m_sort == QLatin1String("added")) c = a.added > b.added ? -1 : a.added < b.added ? 1 : 0;
             else c = recent(a) > recent(b) ? -1 : recent(a) < recent(b) ? 1 : 0;
+            if (m_reversed) c = -c;
             return c != 0 ? c < 0 : collator.compare(a.title, b.title) < 0;
         });
         for (const core::LibraryBook& b : books)
@@ -259,6 +262,7 @@ MobileApp::MobileApp(const QString& dataFolder, QObject* parent) : QObject(paren
         setMessage(tr("The library can't be opened: %1").arg(err));
     }
     m_model = new BookListModel(m_library.get(), this);
+    m_model->setReversed(m_settings.librarySortReversed);
     m_model->setView(QStringLiteral("all"), QString(), m_settings.librarySort);
     if (m_library) m_words = std::make_unique<core::WordLog>(m_library.get());
     if (m_library) m_notes = std::make_unique<core::Annotations>(m_library.get());
@@ -369,6 +373,32 @@ MobileApp::MobileApp(const QString& dataFolder, QObject* parent) : QObject(paren
     m_savedWords->setDictionaries({m_dictionary, m_dictionaryEnEs, m_dictionaryEn});
     m_savedWords->setWordLog(m_words.get());
     m_translator = new core::TranslationService(this);
+    // The same word however it was read ("los tobillos" is "tobillo"), as on the desktop: its dictionary form from the
+    // offline dictionaries; the words already saved twice merged soon after the start, and after each sync.
+    {
+        QPointer<core::TranslationService> translator(m_translator);
+        core::WordLog::setLemmatizer([translator](const QString& word, const QString& language) {
+            return translator ? translator->offlineMeaning(word, language).lemma : QString();
+        });
+        // Once, before anything below (or a sync) changes the words: a copy of the library to undo them by.
+        if (m_words)
+            m_words->copyLibraryOnce(QDir(m_folder).filePath(
+                QStringLiteral("library-before-word-list-changes-%1.sqlite").arg(QDate::currentDate().toString(Qt::ISODate))));
+        QTimer::singleShot(1500, this, [this] {
+            if (!m_words) return;
+            int changed = m_words->mergeSameWords();
+            // Words with no meaning yet that the dictionary knows now ("se enfurece": enfurecer), as on the desktop.
+            QPointer<core::TranslationService> t(m_translator);
+            changed += m_words->fillMissingMeanings([t](const QString& text, const QString& language) {
+                return t ? t->offlineMeaning(text, language) : core::TranslationResult();
+            });
+            // Once: Looked Up at least as many times as each word is highlighted, as on the desktop (the counts
+            // before kept in the data folder).
+            changed += qMax(0, m_words->lookupsFromHighlights(QDir(m_folder).filePath(
+                                   QStringLiteral("word-list-lookups-before-%1.tsv").arg(QDate::currentDate().toString(Qt::ISODate)))));
+            if (changed > 0) emit wordsChanged();
+        });
+    }
     m_translator->setCache(m_library.get());
     m_translator->setLogFile(QDir(m_folder).filePath(QStringLiteral("translation-problems.txt")));   // no text, no key
     // LM Studio on a computer in the same Wi-Fi (as on the desktop, after Gemini).
@@ -750,6 +780,7 @@ void MobileApp::onSynced(const core::sync::MergeResult& r)
 {
     emit syncChanged();
     if (!r.changed() && !r.settingsChanged) return;
+    if (m_words) m_words->mergeSameWords();   // another device's words read another way than here: one word
     refreshLibrary();
     emit wordsChanged();
     if (!m_bookId || !r.booksChanged.contains(m_library->contentHash(m_bookId))) return;
@@ -963,8 +994,19 @@ void MobileApp::setLibrarySort(const QString& key)
     static const QStringList keys{"recent", "title", "author", "language", "progress", "added"};
     if (!keys.contains(key) || key == m_settings.librarySort) return;
     m_settings.librarySort = key;
+    m_settings.librarySortReversed = false;   // another sort starts its own way round (A to Z, newest first)
     saveSettings();
+    m_model->setReversed(false);
     m_model->setView(m_model->filter(), m_model->search(), key);
+    emit libraryChanged();
+}
+
+void MobileApp::setLibrarySortReversed(bool on)
+{
+    if (on == m_settings.librarySortReversed) return;
+    m_settings.librarySortReversed = on;
+    saveSettings();
+    m_model->setReversed(on);
     emit libraryChanged();
 }
 
@@ -1249,6 +1291,148 @@ QVariantMap MobileApp::statistics() const
             {QStringLiteral("books"), books}};
 }
 
+namespace {
+
+QVariantList stylesOf(const core::stats::Card& c)
+{
+    QVariantList out;
+    for (const QString& s : core::stats::stylesFor(c.kind)) out << QVariantMap{{QStringLiteral("key"), s}, {QStringLiteral("name"), core::stats::styleName(s)}};
+    return out;
+}
+
+}  // namespace
+
+QVariantList MobileApp::dashboard(int bookId) const
+{
+    // The open book's time so far counts too.
+    if (m_library) {
+        const_cast<MobileApp*>(this)->creditReading(false, 0);
+        const_cast<MobileApp*>(this)->flushReading();
+    }
+    core::stats::Range range;
+    range.days = m_settings.statsRangeDays;
+    range.bookId = bookId;
+    const QList<core::stats::Card> cards = core::stats::dashboard(m_library.get(), range, QDate::currentDate());
+    QStringList all;
+    for (const core::stats::Card& c : cards) all << c.id;
+    QVariantList out;
+    for (const QString& id : core::stats::orderedIds(m_settings.statsOrder, all)) {
+        if (m_settings.statsHidden.contains(id)) continue;
+        const core::stats::Card& c = cards[all.indexOf(id)];
+        QVariantMap m = core::stats::toVariant(c);
+        m.insert(QStringLiteral("chosen"), core::stats::chosenStyle(c, m_settings.statsStyles));
+        m.insert(QStringLiteral("styles"), stylesOf(c));
+        m.insert(QStringLiteral("wideNow"), core::stats::chosenWide(c, m_settings.statsWide));
+        out << m;
+    }
+    return out;
+}
+
+QVariantList MobileApp::dashboardChoices() const
+{
+    const QList<core::stats::Card> cards = core::stats::dashboard(nullptr, core::stats::Range(), QDate::currentDate());
+    QStringList all;
+    for (const core::stats::Card& c : cards) all << c.id;
+    QVariantList out;
+    // In the default order, by group (as the desktop's Customize lists them).
+    for (const core::stats::Card& c : cards)
+        out << QVariantMap{{QStringLiteral("id"), c.id},
+                           {QStringLiteral("group"), c.group},
+                           {QStringLiteral("title"), c.title},
+                           {QStringLiteral("about"), c.about},
+                           {QStringLiteral("shown"), !m_settings.statsHidden.contains(c.id)},
+                           {QStringLiteral("chosen"), core::stats::chosenStyle(c, m_settings.statsStyles)},
+                           {QStringLiteral("styles"), stylesOf(c)},
+                           {QStringLiteral("wideNow"), core::stats::chosenWide(c, m_settings.statsWide)}};
+    return out;
+}
+
+void MobileApp::setStatsCardShown(const QString& id, bool shown)
+{
+    m_settings.statsHidden.removeAll(id);
+    if (!shown) m_settings.statsHidden << id;
+    saveSettings();
+    emit statsLayoutChanged();
+}
+
+void MobileApp::setStatsCardStyle(const QString& id, const QString& style)
+{
+    core::stats::setPair(m_settings.statsStyles, id, style);
+    saveSettings();
+    emit statsLayoutChanged();
+}
+
+void MobileApp::setStatsCardWide(const QString& id, bool wide)
+{
+    core::stats::setPair(m_settings.statsWide, id, wide ? QStringLiteral("1") : QStringLiteral("0"));
+    saveSettings();
+    emit statsLayoutChanged();
+}
+
+void MobileApp::setStatsOrder(const QStringList& shown)
+{
+    // The hidden cards keep their places among the others.
+    QStringList all;
+    for (const core::stats::Card& c : core::stats::dashboard(nullptr, core::stats::Range(), QDate::currentDate())) all << c.id;
+    QStringList order = core::stats::orderedIds(m_settings.statsOrder, all);
+    int k = 0;
+    for (QString& id : order)
+        if (!m_settings.statsHidden.contains(id) && k < shown.size()) id = shown[k++];
+    m_settings.statsOrder = order;
+    saveSettings();
+}
+
+void MobileApp::moveStatsCard(const QString& id, bool toStart)
+{
+    QStringList all;
+    for (const core::stats::Card& c : core::stats::dashboard(nullptr, core::stats::Range(), QDate::currentDate())) all << c.id;
+    QStringList order = core::stats::orderedIds(m_settings.statsOrder, all);
+    if (!order.contains(id)) return;
+    order.removeAll(id);
+    toStart ? order.prepend(id) : order.append(id);
+    m_settings.statsOrder = order;
+    saveSettings();
+    emit statsLayoutChanged();
+}
+
+void MobileApp::showAllStatsCards(bool shown)
+{
+    m_settings.statsHidden.clear();
+    if (!shown)
+        for (const core::stats::Card& c : core::stats::dashboard(nullptr, core::stats::Range(), QDate::currentDate())) m_settings.statsHidden << c.id;
+    saveSettings();
+    emit statsLayoutChanged();
+}
+
+void MobileApp::resetStatsLayout()
+{
+    const Settings defaults;
+    m_settings.statsOrder.clear();
+    m_settings.statsHidden = defaults.statsHidden;
+    m_settings.statsStyles.clear();
+    m_settings.statsWide.clear();
+    saveSettings();
+    emit statsLayoutChanged();
+}
+
+QVariantList MobileApp::statsBooks() const
+{
+    QVariantList out;
+    if (!m_library) return out;
+    QList<core::LibraryBook> books = m_library->books();
+    std::sort(books.begin(), books.end(), [](const core::LibraryBook& a, const core::LibraryBook& b) { return a.title.localeAwareCompare(b.title) < 0; });
+    for (const core::LibraryBook& b : books) out << QVariantMap{{QStringLiteral("id"), b.id}, {QStringLiteral("title"), b.title}};
+    return out;
+}
+
+QVariantMap MobileApp::statsTable(const QVariantMap& card) const
+{
+    const core::stats::Table t = core::stats::tableOf(core::stats::fromVariant(card));
+    QVariantList rows;
+    for (const QStringList& r : t.rows) rows << QVariant(r);
+    return {{QStringLiteral("columns"), t.columns}, {QStringLiteral("rows"), rows}, {QStringLiteral("numbers"), t.numbers}};
+}
+
 // ---------------------------------------------------------------- Import Highlights and Notebook export
 
 void MobileApp::readHighlights(const QUrl& url)
@@ -1521,6 +1705,9 @@ void MobileApp::onOpened()
     m_bookId = m_library ? m_library->touchBook(m_openingPath, book->metadata) : 0;
     if (!m_bookId) m_bookId = m_openingId;
     m_openingPath.clear();
+    // While a book is open, books and covers don't move: the connection is the reading's and the translations' (as on
+    // the desktop; the owner's request, 2026-12-07). They move again in the library.
+    if (m_bookFiles) m_bookFiles->setPaused(true);
     m_title = book->metadata.title;
     // The library's title (Edit Details… may have changed it), else the file's own.
     if (m_library && m_bookId)
@@ -1591,6 +1778,7 @@ void MobileApp::closeBook()
     m_readingMark = 0;
     m_engine->close();
     m_bookId = 0;
+    if (m_bookFiles) m_bookFiles->setPaused(false);   // books move again
     m_title.clear();
     m_chapter.clear();
     m_pageText.clear();
@@ -2028,7 +2216,12 @@ void MobileApp::onTranslated(int id, const core::TranslationResult& r, const QSt
             place.chapter = chapterTitleAt(at);
             m_words->record(r, place);
             emit wordsChanged();
+        } else if (m_words && m_bookId && !explaining && !r.translation.isEmpty()) {
+            // Not added to the Word List, but counted when the word is there (Looked Up), as on the desktop (the
+            // owner's report, 2026-12-07).
+            if (m_words->countLookup(r, languageCode())) emit wordsChanged();
         }
+        if (!explaining && !r.translation.isEmpty()) m_lastLookupResult = r;   // its meaning, if it's highlighted next
     }
     if (!explaining) {
         // Both answers kept: after Ask Gemini, the same button shows the first one again (Show Original) and then
@@ -2059,12 +2252,10 @@ QVariantList MobileApp::words() const
     if (!m_words) return out;
     const QString needle = core::practice::foldAccents(m_wordSearch.trimmed().toLower());
     QList<core::WordEntry> list;
+    // Or the same word read another way ("los tobillos" finds "tobillo"), as on the desktop.
+    const core::WordLog::Search search(m_wordSearch);
     for (const core::WordEntry& w : m_words->words(m_wordBook)) {
-        if (!needle.isEmpty()) {
-            const QString hay = core::practice::foldAccents((w.text + QLatin1Char(' ') + w.lemma + QLatin1Char(' ') + w.translation +
-                                                             QLatin1Char(' ') + w.alternatives.join(QLatin1Char(' '))).toLower());
-            if (!hay.contains(needle)) continue;
-        }
+        if (!needle.isEmpty() && !search.matches(w)) continue;
         list << w;
     }
     const QString key = m_settings.wordListSort;
@@ -2323,6 +2514,8 @@ bool MobileApp::swipeCard(bool forward)
     // Swiped, turned over or not: the next card or the one before, and nothing else (the owner's request,
     // 2026-11-30: no rating, the cards are only browsed; a card is marked with the star, never by itself).
     if (!m_session || !m_session->isActive()) return false;
+    // A card gone through counts in Statistics (Flashcards Gone Through), as Next Card does on the desktop.
+    if (forward && m_library) core::ReadingLog(m_library.get()).addPractised(QDate::currentDate());
     if (!forward) {
         if (!m_session->back()) {   // the first card: nothing before it
             haptic(QStringLiteral("reject"));
@@ -2518,6 +2711,9 @@ QVariantMap MobileApp::options() const
             {QStringLiteral("tapSelectsWord"), s.tapSelectsWord},
             {QStringLiteral("lookupSheetPct"), s.lookupSheetPct},
             {QStringLiteral("practiceDockPct"), s.practiceDockPct},
+            {QStringLiteral("practiceOnLeft"), s.practiceOnLeft},
+            {QStringLiteral("statsRangeDays"), s.statsRangeDays},
+            {QStringLiteral("statsLocked"), s.statsLocked},
             {QStringLiteral("translateEngine"), s.practiceTranslateEngine},
             {QStringLiteral("practiceSentenceFront"), s.practiceSentenceFront},
             {QStringLiteral("practicePassages"), s.practicePassages},
@@ -2707,6 +2903,9 @@ void MobileApp::setOption(const QString& key, const QVariant& value)
     else if (key == QLatin1String("tapSelectsWord")) s.tapSelectsWord = value.toBool();
     else if (key == QLatin1String("lookupSheetPct")) s.lookupSheetPct = value.toInt() <= 0 ? 0 : qBound(20, value.toInt(), 92);
     else if (key == QLatin1String("practiceDockPct")) s.practiceDockPct = qBound(20, value.toInt(), 80);
+    else if (key == QLatin1String("practiceOnLeft")) s.practiceOnLeft = value.toBool();
+    else if (key == QLatin1String("statsRangeDays")) s.statsRangeDays = qMax(0, value.toInt());
+    else if (key == QLatin1String("statsLocked")) s.statsLocked = value.toBool();
     else if (key == QLatin1String("translateEngine")) s.practiceTranslateEngine = value.toString();
     else if (key == QLatin1String("practiceSentenceFront")) s.practiceSentenceFront = value.toBool();
     else if (key == QLatin1String("practicePassages")) s.practicePassages = value.toBool();
@@ -3245,7 +3444,10 @@ int MobileApp::highlight(QObject* object, const QString& color)
     if (c.id && !c.recolored && m_words && m_settings.practiceHighlights) {
         const QString text = core::vocabularyText(c.text);
         if (!text.isEmpty()) {
-            core::TranslationResult meaning = m_translator->offlineMeaning(text, languageCode());
+            // The meaning of the lookup just shown when it was of these words (highlighted from the sheet, or right
+            // after), and that lookup counts; else the offline dictionary's.
+            const bool fromLookup = !m_lastLookupResult.isEmpty() && m_lastLookupResult.text.simplified().compare(text, Qt::CaseInsensitive) == 0;
+            core::TranslationResult meaning = fromLookup ? m_lastLookupResult : m_translator->offlineMeaning(text, languageCode());
             meaning.text = text;
             core::WordPlace place;
             place.bookId = m_bookId;
@@ -3259,7 +3461,7 @@ int MobileApp::highlight(QObject* object, const QString& color)
             place.cfi = m_engine->cfiFor(at);
             if (const auto ix = m_engine->index()) place.pageLabel = ix->pageLabel(at);
             place.chapter = chapterTitleAt(at);
-            if (m_words->mark(meaning, place)) emit wordsChanged();
+            if (m_words->mark(meaning, place, QDateTime::currentDateTimeUtc(), fromLookup)) emit wordsChanged();
         }
     }
     // A color used (not one tapped again to take a highlight away) moves to the front of the dots.

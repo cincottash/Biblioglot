@@ -115,6 +115,38 @@ MainWindow::MainWindow(Settings& settings, core::Library* library, bool interact
     m_reader->setInteractive(interactive);
     m_reader->setTranslator(m_translator);
     m_words = std::make_unique<core::WordLog>(m_library);
+    // The same word however it was read ("los tobillos" is "tobillo"): its dictionary form from the offline
+    // dictionaries; the words already saved twice merged once the dictionaries are open (the owner's request,
+    // 2026-12-07), and again after each sync.
+    {
+        QPointer<core::TranslationService> translator(m_translator);
+        core::WordLog::setLemmatizer([translator](const QString& word, const QString& language) {
+            return translator ? translator->offlineMeaning(word, language).lemma : QString();
+        });
+        // Once, before anything below (or a sync) changes the words: a copy of the library to undo them by.
+        if (m_words)
+            m_words->copyLibraryOnce(QDir(appdata::folder()).filePath(
+                QStringLiteral("library-before-word-list-changes-%1.sqlite").arg(QDate::currentDate().toString(Qt::ISODate))));
+        QTimer::singleShot(1500, this, [this] {
+            if (!m_words) return;
+            m_words->mergeSameWords();
+            // Words with no meaning yet that the dictionary knows now ("se enfurece": enfurecer; the owner's report,
+            // 2026-12-07).
+            QPointer<core::TranslationService> t(m_translator);
+            int changed = m_words->fillMissingMeanings([t](const QString& text, const QString& language) {
+                return t ? t->offlineMeaning(text, language) : core::TranslationResult();
+            });
+            // Once: Looked Up at least as many times as each word is highlighted (the owner's request, 2026-12-07),
+            // the counts before kept in the data folder.
+            changed += qMax(0, m_words->lookupsFromHighlights(
+                                   QDir(appdata::folder()).filePath(QStringLiteral("word-list-lookups-before-%1.tsv")
+                                                                        .arg(QDate::currentDate().toString(Qt::ISODate)))));
+            if (changed > 0) {
+                m_practice->refresh();
+                m_practiceSide->refresh();
+            }
+        });
+    }
     m_reader->setWordLog(m_words.get());
     m_reader->setOfflineTranslator(m_offline);
     m_reader->setDictionaries({m_definitionsEs, m_dictionaryEn, m_dictionary, m_dictionaryEnEs});
@@ -135,14 +167,17 @@ MainWindow::MainWindow(Settings& settings, core::Library* library, bool interact
         v->setDictionaries({m_definitionsEs, m_dictionaryEn, m_dictionary, m_dictionaryEnEs});
         connect(v, &PracticeView::speakRequested, m_reader, &ReaderView::speak);
         connect(v, &PracticeView::translationSettingsRequested, this, [this] { showSettings(SettingsDialog::TranslationTab); });
+        // Each flashcard gone through counts in Statistics (Flashcards Gone Through).
+        connect(v, &PracticeView::cardGoneThrough, this, [this] { core::ReadingLog(m_library).addPractised(QDate::currentDate()); });
     }
     m_start->setPracticeCount([this] { return m_words->count(); });
     m_stack->addWidget(m_start);
     m_stack->addWidget(m_reader);
     m_librarySearch = new LibrarySearchView(m_library);
     m_stack->addWidget(m_librarySearch);
-    m_statistics = new StatisticsView(m_library);
+    m_statistics = new StatisticsView(m_library, m_settings);
     m_stack->addWidget(m_statistics);
+    connect(m_statistics, &StatisticsView::settingsChanged, this, &MainWindow::saveSettingsSoon);
     m_stack->setCurrentWidget(m_start);   // the library first, whatever order the screens were added in
     // The screens, and the Getting Started guide beside them on the right when it is open.
     m_body = new QWidget;
@@ -302,6 +337,9 @@ MainWindow::MainWindow(Settings& settings, core::Library* library, bool interact
     m_bookFiles->setFolder(QDir(appdata::folder()).filePath(QStringLiteral("Books from Google Drive")));
     m_bookFiles->setUploads(m_settings.syncUploadBooks);
     m_bookFiles->setDownloadAll(m_settings.syncDownloadAll);
+    // While a book is open, books and covers don't move: the connection is the reading's and the translations' (the
+    // owner's request, 2026-12-07: Gemini timed out while books were uploading). They move again in the library.
+    connect(m_stack, &QStackedWidget::currentChanged, m_bookFiles, [this] { m_bookFiles->setPaused(m_engine->isOpen()); });
     m_start->setBookFiles(m_bookFiles, [this] { return m_googleAccount->signedIn(); });
     connect(m_sync, &core::SyncController::finished, this, [this](const core::sync::MergeResult& r) {
         if (!r.ok && m_sync->lastListing().isEmpty()) return;
@@ -1298,6 +1336,8 @@ void MainWindow::onSynced(const core::sync::MergeResult& r)
 {
     askAboutHeldDeletions();
     if (!r.changed() && !r.settingsChanged) return;
+    // Another device's words read another way than here ("los tobillos", "tobillo"): one word.
+    if (m_words) m_words->mergeSameWords();
     // What came from the other devices: the library, the Word List and the open book show it now.
     m_start->refresh();
     m_practice->refresh();

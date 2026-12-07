@@ -194,6 +194,13 @@ Page {
                 currentIndex: { const k = page.app.librarySort; for (let i = 0; i < count; ++i) if (model[i].key === k) return i; return 0 }
                 onActivated: (i) => page.app.librarySort = model[i].key
             }
+            // The sort the other way round, saying which way it is (as on the desktop).
+            Button {
+                objectName: "librarySortOrder"
+                font.pixelSize: page.theme.small
+                text: page.app ? page.app.librarySortOrder : ""
+                onClicked: page.app.librarySortReversed = !page.app.librarySortReversed
+            }
         }
 
         // Continue Reading: the book read last that isn't finished.

@@ -28,6 +28,7 @@ Item {
         "theme": "M12 4.5a7.5 7.5 0 1 1 0 15a7.5 7.5 0 1 1 0-15z",
         "explain": "M4 5h16v11H10l-5 4v-4H4zM8 9h8M8 12h5",
         "speaker": "M4 9.5h4l5-4v13l-5-4H4zM16.5 9a4.5 4.5 0 0 1 0 6M19 6.5a8.5 8.5 0 0 1 0 11",
+        "tune": "M4 8h8M16 8h4M4 16h3M11 16h9M14 6a2 2 0 1 1 0 4a2 2 0 1 1 0-4zM9 14a2 2 0 1 1 0 4a2 2 0 1 1 0-4z",
         "stop": "M7 7h10v10H7z",
         "flip": "M4 9h13l-3-3M20 15H7l3 3",
         "chapterPrevious": "M7 6v12M17 6l-6 6 6 6",
@@ -42,7 +43,12 @@ Item {
         "more": "M10.8 5.5a1.2 1.2 0 1 0 2.4 0a1.2 1.2 0 1 0-2.4 0zM10.8 12a1.2 1.2 0 1 0 2.4 0a1.2 1.2 0 1 0-2.4 0zM10.8 18.5a1.2 1.2 0 1 0 2.4 0a1.2 1.2 0 1 0-2.4 0z",
         // Open and closed (drawn: the phone's fonts lack ▾ and ▴, which showed as boxes, 2026-11-29).
         "chevronDown": "M6 9l6 6 6-6",
-        "chevronUp": "M6 15l6-6 6 6"
+        "chevronUp": "M6 15l6-6 6 6",
+        "chevronLeft": "M14.5 6l-6 6 6 6",
+        "chevronRight": "M9.5 6l6 6-6 6",
+        // A padlock, shut or open: the statistics cards locked in place, or free to move.
+        "lock": "M7 11h10a2 2 0 0 1 2 2v5.5a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V13a2 2 0 0 1 2-2zM8 11V8a4 4 0 0 1 8 0v3",
+        "unlock": "M7 11h10a2 2 0 0 1 2 2v5.5a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V13a2 2 0 0 1 2-2zM8 11V8a4 4 0 0 1 7.6-1.7"
     })
 
     Shape {

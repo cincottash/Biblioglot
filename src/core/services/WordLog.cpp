@@ -3,6 +3,8 @@
 #include <random>
 #include <QRandomGenerator>
 
+#include "Annotations.h"
+#include "Highlighting.h"
 #include "Library.h"
 #include "core/translate/Translation.h"
 
@@ -10,6 +12,7 @@
 #include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QRegularExpression>
 #include <QSaveFile>
 #include <QSet>
 #include <QSqlDatabase>
@@ -42,6 +45,12 @@ QVariant bindable(double v) { return v; }
 int wordCount(const QString& s) { return int(s.simplified().split(QLatin1Char(' '), Qt::SkipEmptyParts).size()); }
 
 bool isPassage(const QString& text) { return wordCount(text) > 6 || text.simplified().size() > 60; }
+
+WordLog::Lemmatizer& lemmatizer()
+{
+    static WordLog::Lemmatizer f;
+    return f;
+}
 
 QString keyFor(const QString& text, const QString& lemma, bool passage)
 {
@@ -133,20 +142,283 @@ int WordLog::record(const TranslationResult& r, const WordPlace& place, const QD
     return save(r, place, now, true);
 }
 
-int WordLog::mark(const TranslationResult& meaning, const WordPlace& place, const QDateTime& now)
+int WordLog::mark(const TranslationResult& meaning, const WordPlace& place, const QDateTime& now, bool lookedUp)
 {
-    return save(meaning, place, now, false);
+    return save(meaning, place, now, false, lookedUp);
 }
 
-int WordLog::save(const TranslationResult& r, const WordPlace& place, const QDateTime& now, bool lookup)
+int WordLog::countLookup(const TranslationResult& r, const QString& language, const QDateTime& now)
+{
+    if (!isOpen() || r.text.trimmed().isEmpty() || isPassage(r.text)) return 0;
+    const QString lang = language.isEmpty() ? QStringLiteral("und") : language;
+    const QString text = r.text.simplified();
+    const QString match = matchKey(text, r.lemma, lang);
+    QSqlQuery q(QSqlDatabase::database(m_connection));
+    q.prepare(QStringLiteral("SELECT w.id FROM words w WHERE w.language=? AND w.passage=0 AND (w.word_key=? OR w.text=? COLLATE NOCASE "
+                             "OR w.id IN (SELECT word_id FROM word_norms WHERE language=? AND norm=?)) ORDER BY w.id LIMIT 1"));
+    q.addBindValue(bindable(lang));
+    q.addBindValue(bindable(keyFor(text, QString(), false)));
+    q.addBindValue(bindable(text));
+    q.addBindValue(bindable(lang));
+    q.addBindValue(bindable(match.isEmpty() ? QStringLiteral("\x01") : match));
+    if (!q.exec() || !q.next()) return 0;
+    const int id = q.value(0).toInt();
+    QSqlQuery u(QSqlDatabase::database(m_connection));
+    u.prepare(QStringLiteral("UPDATE words SET lookups=lookups+1, last_seen=? WHERE id=?"));
+    u.addBindValue(bindable(iso(now)));
+    u.addBindValue(bindable(id));
+    return u.exec() ? id : 0;
+}
+
+namespace {
+
+// A word's dictionary form, without its leading article and the punctuation around it: the answer's own form, or the
+// offline dictionary's for a single word, or the word itself ("los tobillos" -> "tobillo").
+QString dictionaryForm(const QString& text, const QString& lemma, const QString& language)
+{
+    // Stops, commas, quotes, dashes, ¿ and ¡ at either end; brackets stay ("(se) ir", an answer's "L(artes)").
+    static const QRegularExpression around(QStringLiteral("^[\\p{Po}\\p{Pd}\\p{Pi}\\p{Pf}\\s]+|[\\p{Po}\\p{Pd}\\p{Pi}\\p{Pf}\\s]+$"));
+    QString base = practice::withoutArticle((lemma.simplified().isEmpty() ? text : lemma).simplified(), language);
+    base.remove(around);
+    if (lemma.simplified().isEmpty() && !base.contains(QLatin1Char(' ')) && lemmatizer()) {
+        QString l = lemmatizer()(base, language).simplified();
+        l.remove(around);
+        if (!l.isEmpty()) base = practice::withoutArticle(l, language);
+    }
+    return base;
+}
+
+}  // namespace
+
+void WordLog::setLemmatizer(Lemmatizer l) { lemmatizer() = std::move(l); }
+
+QString WordLog::matchKey(const QString& text, const QString& lemma, const QString& language)
+{
+    if (text.simplified().isEmpty() || isPassage(text)) return {};
+    return dictionaryForm(text, lemma, language).toLower();
+}
+
+WordLog::Search::Search(const QString& typed)
+    : m_typed(typed.simplified()), m_needle(practice::foldAccents(typed.trimmed().toLower()))
+{
+}
+
+bool WordLog::Search::matches(const WordEntry& w) const
+{
+    if (m_needle.isEmpty()) return true;
+    const QString hay = practice::foldAccents((w.text + QLatin1Char(' ') + w.lemma + QLatin1Char(' ') + w.translation + QLatin1Char(' ') +
+                                               w.alternatives.join(QLatin1Char(' '))).toLower());
+    if (hay.contains(m_needle)) return true;
+    if (w.passage) return false;
+    // Read another way: "los tobillos" for "tobillo", "Tobillos" for "los tobillos".
+    auto it = m_keys.find(w.language);
+    if (it == m_keys.end()) it = m_keys.insert(w.language, practice::foldAccents(matchKey(m_typed, QString(), w.language)));
+    if (it->isEmpty()) return false;
+    // The word's own form without asking the dictionary (a word read another way has its dictionary form as its lemma).
+    return *it == practice::foldAccents(practice::withoutArticle(w.lemma.isEmpty() ? w.text : w.lemma, w.language).toLower());
+}
+
+void WordLog::setMatchKey(int wordId, const QString& language, const QString& key)
+{
+    if (wordId <= 0 || key.isEmpty()) return;
+    QSqlQuery q(QSqlDatabase::database(m_connection));
+    q.prepare(QStringLiteral("INSERT OR REPLACE INTO word_norms (word_id, language, norm) VALUES (?,?,?)"));
+    q.addBindValue(wordId);
+    q.addBindValue(language);
+    q.addBindValue(key);
+    q.exec();
+}
+
+int WordLog::mergeSameWords()
+{
+    if (!isOpen()) return 0;
+    QSqlDatabase db = QSqlDatabase::database(m_connection);
+    QSqlQuery q(db);
+    // The keys not made yet: words saved before this version, or that came from another device.
+    struct Missing {
+        int id;
+        QString language, text, lemma;
+    };
+    QList<Missing> missing;
+    if (q.exec(QStringLiteral("SELECT w.id, w.language, w.text, w.lemma FROM words w LEFT JOIN word_norms n ON n.word_id=w.id "
+                              "WHERE n.word_id IS NULL AND w.passage=0")))
+        while (q.next()) missing.append({q.value(0).toInt(), q.value(1).toString(), q.value(2).toString(), q.value(3).toString()});
+    // In one transaction: one write each, thousands of them, took over three minutes (a real library of 2,794 words,
+    // 2026-12-07); together, a moment.
+    db.transaction();
+    for (const Missing& m : missing) {
+        setMatchKey(m.id, m.language, matchKey(m.text, m.lemma, m.language));
+        // Its dictionary form, when it had none and it was read otherwise ("los tobillos": "tobillo"): shown as the
+        // word, and a typed "tobillo" is right in practice.
+        const QString form = dictionaryForm(m.text, m.lemma, m.language);
+        if (m.lemma.isEmpty() && !form.isEmpty() && form.compare(m.text.simplified(), Qt::CaseInsensitive) != 0) {
+            QSqlQuery l(db);
+            l.prepare(QStringLiteral("UPDATE words SET lemma=? WHERE id=? AND lemma=''"));
+            l.addBindValue(form);
+            l.addBindValue(m.id);
+            l.exec();
+        }
+    }
+
+    // Several words with one key: one word.
+    QList<QPair<QString, QString>> groups;
+    if (q.exec(QStringLiteral("SELECT n.language, n.norm FROM word_norms n JOIN words w ON w.id=n.word_id WHERE w.passage=0 AND n.norm<>'' "
+                              "GROUP BY n.language, n.norm HAVING COUNT(*)>1")))
+        while (q.next()) groups.append({q.value(0).toString(), q.value(1).toString()});
+    int merged = 0;
+    for (const auto& [language, norm] : groups) {
+        QList<int> ids;
+        // The one kept is the same on every device, whatever each one has looked up most: each device merges on its own
+        // and sends the others' deletions, so two devices keeping different ones would delete both. The one filed
+        // under the dictionary form itself, else the first key in order.
+        q.prepare(QStringLiteral("SELECT w.id FROM word_norms n JOIN words w ON w.id=n.word_id WHERE n.language=? AND n.norm=? AND w.passage=0 "
+                                 "ORDER BY (lower(w.word_key)=n.norm) DESC, w.word_key ASC"));
+        q.addBindValue(language);
+        q.addBindValue(norm);
+        if (q.exec())
+            while (q.next()) ids << q.value(0).toInt();
+        if (ids.size() < 2) continue;
+        const int keep = ids.takeFirst();
+        for (const int dup : std::as_const(ids)) {
+            // What the other had: its lookups, its star, its meaning and note when the kept one has none, its dates.
+            QSqlQuery u(db);
+            u.prepare(QStringLiteral("UPDATE words SET lookups=lookups+(SELECT lookups FROM words WHERE id=?),"
+                                     " starred=MAX(starred, (SELECT starred FROM words WHERE id=?)),"
+                                     " translation=CASE WHEN translation='' THEN (SELECT translation FROM words WHERE id=?) ELSE translation END,"
+                                     " alternatives=CASE WHEN translation='' THEN (SELECT alternatives FROM words WHERE id=?) ELSE alternatives END,"
+                                     " user_note=CASE WHEN user_note='' THEN (SELECT user_note FROM words WHERE id=?) ELSE user_note END,"
+                                     " added=MIN(added, (SELECT added FROM words WHERE id=?)),"
+                                     " last_seen=MAX(last_seen, (SELECT last_seen FROM words WHERE id=?)) WHERE id=?"));
+            for (int i = 0; i < 7; ++i) u.addBindValue(dup);
+            u.addBindValue(keep);
+            u.exec();
+            // Its cards: each direction's, the one practised more (with its history).
+            QList<QPair<int, QPair<QString, int>>> cards;   // id, (direction, reps)
+            u.prepare(QStringLiteral("SELECT id, direction, reps FROM cards WHERE word_id=?"));
+            u.addBindValue(dup);
+            if (u.exec())
+                while (u.next()) cards.append({u.value(0).toInt(), {u.value(1).toString(), u.value(2).toInt()}});
+            for (const auto& [cardId, dirReps] : cards) {
+                QSqlQuery c(db);
+                c.prepare(QStringLiteral("SELECT id, reps FROM cards WHERE word_id=? AND direction=?"));
+                c.addBindValue(keep);
+                c.addBindValue(dirReps.first);
+                const bool has = c.exec() && c.next();
+                const int keepCard = has ? c.value(0).toInt() : 0, keepReps = has ? c.value(1).toInt() : 0;
+                if (has && keepReps >= dirReps.second) continue;   // the kept word's card stays; this one goes with its word
+                if (has) {
+                    c.prepare(QStringLiteral("DELETE FROM cards WHERE id=?"));
+                    c.addBindValue(keepCard);
+                    c.exec();
+                }
+                c.prepare(QStringLiteral("UPDATE cards SET word_id=? WHERE id=?"));
+                c.addBindValue(keep);
+                c.addBindValue(cardId);
+                c.exec();
+            }
+            u.prepare(QStringLiteral("DELETE FROM words WHERE id=?"));
+            u.addBindValue(dup);
+            if (u.exec()) ++merged;
+        }
+    }
+    db.commit();   // the keys and the merges together (one transaction, begun with the keys)
+    return merged;
+}
+
+bool WordLog::copyLibraryOnce(const QString& path)
+{
+    if (!isOpen() || path.isEmpty()) return false;
+    QSqlDatabase db = QSqlDatabase::database(m_connection);
+    QSqlQuery q(db);
+    const QString flag = QStringLiteral("word_list_copy_before_changes");
+    if (q.exec(QStringLiteral("SELECT 1 FROM local_state WHERE key='%1'").arg(flag)) && q.next()) return false;
+    if (QFile::exists(path)) return false;   // never written over
+    QSqlQuery v(db);
+    v.prepare(QStringLiteral("VACUUM INTO ?"));
+    v.addBindValue(path);
+    if (!v.exec()) return false;
+    q.prepare(QStringLiteral("INSERT OR REPLACE INTO local_state (key, value) VALUES (?, ?)"));
+    q.addBindValue(flag);
+    q.addBindValue(path);
+    q.exec();
+    return true;
+}
+
+int WordLog::lookupsFromHighlights(const QString& undoFile, bool force)
+{
+    if (!isOpen()) return 0;
+    QSqlDatabase db = QSqlDatabase::database(m_connection);
+    QSqlQuery q(db);
+    const QString flag = QStringLiteral("lookups_from_highlights");
+    if (!force && q.exec(QStringLiteral("SELECT 1 FROM local_state WHERE key='%1'").arg(flag)) && q.next()) return -1;
+    // The words' keys first (words saved before the keys existed get them here too).
+    mergeSameWords();
+    // How many times each word is highlighted: every highlight of a word or short phrase, in its book's language.
+    QHash<QString, int> times;   // language + '|' + matching key
+    if (q.exec(QStringLiteral("SELECT a.text, b.language FROM annotations a JOIN books b ON b.id=a.book_id WHERE a.kind=%1")
+                   .arg(int(Annotation::Highlight))))
+        while (q.next()) {
+            const QString text = vocabularyText(q.value(0).toString());
+            if (text.isEmpty()) continue;
+            const QString language = q.value(1).toString().section(QLatin1Char('-'), 0, 0).toLower();
+            const QString key = matchKey(text, QString(), language);
+            if (!key.isEmpty()) ++times[language + QLatin1Char('|') + key];
+        }
+    struct Change {
+        int id;
+        QString key, text;
+        int before, after;
+    };
+    QList<Change> changes;
+    if (q.exec(QStringLiteral("SELECT w.id, w.word_key, w.text, w.lookups, w.language, n.norm FROM words w JOIN word_norms n ON n.word_id=w.id "
+                              "WHERE w.passage=0")))
+        while (q.next()) {
+            const int count = times.value(q.value(4).toString() + QLatin1Char('|') + q.value(5).toString());
+            if (count > q.value(3).toInt())
+                changes.append({q.value(0).toInt(), q.value(1).toString(), q.value(2).toString(), q.value(3).toInt(), count});
+        }
+    // The undo file, written before anything changes.
+    if (!changes.isEmpty() && !undoFile.isEmpty()) {
+        QSaveFile out(undoFile);
+        if (!out.open(QIODevice::WriteOnly | QIODevice::Text)) return 0;
+        out.write("word_id\tword_key\ttext\tlookups_before\tlookups_after\n");
+        for (const Change& c : changes)
+            out.write(QStringLiteral("%1\t%2\t%3\t%4\t%5\n").arg(c.id).arg(c.key, c.text).arg(c.before).arg(c.after).toUtf8());
+        if (!out.commit()) return 0;
+    }
+    db.transaction();
+    for (const Change& c : changes) {
+        QSqlQuery u(db);
+        u.prepare(QStringLiteral("UPDATE words SET lookups=? WHERE id=?"));
+        u.addBindValue(c.after);
+        u.addBindValue(c.id);
+        u.exec();
+    }
+    QSqlQuery f(db);
+    f.prepare(QStringLiteral("INSERT OR REPLACE INTO local_state (key, value) VALUES (?, ?)"));
+    f.addBindValue(flag);
+    f.addBindValue(QDateTime::currentDateTimeUtc().toString(Qt::ISODate));
+    f.exec();
+    db.commit();
+    return int(changes.size());
+}
+
+int WordLog::save(const TranslationResult& r, const WordPlace& place, const QDateTime& now, bool lookup, bool lookedUp)
 {
     if (!isOpen() || r.text.trimmed().isEmpty()) return 0;
     QSqlQuery q(QSqlDatabase::database(m_connection));
     const QString text = r.text.simplified();
     const bool passage = isPassage(text);
-    const QString lemma = passage ? QString() : r.lemma.simplified();
     const QString language = place.language.isEmpty() ? QStringLiteral("und") : place.language;
+    // Its dictionary form: the answer's, else (a single word, or one with an article) the offline dictionary's, so
+    // "los tobillos" is filed under "tobillo" (the owner's request, 2026-12-07).
+    QString lemma = passage ? QString() : r.lemma.simplified();
+    if (!passage) {
+        const QString form = dictionaryForm(text, lemma, language);
+        if (!form.isEmpty() && (!lemma.isEmpty() || form.compare(text, Qt::CaseInsensitive) != 0)) lemma = form;
+    }
     const QString key = keyFor(text, lemma, passage);
+    const QString match = passage ? QString() : matchKey(text, lemma, language);
     const QString alts = QString::fromUtf8(QJsonDocument(QJsonArray::fromStringList(r.alternatives)).toJson(QJsonDocument::Compact));
 
     // A highlighted word that was never looked up is filed under the word as read (or the offline dictionary's
@@ -176,6 +448,14 @@ int WordLog::save(const TranslationResult& r, const WordPlace& place, const QDat
         q.prepare(QStringLiteral("SELECT id, edited, translation FROM words WHERE language=? AND text=? AND passage=0 ORDER BY last_seen DESC LIMIT 1"));
         q.addBindValue(bindable(language));
         q.addBindValue(bindable(text));
+        hit = q.exec() && q.next();
+    }
+    if (!hit && !match.isEmpty()) {
+        // The same word read another way ("los tobillos", "tobillo", "Tobillos"): its entry.
+        q.prepare(QStringLiteral("SELECT w.id, w.edited, w.translation FROM word_norms n JOIN words w ON w.id=n.word_id "
+                                 "WHERE n.language=? AND n.norm=? AND w.passage=0 ORDER BY w.lookups DESC, w.id ASC LIMIT 1"));
+        q.addBindValue(bindable(language));
+        q.addBindValue(bindable(match));
         hit = q.exec() && q.next();
     }
     if (hit) {
@@ -222,6 +502,16 @@ int WordLog::save(const TranslationResult& r, const WordPlace& place, const QDat
             m.addBindValue(bindable(id));
             m.exec();
         }
+        if (!match.isEmpty()) {
+            // Shown under its dictionary form when it had none ("tobillo", read as "los tobillos").
+            QSqlQuery l(QSqlDatabase::database(m_connection));
+            l.prepare(QStringLiteral("UPDATE words SET lemma=? WHERE id=? AND lemma='' AND lower(text)<>lower(?)"));
+            l.addBindValue(bindable(lemma));
+            l.addBindValue(bindable(id));
+            l.addBindValue(bindable(lemma));
+            if (!lemma.isEmpty()) l.exec();
+            setMatchKey(id, language, match);
+        }
         return id;
     }
     q.prepare(QStringLiteral("INSERT INTO words (language, word_key, text, lemma, passage, translation, alternatives, part_of_speech, definition,"
@@ -247,7 +537,7 @@ int WordLog::save(const TranslationResult& r, const WordPlace& place, const QDat
     q.addBindValue(bindable(place.cfi));
     q.addBindValue(bindable(place.pageLabel));
     q.addBindValue(bindable(place.chapter));
-    q.addBindValue(bindable(lookup ? 1 : 0));
+    q.addBindValue(bindable(lookup || lookedUp ? 1 : 0));   // highlighted from its lookup: that lookup counts
     q.addBindValue(bindable(iso(now)));
     q.addBindValue(bindable(iso(now)));
     q.addBindValue(bindable(languages::readerLanguage()));
@@ -255,17 +545,35 @@ int WordLog::save(const TranslationResult& r, const WordPlace& place, const QDat
         qWarning("word log: %s", qPrintable(q.lastError().text()));
         return 0;
     }
-    return q.lastInsertId().toInt();
+    const int id = q.lastInsertId().toInt();
+    setMatchKey(id, language, match);
+    return id;
 }
 
-bool WordLog::fillMeaning(int wordId, const TranslationResult& r)
+int WordLog::fillMissingMeanings(const std::function<TranslationResult(const QString& text, const QString& language)>& meaningOf)
+{
+    if (!isOpen() || !meaningOf) return 0;
+    QList<QPair<int, QPair<QString, QString>>> empty;   // id, (text, language)
+    QSqlQuery q(QSqlDatabase::database(m_connection));
+    if (q.exec(QStringLiteral("SELECT id, text, language FROM words WHERE passage=0 AND translation='' AND edited=0")))
+        while (q.next()) empty.append({q.value(0).toInt(), {q.value(1).toString(), q.value(2).toString()}});
+    int filled = 0;
+    for (const auto& [id, word] : empty) {
+        const TranslationResult r = meaningOf(word.first, word.second);
+        if (!r.translation.trimmed().isEmpty() && fillMeaning(id, r, false)) ++filled;
+    }
+    return filled;
+}
+
+bool WordLog::fillMeaning(int wordId, const TranslationResult& r, bool countsAsLookup)
 {
     if (!isOpen() || wordId <= 0 || r.translation.trimmed().isEmpty()) return false;
     const WordEntry w = word(wordId);
     if (w.id == 0 || w.edited) return false;
     QSqlQuery q(QSqlDatabase::database(m_connection));
-    q.prepare(QStringLiteral("UPDATE words SET translation=?, alternatives=?, part_of_speech=?, definition=?, note=?, lookups=lookups+1, "
-                             "sentence_translation=CASE WHEN ?='' THEN sentence_translation ELSE ? END, meaning_language=? WHERE id=?"));
+    q.prepare(QStringLiteral("UPDATE words SET translation=?, alternatives=?, part_of_speech=?, definition=?, note=?, lookups=lookups+%1, "
+                             "sentence_translation=CASE WHEN ?='' THEN sentence_translation ELSE ? END, meaning_language=? WHERE id=?")
+                  .arg(countsAsLookup ? 1 : 0));
     q.addBindValue(bindable(r.translation.trimmed()));
     q.addBindValue(bindable(QString::fromUtf8(QJsonDocument(QJsonArray::fromStringList(r.alternatives)).toJson(QJsonDocument::Compact))));
     q.addBindValue(bindable(r.partOfSpeech));
@@ -287,6 +595,7 @@ bool WordLog::fillMeaning(int wordId, const TranslationResult& r)
         l.addBindValue(bindable(w.language));
         l.addBindValue(bindable(keyFor(w.text, lemma, false)));
         l.exec();
+        setMatchKey(wordId, w.language, matchKey(w.text, lemma, w.language));
     }
     return true;
 }
@@ -325,16 +634,21 @@ WordEntry WordLog::find(const QString& language, const QString& text, const QStr
     // answer said "tener", another none). Several saved meanings: the one seen last.
     const QString key = keyFor(text.simplified(), QString(), false);
     const QString lemmaKey = lemma.trimmed().isEmpty() ? key : keyFor(text.simplified(), lemma.simplified(), false);
+    // Or read another way: without the article, in its dictionary form ("los tobillos" finds "tobillo").
+    const QString match = matchKey(text, lemma, lang);
     QSqlQuery q(QSqlDatabase::database(m_connection));
     q.prepare(QString::fromLatin1(kWordColumns) +
               QStringLiteral("WHERE w.language=? AND w.translation<>'' AND w.meaning_language=? "
-                             "AND (w.word_key=? OR w.word_key=? OR (w.passage=0 AND w.text=? COLLATE NOCASE)) "
+                             "AND (w.word_key=? OR w.word_key=? OR (w.passage=0 AND w.text=? COLLATE NOCASE) "
+                             "OR (w.passage=0 AND w.id IN (SELECT word_id FROM word_norms WHERE language=? AND norm=?))) "
                              "ORDER BY w.last_seen DESC, w.id DESC LIMIT 1"));
     q.addBindValue(bindable(lang));
     q.addBindValue(bindable(meaningLang));
     q.addBindValue(bindable(key));
     q.addBindValue(bindable(lemmaKey));
     q.addBindValue(bindable(text.simplified()));
+    q.addBindValue(bindable(lang));
+    q.addBindValue(bindable(match.isEmpty() ? QStringLiteral("\x01") : match));
     return q.exec() && q.next() ? readWord(q) : WordEntry();
 }
 

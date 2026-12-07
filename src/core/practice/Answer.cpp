@@ -73,6 +73,24 @@ QStringList splitMeanings(const QString& meaning)
     return out;
 }
 
+QString withoutArticle(const QString& text, const QString& language)
+{
+    QString t = text.simplified();
+    // French and Italian elision: "l'homme", "l’uomo".
+    if ((language == QLatin1String("fr") || language == QLatin1String("it")) && t.size() > 2 && t.at(0).toLower() == QLatin1Char('l') &&
+        (t.at(1) == QLatin1Char('\'') || t.at(1) == QChar(0x2019)))
+        return t.mid(2);
+    QStringList arts = articles(language);
+    arts.removeAll(QStringLiteral("to"));   // "to go": an English verb keeps its "to" in a word list
+    // Spanish "lo" (before an adjective: "lo menos", "lo mejor") makes a phrase of its own, not an article; nor do the
+    // contractions "al" and "del" ("al menos", "al fondo" are not "menos" and "fondo"). French "des" likewise.
+    arts.removeAll(QStringLiteral("lo"));
+    arts.removeAll(QStringLiteral("des"));
+    QStringList words = t.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    while (words.size() > 1 && arts.contains(words.first().toLower())) words.removeFirst();
+    return words.join(QLatin1Char(' '));
+}
+
 AnswerCheck checkAnswer(const QString& typed, const QStringList& accepted, const QString& language)
 {
     AnswerCheck best;

@@ -88,6 +88,18 @@ TranslationPopup::TranslationPopup(QWidget* parent) : QFrame(parent)
     head->addWidget(m_detail, 1, Qt::AlignBaseline);
     head->addWidget(m_headButtons, 0, Qt::AlignTop | Qt::AlignRight);
     head->addWidget(m_speak, 0, Qt::AlignTop);
+    // Beside the speaker: its settings (speed, volume, voice), opened inside the pop-up (the owner's request, 2026-12-06).
+    m_voiceButton = new QToolButton;
+    m_voiceButton->setObjectName(QStringLiteral("Icon"));
+    m_voiceButton->setFixedSize(32, 32);
+    m_voiceButton->setIconSize(QSize(18, 18));
+    m_voiceButton->setCheckable(true);
+    m_voiceButton->setToolTip(tr("Read Aloud Settings"));
+    m_voiceButton->setCursor(Qt::PointingHandCursor);
+    m_voiceButton->setFocusPolicy(Qt::NoFocus);
+    m_voiceButton->setProperty("testId", "tpVoiceOptions");
+    m_voiceButton->hide();
+    head->addWidget(m_voiceButton, 0, Qt::AlignTop);
     m_head = head;
     // A long word leaves no room beside it: the buttons go on a line of their own just below.
     m_belowHead = new QHBoxLayout;
@@ -175,7 +187,20 @@ TranslationPopup::TranslationPopup(QWidget* parent) : QFrame(parent)
     connect(m_askGemini, &QPushButton::clicked, this, &TranslationPopup::askGeminiRequested);
     connect(m_highlight, &QPushButton::clicked, this, &TranslationPopup::highlightRequested);
     connect(m_speak, &QToolButton::clicked, this, [this] { emit speakRequested(m_text, m_language); });
+    connect(m_voiceButton, &QToolButton::toggled, this, [this](bool on) {
+        if (!m_voiceOptions) return;
+        if (on) emit voiceOptionsShown();
+        m_voiceOptions->setVisible(on);
+        if (isVisible()) place();
+    });
     hide();
+}
+
+void TranslationPopup::setVoiceOptions(QWidget* options)
+{
+    m_voiceOptions = options;
+    options->hide();
+    m_lay->insertWidget(m_lay->indexOf(m_speechNote), options);
 }
 
 QLabel* TranslationPopup::label(const char* testId, const char* object)
@@ -194,6 +219,7 @@ void TranslationPopup::setTheme(const Theme& t)
 {
     m_theme = t;
     m_speak->setIcon(icons::icon("speaker", t.fg));
+    m_voiceButton->setIcon(icons::icon("tune", t.fg));
     m_rule->setStyleSheet(QStringLiteral("background: %1;").arg(t.line.name()));
 }
 
@@ -457,7 +483,16 @@ void TranslationPopup::place()
         if (!m_word->isHidden()) need += QFontMetrics(m_word->font()).horizontalAdvance(m_word->text());
         if (!m_detail->isHidden())
             need += (need ? m_head->spacing() : 0) + qMin(80, QFontMetrics(m_detail->font()).horizontalAdvance(m_detail->text()));
+        // The read-aloud settings go with the speaker: there when it is, closed when it isn't.
+        const bool voice = m_voiceOptions && !m_speak->isHidden();
+        m_voiceButton->setVisible(voice);
+        if (!voice && m_voiceOptions && !m_voiceOptions->isHidden()) {
+            const QSignalBlocker block(m_voiceButton);
+            m_voiceButton->setChecked(false);
+            m_voiceOptions->hide();
+        }
         if (!m_speak->isHidden()) need += m_head->spacing() + m_speak->width();
+        if (voice) need += m_head->spacing() + m_voiceButton->width();
         m_headButtons->fit(m_head, m_head->indexOf(m_speak), m_belowHead, need, available);
     }
     // A long answer in a short window: wider (up to 640 px) before it is cut at the window's bottom (an explanation

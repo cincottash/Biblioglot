@@ -15,7 +15,10 @@ struct Settings {
     bool showNotebook = false;
     bool showBilingual = false;       // the English of the page in a panel on the right
     bool showPractice = false;        // the practice workspace on the right while reading
-    int practiceWidth = 480;          // its width, dragged at its left edge (px)
+    int practiceWidth = 480;          // its width, dragged at its inner edge (px)
+    // Practice on the page's left instead of its right (the owner's request, 2026-12-07); on the phone, on a wide
+    // screen on the left, upright above the book.
+    bool practiceOnLeft = false;
 
     // Reading
     Appearance look;                  // All Books; languages and books can override it (library database)
@@ -33,9 +36,24 @@ struct Settings {
     QString pageTurnMotion = QStringLiteral("smooth");
     bool pageTurnArrows = true;   // faint arrows at the page's sides (Text and Layout > Arrows at the Sides)
 
+    // The statistics dashboard (the owner's request, 2026-12-07), on both apps: the cards' order (ids; cards added
+    // in later versions go at the end), the ones hidden, how each is shown ("reading.time=line"), the ones made wide or
+    // narrow ("reading.time=1"), the days shown (0: all time) and whether the cards can be dragged.
+    // Rated Answers and Flashcards (new, learning, learned) start hidden: rating was taken out on 2026-12-07 (so no
+    // card is learned any more), and the phone showed no cards learned, reviews or "remembered" before (the owner's
+    // request, 2026-11-29). Customize shows them.
+    QStringList statsOrder, statsHidden = {QStringLiteral("practice.reviews"), QStringLiteral("practice.cards")}, statsStyles, statsWide;
+    int statsRangeDays = 30;
+    bool statsLocked = false;
+
     // Library
     bool libraryList = false;         // list view instead of covers
     QString librarySort = QStringLiteral("recent");
+    // The sort the other way round (the button beside Sort; the owner's request, 2026-12-07): Z to A, oldest first,
+    // least read first. Back to the sort's own way when another sort is chosen.
+    bool librarySortReversed = false;
+    // What the button says for a sort and direction ("A to Z", "Newest First", "Most Read First"...).
+    static QString librarySortOrderName(const QString& sort, bool reversed);
     int libraryZoomPct = 100;         // cover size (Ctrl+wheel in the library), 50..250
 
     // Translation (API keys are never here: they go to the system's credential store)

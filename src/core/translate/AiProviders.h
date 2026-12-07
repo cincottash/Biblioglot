@@ -6,6 +6,7 @@
 
 #include "Translation.h"
 
+#include <QElapsedTimer>
 #include <QPointer>
 #include <QUrl>
 
@@ -47,10 +48,17 @@ public:
     void setEnabled(bool on) { m_enabled = on; }
     QUrl baseUrl() const { return m_base; }
 
-private:
-    void send(const TranslationRequest& request, Done done, bool simple);
+    // Fresh connections after this long without a request: Google closes idle ones, and a request sent on a closed one
+    // waited the whole timeout ("not reachable after 25.0 s" with the internet working: the owner's report, 2026-12-07).
+    static constexpr qint64 kIdleMs = 60 * 1000;
 
+private:
+    void send(const TranslationRequest& request, Done done, bool simple, bool retried = false);
+
+    // Gemini's own connections, not shared with Sync's uploads and downloads (a book going up doesn't hold them, and
+    // starting them fresh doesn't touch a transfer).
     QNetworkAccessManager* m_net;
+    QElapsedTimer m_lastUsed;
     QString m_key;
     QString m_model = QString::fromLatin1(kDefaultModel);
     QUrl m_base;

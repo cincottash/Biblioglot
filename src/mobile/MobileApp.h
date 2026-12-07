@@ -79,6 +79,7 @@ public:
     QString filter() const { return m_filter; }
     QString search() const { return m_search; }
     QString sort() const { return m_sort; }
+    void setReversed(bool on) { if (on != m_reversed) { m_reversed = on; refresh(); } }   // Z to A, oldest first...
     // Sync's book files: books only on Google Drive are listed too while `show` says so, with `label` ("On Google
     // Drive · 12 MB", "Downloading… 40%") where the others show their progress.
     void setDriveBooks(std::function<bool()> show, std::function<QString(const core::LibraryBook&)> label)
@@ -91,6 +92,7 @@ public:
 private:
     core::Library* m_library;
     QString m_filter = QStringLiteral("all"), m_search, m_sort = QStringLiteral("recent");
+    bool m_reversed = false;
     std::function<bool()> m_showDrive;
     std::function<QString(const core::LibraryBook&)> m_driveLabel;
     struct Row {
@@ -115,6 +117,10 @@ class MobileApp : public QObject {
     Q_PROPERTY(QString libraryFilter READ libraryFilter WRITE setLibraryFilter NOTIFY libraryChanged)
     Q_PROPERTY(QString librarySearch READ librarySearch WRITE setLibrarySearch NOTIFY libraryChanged)
     Q_PROPERTY(QString librarySort READ librarySort WRITE setLibrarySort NOTIFY libraryChanged)
+    // The sort the other way round (the button beside Sort, as on the desktop; the owner's request, 2026-12-07), and
+    // what it says ("A to Z", "Newest First"...).
+    Q_PROPERTY(bool librarySortReversed READ librarySortReversed WRITE setLibrarySortReversed NOTIFY libraryChanged)
+    Q_PROPERTY(QString librarySortOrder READ librarySortOrder NOTIFY libraryChanged)
     Q_PROPERTY(bool libraryList READ libraryList WRITE setLibraryList NOTIFY libraryChanged)
     Q_PROPERTY(QVariantList libraryFilters READ libraryFilters NOTIFY libraryChanged)
     Q_PROPERTY(QVariantMap continueReading READ continueReading NOTIFY libraryChanged)
@@ -292,6 +298,9 @@ public:
     void setLibrarySearch(const QString& text);
     QString librarySort() const { return m_settings.librarySort; }
     void setLibrarySort(const QString& key);
+    bool librarySortReversed() const { return m_settings.librarySortReversed; }
+    void setLibrarySortReversed(bool on);
+    QString librarySortOrder() const { return Settings::librarySortOrderName(m_settings.librarySort, m_settings.librarySortReversed); }
     bool libraryList() const { return m_settings.libraryList; }
     void setLibraryList(bool on);
     QVariantList libraryFilters() const;
@@ -360,6 +369,23 @@ public:
     // Statistics (as on the desktop): {today, week, streak, finished, words, learned, reviewsToday, retention,
     // summary, empty, days [{label, minutes, words, reviews}], books [{id, title, time, pages, words, progress}]}.
     Q_INVOKABLE QVariantMap statistics() const;
+    // The statistics dashboard (as on the desktop, the owner's request, 2026-12-07): the cards shown, in the order
+    // chosen, over the days of Settings' statsRangeDays (options), for every book or one (bookId 0: all). Each is a
+    // card of core::stats::toVariant plus "chosen" (how it is shown), "styles" [{key, name}] and "wideNow".
+    Q_INVOKABLE QVariantList dashboard(int bookId = 0) const;
+    // Every card for Customize: {id, group, title, about, shown, chosen, styles, wideNow}.
+    Q_INVOKABLE QVariantList dashboardChoices() const;
+    Q_INVOKABLE void setStatsCardShown(const QString& id, bool shown);
+    Q_INVOKABLE void setStatsCardStyle(const QString& id, const QString& style);
+    Q_INVOKABLE void setStatsCardWide(const QString& id, bool wide);
+    // The cards shown, in their new order (a drag): the hidden ones keep their places among them.
+    Q_INVOKABLE void setStatsOrder(const QStringList& shown);
+    Q_INVOKABLE void moveStatsCard(const QString& id, bool toStart);
+    Q_INVOKABLE void showAllStatsCards(bool shown);
+    Q_INVOKABLE void resetStatsLayout();
+    Q_INVOKABLE QVariantList statsBooks() const;   // [{id, title}], by title: the books to choose from
+    // An opened card's figures as a table: {columns, rows, numbers} (core::stats::tableOf, as on the desktop).
+    Q_INVOKABLE QVariantMap statsTable(const QVariantMap& card) const;
     // The app went to the background (or came back): reading time stops counting meanwhile.
     void setAppActive(bool active);
     void setReadingClockForTests(std::function<qint64()> clock) { m_readingClock = std::move(clock); }
@@ -524,6 +550,7 @@ public:
     // Audio (Settings): the speed and volume are options (speechRate -100..100, speechVolume 0..100); a voice per
     // language from the phone's voices.
     Q_INVOKABLE QVariantList voiceLanguages() const;            // {code, name}
+    Q_INVOKABLE QString bookLanguage() const { return languageCode(); }   // the open book's ("es"), for its voice
     // {name, detail}; name "" is the phone's choice. Until the voices are known (voicesRevision), only that and the
     // one chosen; asking starts reading them, once, in the background of the event loop.
     Q_INVOKABLE QVariantList voicesFor(const QString& language);
@@ -590,6 +617,7 @@ signals:
     void wordsChanged();
     void practiceChanged();   // the reader goes there (contents, notebook, search)
     void optionsChanged();
+    void statsLayoutChanged();   // the dashboard's cards: shown, hidden, moved, restyled
     void geminiTested(const QString& result);
     void lmStudioChecked(const QString& result, const QVariantList& models);   // models: {id, label}
     void speakingChanged();
@@ -721,6 +749,7 @@ private:
     core::Position m_syncedTarget{-1, 0};
     std::function<void(const QUrl&)> m_openBrowser;
     QVariantMap m_lookup;
+    core::TranslationResult m_lastLookupResult;   // the last word's answer, for a highlight of it next (its meaning; Looked Up)
     QTextToSpeech* m_speech = nullptr;   // made on first use
     // The phone's voices, read once ({name, language code, territory}); see voicesRevision.
     struct VoiceInfo {
