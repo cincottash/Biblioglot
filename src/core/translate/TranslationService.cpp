@@ -137,6 +137,15 @@ TranslationResult TranslationService::offlineMeaning(const QString& text, const 
     return {};
 }
 
+QString TranslationService::offlineDictionaryForm(const QString& text, const QString& from, const QString& hint) const
+{
+    // The first one only: another one's different reading of a word the first has as it is ("cansado") would key it
+    // differently from one start to the next.
+    for (OfflineDictionary* d : m_instant)
+        if (d && d->isSetUp() && d->info().language == from) return d->dictionaryForm(text, from, hint);
+    return {};
+}
+
 bool TranslationService::hasOfflineDictionary(const QString& language) const
 {
     for (OfflineDictionary* d : m_instant)

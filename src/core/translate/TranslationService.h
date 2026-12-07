@@ -58,6 +58,9 @@ public:
     // The offline dictionary's answer for a word or short phrase, at once and without any lookup online; empty
     // when no dictionary is installed and on, or it doesn't know the word.
     TranslationResult offlineMeaning(const QString& text, const QString& from) const;
+    // A word's dictionary form from any installed dictionary of its language (OfflineDictionary::dictionaryForm),
+    // whatever language its meanings are in: the Word List tells words apart by it. Empty when none knows it as a form.
+    QString offlineDictionaryForm(const QString& text, const QString& from, const QString& hint = QString()) const;
     bool hasOfflineDictionary(const QString& language = QString()) const;   // installed (on or off), for that language
 
     // What happened to each provider on the last lookup that reached it ("Gemini: today's free limit is used up").
