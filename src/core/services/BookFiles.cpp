@@ -233,6 +233,10 @@ void BookFiles::next()
         say(tr("Books move when this device is on Wi-Fi."), -1);
         return;
     }
+    if (!m_queue.first().asked && m_paused) {
+        say(tr("Books move to and from Google Drive when no book is open."), -1);
+        return;
+    }
     m_job = m_queue.takeFirst();
     m_running = true;
     QPointer<BookFiles> self(this);
@@ -358,6 +362,21 @@ void BookFiles::finish(const QString& error)
         m_lastError.clear();
     }
     QTimer::singleShot(0, this, &BookFiles::next);
+}
+
+void BookFiles::setPaused(bool on)
+{
+    if (on == m_paused) return;
+    m_paused = on;
+    if (on) {
+        // A book going up, or one coming down that nobody is waiting for: stopped now, planned again for later.
+        if (m_running && !m_job.asked && (m_job.kind == Kind::UploadBook || m_job.kind == Kind::Download)) {
+            m_requeue = true;
+            m_drive->cancelTransfer();
+        }
+        return;
+    }
+    next();
 }
 
 void BookFiles::cancel()

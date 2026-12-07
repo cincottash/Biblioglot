@@ -302,6 +302,9 @@ MainWindow::MainWindow(Settings& settings, core::Library* library, bool interact
     m_bookFiles->setFolder(QDir(appdata::folder()).filePath(QStringLiteral("Books from Google Drive")));
     m_bookFiles->setUploads(m_settings.syncUploadBooks);
     m_bookFiles->setDownloadAll(m_settings.syncDownloadAll);
+    // While a book is open, books and covers don't move: the connection is the reading's and the translations' (the
+    // owner's request, 2026-12-07: Gemini timed out while books were uploading). They move again in the library.
+    connect(m_stack, &QStackedWidget::currentChanged, m_bookFiles, [this] { m_bookFiles->setPaused(m_engine->isOpen()); });
     m_start->setBookFiles(m_bookFiles, [this] { return m_googleAccount->signedIn(); });
     connect(m_sync, &core::SyncController::finished, this, [this](const core::sync::MergeResult& r) {
         if (!r.ok && m_sync->lastListing().isEmpty()) return;

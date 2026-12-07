@@ -38,6 +38,10 @@ public:
     bool downloadAll() const { return m_downloadAll; }
     // The phone: whether books may move now (on Wi-Fi, or mobile data allowed). A book being opened always may.
     void setAllowed(std::function<bool()> allowed) { m_allowed = std::move(allowed); }
+    // While a book is open: no book or cover moves (one going up or down stops and waits), so the connection is the
+    // reading's and the translations' (the owner's request, 2026-12-07). A book being opened still downloads.
+    void setPaused(bool on);
+    bool paused() const { return m_paused; }
 
     static QString bookFileName(const QString& hash, const QString& ext);   // "book-<hash>.<ext>"
     static QString coverFileName(const QString& hash);                      // "cover-<hash>.png"
@@ -86,6 +90,7 @@ private:
     google::DriveAppFolder* m_drive;
     QString m_folder;
     bool m_uploads = true, m_downloadAll = false;
+    bool m_paused = false;
     std::function<bool()> m_allowed;
 
     QHash<QString, google::DriveFile> m_books, m_covers;   // on Drive, by fingerprint

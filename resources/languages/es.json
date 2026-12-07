@@ -76,6 +76,7 @@
  "Books from your other devices show in the library marked On Google Drive; tapping one downloads it. Without mobile data, books move only on Wi-Fi (one being opened always comes).": "Los libros de tus otros dispositivos aparecen en la biblioteca marcados En Google Drive; al tocar uno, se descarga. Sin datos móviles, los libros solo se mueven con wifi (el que abres siempre llega).",
  "A book couldn't be moved: %1": "No se pudo mover un libro: %1",
  "Books move when this device is on Wi-Fi.": "Los libros se mueven cuando este dispositivo tiene wifi.",
+ "Books move to and from Google Drive when no book is open.": "Los libros se suben y se descargan de Google Drive cuando no hay ningún libro abierto.",
  "This book isn't on Google Drive.": "Este libro no está en Google Drive.",
  "There's no folder to save books from Google Drive in.": "No hay carpeta donde guardar los libros de Google Drive.",
  "Downloading %1…": "Descargando %1…",

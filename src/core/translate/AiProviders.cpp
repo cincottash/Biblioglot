@@ -234,8 +234,10 @@ QUrl localOverride(const char* envVar)
 
 // ---------------------------------------------------------------- Gemini
 
-GeminiProvider::GeminiProvider(QNetworkAccessManager* net, QObject* parent) : TranslationProvider(parent), m_net(net)
+GeminiProvider::GeminiProvider(QNetworkAccessManager* net, QObject* parent)
+    : TranslationProvider(parent), m_net(new QNetworkAccessManager(this))
 {
+    Q_UNUSED(net);   // the app's shared manager: Gemini keeps connections of its own (kIdleMs)
     m_base = ai::localOverride("FREEREADER_GEMINI_URL");
     if (!m_base.isValid()) m_base = QUrl(QStringLiteral("https://generativelanguage.googleapis.com"));
 }
@@ -249,8 +251,11 @@ void GeminiProvider::translate(const TranslationRequest& request, Done done)
     send(request, std::move(done), false);
 }
 
-void GeminiProvider::send(const TranslationRequest& request, Done done, bool simple)
+void GeminiProvider::send(const TranslationRequest& request, Done done, bool simple, bool retried)
 {
+    // A while since the last request: its connection may have been closed by Google meanwhile; a new one costs a moment.
+    if (!m_lastUsed.isValid() || m_lastUsed.elapsed() > kIdleMs) m_net->clearConnectionCache();
+    m_lastUsed.restart();
     QUrl url = m_base;
     url.setPath(QStringLiteral("/v1beta/models/%1:generateContent").arg(m_model));
     QNetworkRequest req(url);
@@ -271,13 +276,20 @@ void GeminiProvider::send(const TranslationRequest& request, Done done, bool sim
         {QStringLiteral("generationConfig"), gen},
     };
     QNetworkReply* reply = m_net->post(req, QJsonDocument(body).toJson(QJsonDocument::Compact));
-    connect(reply, &QNetworkReply::finished, this, [this, reply, request, done, simple] {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, request, done, simple, retried] {
         reply->deleteLater();
+        m_lastUsed.restart();
         QByteArray raw;
         const QJsonObject o = readJson(reply, &raw);
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         const QString message = o.value(QLatin1String("error")).toObject().value(QLatin1String("message")).toString();
         if (status == 0 && isConnectionError(reply->error())) {
+            // Once more on a new connection: the one used may have been closed (a host not found won't come back).
+            if (!retried && reply->error() != QNetworkReply::HostNotFoundError) {
+                m_net->clearConnectionCache();
+                send(request, done, simple, true);
+                return;
+            }
             done({}, TranslationFailure::Offline, reply->errorString());
             return;
         }

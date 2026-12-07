@@ -1521,6 +1521,9 @@ void MobileApp::onOpened()
     m_bookId = m_library ? m_library->touchBook(m_openingPath, book->metadata) : 0;
     if (!m_bookId) m_bookId = m_openingId;
     m_openingPath.clear();
+    // While a book is open, books and covers don't move: the connection is the reading's and the translations' (as on
+    // the desktop; the owner's request, 2026-12-07). They move again in the library.
+    if (m_bookFiles) m_bookFiles->setPaused(true);
     m_title = book->metadata.title;
     // The library's title (Edit Details… may have changed it), else the file's own.
     if (m_library && m_bookId)
@@ -1591,6 +1594,7 @@ void MobileApp::closeBook()
     m_readingMark = 0;
     m_engine->close();
     m_bookId = 0;
+    if (m_bookFiles) m_bookFiles->setPaused(false);   // books move again
     m_title.clear();
     m_chapter.clear();
     m_pageText.clear();
