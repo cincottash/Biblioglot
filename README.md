@@ -40,15 +40,6 @@ Android: in testing on Google Play ·
 </tr>
 </table>
 
-- **Translation in context:** a word opens as a dictionary card (its meaning in that sentence first); a passage
-  is translated; **Explain This Sentence** shows how it works. Online with Google's Gemini (free tier), or with no
-  internet from the offline dictionaries and translator.
-- **Practice:** highlighted and looked-up words become flashcards and a Word List you can export to Anki.
-- **Many formats:** EPUB, PDF, Kindle (MOBI, AZW3), FB2, comics and manga, Word and OpenDocument files, text and
-  more, all DRM-free.
-- **Your language: English or Spanish**, for the app and every answer.
-- **The phone and the computer together:** open a book on your phone where you stopped on the computer.
-
 | System | File | Status |
 | --- | --- | --- |
 | Windows 10 and 11 | [`Biblioglot.exe`](https://github.com/cincottash/Biblioglot/releases/latest/download/Biblioglot.exe) (one file, nothing to install) | Tested |
@@ -60,58 +51,31 @@ called FreeReader until version 0.7.18; your library, settings and keys carry ov
 
 ---
 
-## Book formats
+## Getting started
 
-| Kind | Files |
-| --- | --- |
-| E-books | EPUB (2 and 3), KEPUB, FB2 (also `.fb2.zip`, `.fbz`) |
-| PDF and other fixed pages | PDF, XPS and OXPS, DjVu |
-| Kindle (without DRM) | MOBI, AZW, AZW3 (KF8), PRC, Palm PDB |
-| Comics, manga, graphic novels | CBZ, CBR, CB7, CBT, a ZIP of pictures; JPEG, PNG, GIF, WebP pages |
-| Documents | Word (DOCX; the text of old `.doc` files), OpenDocument (ODT), RTF |
-| Text and web pages | TXT, Markdown, HTML, calibre's HTMLZ and TXTZ, a zipped web page (Project Gutenberg's `-h.zip`) |
-| Help files | CHM |
+1. **Start `Biblioglot.exe`.** The first start asks for your language (English or Spanish) and the languages you
+   read; **Download and Start** gets their dictionaries and the offline translator.
+2. **Add Books** (or drop files on the window) and open one. EPUB, PDF, Kindle, comics and more: see
+   [Book formats](#book-formats) below.
+3. **Right-click a word and choose Translate** (on the phone: tap it). Highlight the words you want to keep; they
+   become flashcards.
 
-- Everything works the same in every format: translation, highlights, notes, the word log, search.
-- A **PDF** with text reads like any other book: the text flows to the window and the text size, so every word
-  can be translated. Paragraphs run on across lines and pages, words split at a line's end are joined again,
-  poems keep their lines, and page headers, footers and numbers are left out. Headings come from the type size.
-  The PDF's bookmarks are the contents, and **Go to Page** uses its page numbers.
-- **Scanned books** (a PDF of page pictures, DjVu) are shown page by page, like comics. A long PDF is added to the
-  library quickly: only its details and cover are read until you open it.
-- **Comics** fill the window, one page at a time; the page numbers are the pictures, and the footer counts the
-  pages left. **Manga** turn right to left (from the comic's ComicInfo.xml, or **View ▸ Pages Right to Left** for
-  one book): the left edge and the Left key go forward.
+Two optional extras: a free **Gemini key** (Settings ▸ Translation) for translations that fit the sentence, and
+**Settings ▸ Sync** to read on your phone too. **Help ▸ Getting Started** (Shift+F1) has a guide inside the app.
 
-  ![A comic page filling the window](.github/readme/comic.png)
-- **CHM** help files open in the order of their own contents.
-- Plain text finds its chapters ("Capítulo I", "CHAPTER 2"); a book that doesn't say its language gets it from its
-  words.
-- Books with DRM (Adobe, Kindle) can't be opened; Biblioglot says so and where they can be read.
+Each section below has a short summary; click **More…** under it for the details.
 
-## Library
+## Translate
 
-<img src=".github/readme/library.png" align="right" width="420" alt="The library with a Kindle book, a PDF, an EPUB and two comics">
+- **A word:** right-click it ▸ **Translate** (Ctrl+E). A dictionary card opens with its meaning in that sentence
+  first; **Flip to Spanish** turns it over to the Spanish definitions.
+- **A sentence:** right-click ▸ **Explain This Sentence** (Ctrl+Shift+E): its meaning and how it works.
+- **A whole page:** **View ▸ Show English Alongside** (Ctrl+Shift+B) puts your language beside every paragraph.
+- **Online or offline:** Google's Gemini (free tier), LM Studio on your computer, or the downloaded dictionaries and
+  translator with no internet, in the order you choose (**Settings ▸ Translation ▸ Translation Order**).
 
-- **Add Books** takes files or a whole folder, or drop them on the window. The files stay where they are.
-- A folder added with **Add Folder…** is kept: each time Biblioglot starts, the books put there since are added
-  (Settings ▸ General lists the folders). A book already in the library isn't added twice, even under another
-  name or in another format (an EPUB and a MOBI of it: the same title and author). An edition in another
-  language is a book of its own. A book whose file moved is found again.
-- Filter by **Reading**, **Finished**, **Not Started**, by **language**, or by your **collections**: make one with
-  **+ New Collection**, then drag books onto it.
-- Search by title or author, sort, and switch between covers and a list. Ctrl+wheel over the covers (or Ctrl+= and
-  Ctrl+-) makes them bigger or smaller; they re-flow to fit the window.
-- **Continue Reading** at the bottom reopens the last book where you left off.
-- A book whose file was moved shows **File Not Found**; right-click it to **Locate File…**.
-- Right-click a book for **Edit Details…** (its title and author, here and on your other devices; the file isn't
-  changed), **Mark as Finished**, and **Mark as Unread** (the place reached is forgotten on every device; highlights,
-  notes, words and reading time stay).
-- Signed in to Sync, the books on your other devices show too, marked **On Google Drive**: opening one downloads it.
-
-<br clear="right">
-
-## Translation
+<details>
+<summary>More about translation</summary>
 
 - **Right-click** a word (it's selected for you) or a selection and choose **Translate** (or select and press
   Ctrl+E). A word opens as a dictionary card, all in English but the word itself: each part of speech with its
@@ -138,22 +102,23 @@ called FreeReader until version 0.7.18; your library, settings and keys carry ov
 - **Show English Alongside** (View menu, Ctrl+Shift+B; for a Spanish speaker, Spanish): your language for every
   paragraph on the page in a panel beside it, a page at a time; pages you've seen stay translated.
 - Prefer the pop-up as soon as you select? Turn on **Settings ▸ Translation ▸ Translate When Text Is Selected**.
-- Answers come from one engine at a time, in the order of **Settings ▸ Translation ▸ Translation Order** (on the
-  phone, **Settings › Translation Order**): at first **Google's Gemini** (free tier, no card needed), then **LM
-  Studio** on your own computer (optional), then the **offline dictionaries** and the **offline translator**. **Move
-  Up** and **Move Down** change it: put the dictionaries first, for example, and Gemini answers only the words
-  they don't have. Last of all comes what your **Word List** already says (a meaning saved for another sentence
-  may not fit this one). The next one is asked only when the one before can't answer or is
-  switched off (**Settings ▸ Translation**), or when Gemini or LM Studio takes longer than its **Wait** time there
+- **The order of the engines:** answers come from one engine at a time, in the order of **Settings ▸ Translation ▸
+  Translation Order** (on the phone, **Settings › Translation Order**): at first **Google's Gemini** (free tier, no
+  card needed), then **LM Studio** on your own computer (optional), then the **offline dictionaries** and the
+  **offline translator**. **Move Up** and **Move Down** change it: put the dictionaries first, for example, and
+  Gemini answers only the words they don't have. Last of all comes what your **Word List** already says (a meaning
+  saved for another sentence may not fit this one). The next one is asked only when the one before can't answer or
+  is switched off (**Settings ▸ Translation**), or when Gemini or LM Studio takes longer than its **Wait** time there
   over a word or passage (2.5 seconds at first): its late answer doesn't replace the one showing, and is kept for
   next time.
+- Every Gemini and LM Studio answer is kept, so looking up the same words again costs nothing and works offline; a
+  kept answer follows the same order (Gemini's is used while Gemini is on).
 - The offline dictionaries look past an article: "el mango" finds **mango**, "las lanzas" finds **lanza** (unless
-  the dictionary has the whole phrase, as with "La Mancha"). Every Gemini and LM Studio answer is kept, so looking up the same words
-  again costs nothing and works offline; a kept answer follows the same order (Gemini's is used while Gemini is on).
+  the dictionary has the whole phrase, as with "La Mancha").
 - **Gemini for explanations only:** turn on **Settings ▸ Translation ▸ Use Gemini Only for Explain This Sentence**
   and Gemini answers only **Explain This Sentence**. Words, passages and the paragraphs alongside then come from
   the offline dictionaries and the offline translator (or LM Studio, when it's on and running).
-- **Set it up once:** get a free key at [aistudio.google.com/apikey](https://aistudio.google.com/apikey), then
+- **Set up Gemini once:** get a free key at [aistudio.google.com/apikey](https://aistudio.google.com/apikey), then
   paste it in **Settings ▸ Translation ▸ All Translation Options…**. The key is kept in Windows Credential Manager
   (or the system's key store on Linux), never in a file. **Test** looks up one word to check it works.
 - **Keeping text offline:** Gemini is the only engine that sends text over the internet, so turning off **Use
@@ -161,14 +126,15 @@ called FreeReader until version 0.7.18; your library, settings and keys carry ov
   **Settings ▸ Translation**, and in the translation settings window, which also counts the books kept offline.
 - **Your language: English or Spanish.** Biblioglot's menus, buttons and messages, its translations and its
   explanations are all in the language you choose, and so are its numbers ("30,6 MB" in Spanish, unless the
-  computer itself is set to a Spanish-speaking country's own format). A Spanish speaker reads English books with Spanish meanings, the
-  same way an English speaker reads Spanish ones.
+  computer itself is set to a Spanish-speaking country's own format). A Spanish speaker reads English books with
+  Spanish meanings, the same way an English speaker reads Spanish ones.
 - **Language packs:** the first start asks for your language and the languages you read. The app switches to your
   language at once, and every pack is ticked, so one click (**Download and Start**) gets everything. Nothing is
   downloaded before that click, so the app itself stays small. A pack holds a language's dictionary, its definitions
-  and the offline translator. **Settings ▸ General…** changes them later (Download, Uninstall) and changes your language
-  (**Restart Now** reopens the window in it). Only languages with every part are offered, in both directions:
-  English and Spanish, so far.
+  and the offline translator. **Settings ▸ General…** changes them later (Download, Uninstall) and changes your
+  language (**Restart Now** reopens the window in it). Only languages with every part are offered, in both
+  directions: English and Spanish, so far.
+
   ![The welcome in Spanish: your language, and the language packs ticked](.github/readme/welcome-es.png)
 - **Offline dictionaries** (in the language packs, or one by one in the translation settings) answer single words
   with no internet, when the engines before them can't:
@@ -199,7 +165,18 @@ called FreeReader until version 0.7.18; your library, settings and keys carry ov
 
 <br clear="right">
 
+</details>
+
 ## Practice
+
+- **Beside the book:** the **Practice** button (Ctrl+P) opens flashcards, the Word List and Translate next to the
+  page.
+- **Your words become cards:** every word you highlight or look up, practised in the directions you choose.
+- **Word List:** every word with its meaning, book and page; export it to Anki.
+- **Statistics** (Go menu): time read, days in a row, new words and reviews.
+
+<details>
+<summary>More about practice</summary>
 
 - **Practice while you read:** the **Practice** button in the reader's header (or Ctrl+P) opens a practice
   workspace beside the page, the way Kindle shows its notes beside the book. It has the flashcards, **Translate**
@@ -215,24 +192,28 @@ called FreeReader until version 0.7.18; your library, settings and keys carry ov
   later in the same session.
 - Choose the directions: Spanish → English, English → Spanish, Definition → Word, or the book's sentence with a
   gap. Flip the card, or type the answer (missing accents are accepted but pointed out).
+
+  ![A flashcard with its answer shown](.github/readme/practice.png)
 - **Word List:** every word with its meaning, book and page, in pages as long as the list has room for, numbered
   below it (‹ 1 2 3 … ›; the mouse wheel turns them too). Search, double-click a meaning to change it, and
   **Export…** a file Anki can import. Double-click a word to see it in the book; right-click it for everything
   else: Go to Word, Change Meaning, Copy, Star, Start Over and Delete. **Sort** them by when you looked them up or
   added them, A to Z or Z to A, meaning, book order, how often you looked them up, starred first or next review (or
   click a column's heading, and again for the other way round). Drag a column's border to change its width.
-
-<details>
-<summary>Practice in the whole window</summary>
-
-![A flashcard with its answer shown](.github/readme/practice.png)
-
-</details>
-
 - **Statistics** (Go menu): time read today and this week, days in a row, books finished, words, cards learned,
   reviews and how many you remembered, with charts of the last 30 days and the time spent on each book.
 
-## Highlights, notes and search
+</details>
+
+## Highlights, notes and bookmarks
+
+- **Highlight:** right-click a word or a selection and pick a color (pink, orange, yellow or blue); add a note to it.
+- **Bookmark:** Ctrl+D for the page, or right-click a word ▸ **Bookmark Here**.
+- **Notebook** (Ctrl+Shift+N): everything you marked in the book; export it, or import highlights from a Kindle.
+- **Search** this book (Ctrl+F) or all your books (Ctrl+Shift+F).
+
+<details>
+<summary>More about highlights, notes, bookmarks and search</summary>
 
 - **Highlight** in pink, orange, yellow or blue from the dots at the top of the right-click menu; the color you
   used last is the first dot. Highlights cover whole words; right-click one to change its color, add a note or
@@ -241,18 +222,18 @@ called FreeReader until version 0.7.18; your library, settings and keys carry ov
 - **Bookmark This Page** (Ctrl+D, or the bookmark button), or **Bookmark Here** (right-click a word): a bookmark on
   that word, marked with a small ribbon. Going to it from the Notebook selects the word. When the book has other
   bookmarks, you're asked whether to remove the one before (or all of them), on the computer and the phone.
-- **Recently Deleted** (File menu, the Notebook, Settings ▸ Sync): highlights, notes and bookmarks you deleted, on
-  any device, with **Restore**.
 - **Go to Latest Bookmark** (Ctrl+Shift+D, or the bookmark-with-an-arrow button in the reader's and the library's
   header): the book with the bookmark you added last opens at its page, whichever book you're in.
 - **Notebook** (Ctrl+Shift+N): the book's highlights, notes and bookmarks in reading order, filtered by kind or
   color. Click one to go there; **Export…** saves them as Markdown, plain text, CSV or TSV (for spreadsheets), or
   JSON (for other tools).
+- **Recently Deleted** (File menu, the Notebook, Settings ▸ Sync): highlights, notes and bookmarks you deleted, on
+  any device, with **Restore**.
 - **File ▸ Import Highlights…** reads any of those exports back into a book, with their colors and notes, or brings
   highlights, notes and bookmarks from a Kindle (a Bookcision JSON export or a Kindle's My Clippings.txt) and can
-  continue from your Kindle place. Each highlight
-  is found by its text, so another edition of the book works too; words that edition says differently still go to the
-  Word List, and passages and notes it doesn't have become bookmarks at about their place.
+  continue from your Kindle place. Each highlight is found by its text, so another edition of the book works too;
+  words that edition says differently still go to the Word List, and passages and notes it doesn't have become
+  bookmarks at about their place.
 - **Search This Book** (Ctrl+F): every place a word or phrase appears, with its page. Accents and capitals don't
   matter unless you ask ("razon" finds "razón").
 - **Search All Books** (Ctrl+Shift+F, or **Search Inside Books** in the library): the same in the text of every
@@ -260,7 +241,64 @@ called FreeReader until version 0.7.18; your library, settings and keys carry ov
 
 Biblioglot never changes your book files: highlights and notes live in its own database.
 
-## Reading
+</details>
+
+## Sync and the phone
+
+- **Settings ▸ Sync:** sign in with the same Google account on each device. Your places, highlights, notes,
+  bookmarks, words, flashcards and books stay the same everywhere, in a hidden folder of your own Google Drive.
+- **Pick up where you stopped:** open a book on the phone at the page you reached on the computer, and back.
+- **The phone app (Android):** swipe to turn the page, tap a word for its meaning, pinch for the text size.
+
+<details>
+<summary>More about sync</summary>
+
+**Settings ▸ Sync** (on the phone, **Settings › Sync**): sign in with the same Google account on each device, and
+your places, highlights, notes, bookmarks, Word List, flashcards, reading statistics and settings stay the same
+everywhere. They're kept in a hidden folder of your own Google Drive that only Biblioglot can see; your API keys
+stay on each device.
+
+- **Sync Automatically** syncs at the start, when a book opens or closes, every 5 minutes, 15 seconds after you
+  stop reading (at once if you switch to another program first), when you come back after a while, and on closing.
+- **Where you stopped:** a book opens at the newest place read on any device. If a later place arrives before
+  you turn a page, the book moves there (**Back to Page …** returns); once you're reading, it's offered instead. A
+  page you only jumped to stays on that device, until you turn a couple of pages or make a highlight, note or
+  bookmark on it.
+- **The books themselves:** **Upload Books** puts each book's file in the same Drive folder once; another device
+  downloads it when you open it (**Download All Books** gets them all). The phone moves books only on Wi-Fi unless
+  you allow mobile data. In the library, a book that is only on another device is marked **On Google Drive**.
+- **Nothing is lost by accident:** a sync that would delete more than 10 highlights, notes and bookmarks at once,
+  or a book, waits until you say so; **Undo Last Sync** puts back the highlights, notes and bookmarks the last sync
+  removed or changed; deleted ones stay in **Recently Deleted**.
+
+</details>
+
+<details>
+<summary>More about the phone app</summary>
+
+The same reader on your phone, with the same library, translation, highlights, Notebook, practice and sync. It's
+in closed testing on Google Play.
+
+- **Swipe** to turn the page (a tap never turns it). **Tap a word** to select it and see what to do with it:
+  highlight, note, bookmark, Dictionary, Translate, Copy. Press and hold, then drag, for several words.
+- **The translation sheet** slides up from the bottom; drag its top edge to make it taller or shorter (it remembers),
+  pull it down to close it, double-tap the edge to fit the answer again. A swipe never turns the page under it.
+- **Pinch** for the text size: fingers apart, larger; together, smaller. The text changes as your fingers move.
+- **Practice under the book:** flashcards, the Word List and Translate share the screen with the page; drag the edge
+  between them to give either one more room.
+- **Back** goes back a screen; pull down in the library to refresh and sync.
+
+</details>
+
+## Reading, text and themes
+
+- **Turn pages** with the arrow keys, Space or the mouse wheel; **Ctrl+G** goes to a page or a percentage.
+- **Aa** sets the font, text size, margins, line spacing and one or two pages; Ctrl+wheel or a pinch changes the
+  text size.
+- **43 themes**, from dark to paper-white (Ctrl+Shift+T); page turn animations such as the Page Curl above.
+
+<details>
+<summary>More about reading</summary>
 
 - **Turn pages:** arrow keys, Page Up and Page Down, Space, the mouse wheel, or the arrows at the window's left and
   right edges (only a narrow strip there: a click in the margin beside the text does nothing). With a translation
@@ -280,47 +318,16 @@ Biblioglot never changes your book files: highlights and notes live in its own d
 - **Help ▸ Getting Started** (Shift+F1) opens a guide beside the page or the library: every feature and how to use
   it, the common settings (one click opens each), and questions and answers.
 - **Settings** window, in tabs: **General** (Ctrl+,: the app data folder, the library folders, resetting text and
-  layout), **Translation**, **Audio** and **Keyboard Shortcuts**; the Settings menu opens each. Changes show at
-  once; **OK** keeps them and **Cancel** puts back what you changed.
+  layout), **Translation**, **Audio**, **Keyboard Shortcuts** and **Sync**; the Settings menu opens each. Changes
+  show at once; **OK** keeps them and **Cancel** puts back what you changed.
 
 Page numbers stay the same whatever the text size or the window: one page is 1,800 characters of the book, or
 the publisher's own page numbers when the book has them.
 
-## Sync between devices
+</details>
 
-**Settings ▸ Sync** (on the phone, **Settings › Sync**): sign in with the same Google account on each device, and
-your places, highlights, notes, bookmarks, Word List, flashcards, reading statistics and settings stay the same
-everywhere. They're kept in a hidden folder of your own Google Drive that only Biblioglot can see; your API keys
-stay on each device.
-
-- **Sync Automatically** syncs at the start, when a book opens or closes, every 5 minutes, 15 seconds after you
-  stop reading (at once if you switch to another program first), when you come back after a while, and on closing.
-- **Where you stopped:** a book opens at the newest place read on any device. If a later place arrives before
-  you turn a page, the book moves there (**Back to Page …** returns); once you're reading, it's offered instead. A
-  page you only jumped to stays on that device, until you turn a couple of pages or make a highlight, note or
-  bookmark on it.
-- **The books themselves:** **Upload Books** puts each book's file in the same Drive folder once; another device
-  downloads it when you open it (**Download All Books** gets them all). The phone moves books only on Wi-Fi unless
-  you allow mobile data.
-- **Nothing is lost by accident:** a sync that would delete more than 10 highlights, notes and bookmarks at once,
-  or a book, waits until you say so; **Undo Last Sync** puts back the highlights, notes and bookmarks the last sync
-  removed or changed; deleted ones stay in **Recently Deleted**.
-
-## The phone app (Android)
-
-The same reader on your phone, with the same library, translation, highlights, Notebook, practice and sync. It's
-in closed testing on Google Play.
-
-- **Swipe** to turn the page (a tap never turns it). **Tap a word** to select it and see what to do with it:
-  highlight, note, bookmark, Dictionary, Translate, Copy. Press and hold, then drag, for several words.
-- **The translation sheet** slides up from the bottom; drag its top edge to make it taller or shorter (it remembers),
-  pull it down to close it, double-tap the edge to fit the answer again. A swipe never turns the page under it.
-- **Pinch** for the text size: fingers apart, larger; together, smaller.
-- **Practice under the book:** flashcards, the Word List and Translate share the screen with the page; drag the edge
-  between them to give either one more room.
-- **Back** goes back a screen; pull down in the library to refresh and sync.
-
-## Text and layout
+<details>
+<summary>More about text, layout and themes</summary>
 
 ![The text and layout panel](.github/readme/text-layout.png)
 
@@ -335,15 +342,83 @@ Fade, Page Curl, Hardcover Flip or Card Flip (or None), with its duration and on
 Gentle, Bounce, Springy, Overshoot and more). A click at the middle of either side turns the page; faint **Arrows at
 the Sides** show where (they can be turned off there).
 
-## Themes
-
 ![The theme list](.github/readme/themes.png)
 
 43 themes restyle the whole app: Biblioglot's reading themes (Midnight, Paper, Sepia, Slate and more) and
 popular dark and light editor schemes. Point at a theme to preview it; the Themes button in the header (or
 Ctrl+Shift+T) opens the list. **Match Operating System** follows Windows' light or dark mode.
 
-Biblioglot only opens books without DRM. It never removes or works around DRM.
+</details>
+
+## Library and book formats
+
+- **Add Books** or **Add Folder…**, or drop files on the window; the files stay where they are.
+- Filter by Reading, Finished, Not Started, language or your own collections; **Continue Reading** reopens the last
+  book.
+- **Book formats:** EPUB, PDF, Kindle (MOBI, AZW3), FB2, comics and manga, Word and OpenDocument, text, web pages and
+  more, all DRM-free.
+
+<details>
+<summary>More about the library</summary>
+
+<img src=".github/readme/library.png" align="right" width="420" alt="The library with a Kindle book, a PDF, an EPUB and two comics">
+
+- **Add Books** takes files or a whole folder, or drop them on the window. The files stay where they are.
+- A folder added with **Add Folder…** is kept: each time Biblioglot starts, the books put there since are added
+  (Settings ▸ General lists the folders). A book already in the library isn't added twice, even under another
+  name or in another format (an EPUB and a MOBI of it: the same title and author). An edition in another
+  language is a book of its own. A book whose file moved is found again.
+- Filter by **Reading**, **Finished**, **Not Started**, by **language**, or by your **collections**: make one with
+  **+ New Collection**, then drag books onto it.
+- Search by title or author, sort, and switch between covers and a list. Ctrl+wheel over the covers (or Ctrl+= and
+  Ctrl+-) makes them bigger or smaller; they re-flow to fit the window.
+- **Continue Reading** at the bottom reopens the last book where you left off.
+- A book whose file was moved shows **File Not Found**; right-click it to **Locate File…**.
+- Right-click a book for **Edit Details…** (its title and author, here and on your other devices; the file isn't
+  changed), **Mark as Finished**, and **Mark as Unread** (the place reached is forgotten on every device; highlights,
+  notes, words and reading time stay).
+- Signed in to Sync, the books on your other devices show too, marked **On Google Drive**: opening one downloads it.
+
+<br clear="right">
+
+</details>
+
+### Book formats
+
+<details>
+<summary>Every format, and how PDFs, scans and comics are shown</summary>
+
+| Kind | Files |
+| --- | --- |
+| E-books | EPUB (2 and 3), KEPUB, FB2 (also `.fb2.zip`, `.fbz`) |
+| PDF and other fixed pages | PDF, XPS and OXPS, DjVu |
+| Kindle (without DRM) | MOBI, AZW, AZW3 (KF8), PRC, Palm PDB |
+| Comics, manga, graphic novels | CBZ, CBR, CB7, CBT, a ZIP of pictures; JPEG, PNG, GIF, WebP pages |
+| Documents | Word (DOCX; the text of old `.doc` files), OpenDocument (ODT), RTF |
+| Text and web pages | TXT, Markdown, HTML, calibre's HTMLZ and TXTZ, a zipped web page (Project Gutenberg's `-h.zip`) |
+| Help files | CHM |
+
+- Everything works the same in every format: translation, highlights, notes, the word log, search.
+- A **PDF** with text reads like any other book: the text flows to the window and the text size, so every word
+  can be translated. Paragraphs run on across lines and pages, words split at a line's end are joined again,
+  poems keep their lines, and page headers, footers and numbers are left out. Headings come from the type size.
+  The PDF's bookmarks are the contents, and **Go to Page** uses its page numbers.
+- **Scanned books** (a PDF of page pictures, DjVu) are shown page by page, like comics. A long PDF is added to the
+  library quickly: only its details and cover are read until you open it.
+- **Comics** fill the window, one page at a time; the page numbers are the pictures, and the footer counts the
+  pages left. **Manga** turn right to left (from the comic's ComicInfo.xml, or **View ▸ Pages Right to Left** for
+  one book): the left edge and the Left key go forward.
+
+  ![A comic page filling the window](.github/readme/comic.png)
+- **CHM** help files open in the order of their own contents.
+- Plain text finds its chapters ("Capítulo I", "CHAPTER 2"); a book that doesn't say its language gets it from its
+  words.
+- Books with DRM (Adobe, Kindle) can't be opened; Biblioglot says so and where they can be read. Biblioglot only
+  opens books without DRM: it never removes or works around DRM.
+
+</details>
+
+## Reference
 
 <details>
 <summary>Keyboard shortcuts</summary>
