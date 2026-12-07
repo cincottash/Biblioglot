@@ -142,8 +142,9 @@ Page {
                 else if (back) book.previousPage()
             }
         }
-        // Pinch: the page grows or shrinks under the fingers, and the text size follows when they lift (the owner's
-        // request, 2026-12-06), between the sizes Text Size allows.
+        // Pinch: the text size changes as the fingers move, a step (10%) at a time, the page laid out again at each
+        // step as on the desktop (the owner's requests, 2026-12-06: pinch to zoom in and out; then "resize the text in
+        // real time like it does on desktop"), between the sizes Text Size allows.
         PinchHandler {
             id: pagePinch
             objectName: "pagePinch"
@@ -158,13 +159,10 @@ Page {
                     return
                 }
                 reader.pinchedAt = Date.now()
-                book.scale = 1
-                if (size !== reader.app.textSize) reader.app.textSize = size
                 pinchLabel.visible = false
             }
-            onActiveScaleChanged: if (active) {
-                book.transformOrigin = Item.Center
-                book.scale = Math.max(0.5, Math.min(2.5, size / startSize))
+            onSizeChanged: if (active && size !== reader.app.textSize) {
+                reader.app.textSize = size
                 pinchLabel.text = qsTr("Text Size %1 %").arg(size)
                 pinchLabel.visible = true
             }
