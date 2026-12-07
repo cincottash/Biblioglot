@@ -141,7 +141,7 @@ PracticeView::PracticeView(core::WordLog* log, Settings& settings, QWidget* pare
     m_pages = new CurrentPageStack;
     m_pages->addWidget(buildStart());
     // The card scrolls when the window is short (beside the book, 700 px tall, it didn't fit). The scroll area never
-    // takes the focus, so Space and 1 to 4 still reach the card.
+    // takes the focus, so Space and the arrows still reach the card.
     {
         auto* cardScroll = new QScrollArea;
         cardScroll->setWidgetResizable(true);
@@ -540,7 +540,8 @@ QWidget* PracticeView::buildCard()
     bottom->addStretch(1);
     auto* keys = wrapLabel("cardKeys", "Muted");
     keys->setWordWrap(false);
-    keys->setText(tr("Space shows the answer · 1 to 4 rate it · Esc ends"));
+    // No rating since 2026-12-07: Space (or a click on the card) turns it, the arrows go through the cards.
+    keys->setText(tr("Space turns the card · → next · ← back · Esc ends"));   // (each arrow kept with its word)
     m_cardKeys = keys;
     bottom->addWidget(keys);
     outer->addLayout(bottom);
