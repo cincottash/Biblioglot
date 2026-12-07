@@ -215,12 +215,13 @@ void BookListModel::refresh()
         auto recent = [](const core::LibraryBook& b) { return b.lastOpened.isValid() ? b.lastOpened : b.added; };
         std::stable_sort(books.begin(), books.end(), [&](const core::LibraryBook& a, const core::LibraryBook& b) {
             int c = 0;
-            if (m_sort == QLatin1String("title")) c = 0;
+            if (m_sort == QLatin1String("title")) c = collator.compare(a.title, b.title);
             else if (m_sort == QLatin1String("author")) c = collator.compare(a.author, b.author);
             else if (m_sort == QLatin1String("language")) c = collator.compare(a.language, b.language);
             else if (m_sort == QLatin1String("progress")) c = a.progress > b.progress ? -1 : a.progress < b.progress ? 1 : 0;
             else if (m_sort == QLatin1String("added")) c = a.added > b.added ? -1 : a.added < b.added ? 1 : 0;
             else c = recent(a) > recent(b) ? -1 : recent(a) < recent(b) ? 1 : 0;
+            if (m_reversed) c = -c;
             return c != 0 ? c < 0 : collator.compare(a.title, b.title) < 0;
         });
         for (const core::LibraryBook& b : books)
@@ -259,6 +260,7 @@ MobileApp::MobileApp(const QString& dataFolder, QObject* parent) : QObject(paren
         setMessage(tr("The library can't be opened: %1").arg(err));
     }
     m_model = new BookListModel(m_library.get(), this);
+    m_model->setReversed(m_settings.librarySortReversed);
     m_model->setView(QStringLiteral("all"), QString(), m_settings.librarySort);
     if (m_library) m_words = std::make_unique<core::WordLog>(m_library.get());
     if (m_library) m_notes = std::make_unique<core::Annotations>(m_library.get());
@@ -369,6 +371,17 @@ MobileApp::MobileApp(const QString& dataFolder, QObject* parent) : QObject(paren
     m_savedWords->setDictionaries({m_dictionary, m_dictionaryEnEs, m_dictionaryEn});
     m_savedWords->setWordLog(m_words.get());
     m_translator = new core::TranslationService(this);
+    // The same word however it was read ("los tobillos" is "tobillo"), as on the desktop: its dictionary form from the
+    // offline dictionaries; the words already saved twice merged soon after the start, and after each sync.
+    {
+        QPointer<core::TranslationService> translator(m_translator);
+        core::WordLog::setLemmatizer([translator](const QString& word, const QString& language) {
+            return translator ? translator->offlineMeaning(word, language).lemma : QString();
+        });
+        QTimer::singleShot(1500, this, [this] {
+            if (m_words && m_words->mergeSameWords() > 0) emit wordsChanged();
+        });
+    }
     m_translator->setCache(m_library.get());
     m_translator->setLogFile(QDir(m_folder).filePath(QStringLiteral("translation-problems.txt")));   // no text, no key
     // LM Studio on a computer in the same Wi-Fi (as on the desktop, after Gemini).
@@ -750,6 +763,7 @@ void MobileApp::onSynced(const core::sync::MergeResult& r)
 {
     emit syncChanged();
     if (!r.changed() && !r.settingsChanged) return;
+    if (m_words) m_words->mergeSameWords();   // another device's words read another way than here: one word
     refreshLibrary();
     emit wordsChanged();
     if (!m_bookId || !r.booksChanged.contains(m_library->contentHash(m_bookId))) return;
@@ -963,8 +977,19 @@ void MobileApp::setLibrarySort(const QString& key)
     static const QStringList keys{"recent", "title", "author", "language", "progress", "added"};
     if (!keys.contains(key) || key == m_settings.librarySort) return;
     m_settings.librarySort = key;
+    m_settings.librarySortReversed = false;   // another sort starts its own way round (A to Z, newest first)
     saveSettings();
+    m_model->setReversed(false);
     m_model->setView(m_model->filter(), m_model->search(), key);
+    emit libraryChanged();
+}
+
+void MobileApp::setLibrarySortReversed(bool on)
+{
+    if (on == m_settings.librarySortReversed) return;
+    m_settings.librarySortReversed = on;
+    saveSettings();
+    m_model->setReversed(on);
     emit libraryChanged();
 }
 
@@ -2063,12 +2088,10 @@ QVariantList MobileApp::words() const
     if (!m_words) return out;
     const QString needle = core::practice::foldAccents(m_wordSearch.trimmed().toLower());
     QList<core::WordEntry> list;
+    // Or the same word read another way ("los tobillos" finds "tobillo"), as on the desktop.
+    const core::WordLog::Search search(m_wordSearch);
     for (const core::WordEntry& w : m_words->words(m_wordBook)) {
-        if (!needle.isEmpty()) {
-            const QString hay = core::practice::foldAccents((w.text + QLatin1Char(' ') + w.lemma + QLatin1Char(' ') + w.translation +
-                                                             QLatin1Char(' ') + w.alternatives.join(QLatin1Char(' '))).toLower());
-            if (!hay.contains(needle)) continue;
-        }
+        if (!needle.isEmpty() && !search.matches(w)) continue;
         list << w;
     }
     const QString key = m_settings.wordListSort;

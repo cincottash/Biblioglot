@@ -115,6 +115,16 @@ MainWindow::MainWindow(Settings& settings, core::Library* library, bool interact
     m_reader->setInteractive(interactive);
     m_reader->setTranslator(m_translator);
     m_words = std::make_unique<core::WordLog>(m_library);
+    // The same word however it was read ("los tobillos" is "tobillo"): its dictionary form from the offline
+    // dictionaries; the words already saved twice merged once the dictionaries are open (the owner's request,
+    // 2026-12-07), and again after each sync.
+    {
+        QPointer<core::TranslationService> translator(m_translator);
+        core::WordLog::setLemmatizer([translator](const QString& word, const QString& language) {
+            return translator ? translator->offlineMeaning(word, language).lemma : QString();
+        });
+        QTimer::singleShot(1500, this, [this] { if (m_words) m_words->mergeSameWords(); });
+    }
     m_reader->setWordLog(m_words.get());
     m_reader->setOfflineTranslator(m_offline);
     m_reader->setDictionaries({m_definitionsEs, m_dictionaryEn, m_dictionary, m_dictionaryEnEs});
@@ -1301,6 +1311,8 @@ void MainWindow::onSynced(const core::sync::MergeResult& r)
 {
     askAboutHeldDeletions();
     if (!r.changed() && !r.settingsChanged) return;
+    // Another device's words read another way than here ("los tobillos", "tobillo"): one word.
+    if (m_words) m_words->mergeSameWords();
     // What came from the other devices: the library, the Word List and the open book show it now.
     m_start->refresh();
     m_practice->refresh();

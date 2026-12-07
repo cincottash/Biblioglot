@@ -210,6 +210,7 @@ public:
     QString filter = QStringLiteral("all");
     QString search;   // folded
     QString sortKey = QStringLiteral("recent");
+    bool reversed = false;   // the sort the other way round (Z to A, oldest first...)
     const QHash<int, QSet<int>>* members = nullptr;
     QCollator collator;
 
@@ -246,6 +247,7 @@ protected:
         else if (sortKey == QLatin1String("progress")) c = a.data(RoleProgress).toDouble() > b.data(RoleProgress).toDouble() ? -1 : a.data(RoleProgress).toDouble() < b.data(RoleProgress).toDouble() ? 1 : 0;
         else if (sortKey == QLatin1String("added")) c = a.data(RoleAdded).toLongLong() > b.data(RoleAdded).toLongLong() ? -1 : a.data(RoleAdded).toLongLong() < b.data(RoleAdded).toLongLong() ? 1 : 0;
         else c = a.data(RoleRecent).toLongLong() > b.data(RoleRecent).toLongLong() ? -1 : a.data(RoleRecent).toLongLong() < b.data(RoleRecent).toLongLong() ? 1 : 0;
+        if (reversed) c = -c;
         return c != 0 ? c < 0 : byTitle < 0;
     }
 };
@@ -515,6 +517,11 @@ LibraryView::LibraryView(core::Library* library, Settings& settings, QWidget* pa
                                                                {"language", tr("Language")}, {"progress", tr("Progress")}, {"added", tr("Date Added")}};
     for (const auto& s : sorts) m_sort->addItem(s.text, QString::fromLatin1(s.key));
     top->addWidget(m_sort);
+    // The sort the other way round, saying which way it is ("A to Z", "Newest First"; the owner's request, 2026-12-07).
+    m_sortOrder = new QPushButton;
+    m_sortOrder->setProperty("testId", "sortOrder");
+    m_sortOrder->setToolTip(tr("Sort the Other Way Round"));
+    top->addWidget(m_sortOrder);
     m_gridButton = new QToolButton;
     m_listButton = new QToolButton;
     for (QToolButton* b : {m_gridButton, m_listButton}) {
@@ -621,6 +628,7 @@ LibraryView::LibraryView(core::Library* library, Settings& settings, QWidget* pa
     connect(m_notKept, &QPushButton::clicked, this, &LibraryView::settingsLinkClicked);
     connect(m_search, &QLineEdit::textChanged, this, &LibraryView::setSearch);
     connect(m_sort, &QComboBox::activated, this, [this](int i) { setSort(m_sort->itemData(i).toString()); });
+    connect(m_sortOrder, &QPushButton::clicked, this, [this] { setSortReversed(!m_settings.librarySortReversed); });
     connect(m_gridButton, &QToolButton::clicked, this, [this] { setListMode(false); });
     connect(m_listButton, &QToolButton::clicked, this, [this] { setListMode(true); });
     connect(m_grid, &QListView::clicked, this, &LibraryView::activate);
@@ -705,6 +713,8 @@ LibraryView::LibraryView(core::Library* library, Settings& settings, QWidget* pa
 
     m_sort->setCurrentIndex(qMax(0, m_sort->findData(m_settings.librarySort)));
     m_proxy->sortKey = m_sort->currentData().toString();
+    m_proxy->reversed = m_settings.librarySortReversed;
+    m_sortOrder->setText(Settings::librarySortOrderName(m_proxy->sortKey, m_proxy->reversed));
     setListMode(m_settings.libraryList);
     setTheme(m_theme);
     refresh();
@@ -891,10 +901,23 @@ void LibraryView::setSort(const QString& key)
     const int i = m_sort->findData(key);
     if (i < 0) return;
     m_sort->setCurrentIndex(i);
+    // Another sort starts its own way round (A to Z, newest first).
+    if (key != m_settings.librarySort) m_settings.librarySortReversed = false;
     m_proxy->sortKey = key;
+    m_proxy->reversed = m_settings.librarySortReversed;
     m_proxy->invalidate();
     m_proxy->sort(0);
     m_settings.librarySort = key;
+    m_sortOrder->setText(Settings::librarySortOrderName(key, m_proxy->reversed));
+}
+
+void LibraryView::setSortReversed(bool reversed)
+{
+    m_settings.librarySortReversed = reversed;
+    m_proxy->reversed = reversed;
+    m_proxy->invalidate();
+    m_proxy->sort(0);
+    m_sortOrder->setText(Settings::librarySortOrderName(m_proxy->sortKey, reversed));
 }
 
 void LibraryView::setListMode(bool list)

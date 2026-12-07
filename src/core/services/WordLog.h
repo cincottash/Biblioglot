@@ -10,6 +10,8 @@
 
 #include <QDateTime>
 #include <QHash>
+
+#include <functional>
 #include <QList>
 #include <QString>
 #include <QStringList>
@@ -120,7 +122,30 @@ public:
     // Export: tab-separated, UTF-8, one row per word, for Anki's import or a spreadsheet.
     bool exportTsv(const QString& path, int bookId, QString* error) const;
 
+    // The same word however it was read (the owner's request, 2026-12-07: "los tobillos" and "tobillo" are one word):
+    // its matching key is the word without its leading article, in its dictionary form: the answer's own (lemma), or
+    // the offline dictionary's for a single word (the lemmatizer: the app's, for every word log). Lookups, highlights
+    // and finding a saved meaning all match by it.
+    using Lemmatizer = std::function<QString(const QString& word, const QString& language)>;   // "" when unknown
+    static void setLemmatizer(Lemmatizer lemmatizer);
+    static QString matchKey(const QString& text, const QString& lemma, const QString& language);
+    // The Word List's search: what was typed, in the word, its dictionary form, its meanings (accents ignored); or
+    // the same word read another way ("los tobillos" finds "tobillo"). Both apps' Word List.
+    class Search {
+    public:
+        explicit Search(const QString& typed);
+        bool matches(const WordEntry& w) const;
+    private:
+        QString m_typed, m_needle;
+        mutable QHash<QString, QString> m_keys;   // the typed words' matching key, by language
+    };
+    // Every word's matching key filled in, and the words that turn out to be the same merged into one: lookups added
+    // up, the meaning and the star kept, each direction's card kept (the one practised more). After the app starts and
+    // after a sync (another device's words). Returns how many entries were merged into others.
+    int mergeSameWords();
+
 private:
+    void setMatchKey(int wordId, const QString& language, const QString& key);
     int save(const TranslationResult& r, const WordPlace& place, const QDateTime& now, bool lookup);
     PracticeCard ensureCard(int wordId, const QString& direction, const QDateTime& now);
     QString m_connection;

@@ -79,6 +79,7 @@ public:
     QString filter() const { return m_filter; }
     QString search() const { return m_search; }
     QString sort() const { return m_sort; }
+    void setReversed(bool on) { if (on != m_reversed) { m_reversed = on; refresh(); } }   // Z to A, oldest first...
     // Sync's book files: books only on Google Drive are listed too while `show` says so, with `label` ("On Google
     // Drive · 12 MB", "Downloading… 40%") where the others show their progress.
     void setDriveBooks(std::function<bool()> show, std::function<QString(const core::LibraryBook&)> label)
@@ -91,6 +92,7 @@ public:
 private:
     core::Library* m_library;
     QString m_filter = QStringLiteral("all"), m_search, m_sort = QStringLiteral("recent");
+    bool m_reversed = false;
     std::function<bool()> m_showDrive;
     std::function<QString(const core::LibraryBook&)> m_driveLabel;
     struct Row {
@@ -115,6 +117,10 @@ class MobileApp : public QObject {
     Q_PROPERTY(QString libraryFilter READ libraryFilter WRITE setLibraryFilter NOTIFY libraryChanged)
     Q_PROPERTY(QString librarySearch READ librarySearch WRITE setLibrarySearch NOTIFY libraryChanged)
     Q_PROPERTY(QString librarySort READ librarySort WRITE setLibrarySort NOTIFY libraryChanged)
+    // The sort the other way round (the button beside Sort, as on the desktop; the owner's request, 2026-12-07), and
+    // what it says ("A to Z", "Newest First"...).
+    Q_PROPERTY(bool librarySortReversed READ librarySortReversed WRITE setLibrarySortReversed NOTIFY libraryChanged)
+    Q_PROPERTY(QString librarySortOrder READ librarySortOrder NOTIFY libraryChanged)
     Q_PROPERTY(bool libraryList READ libraryList WRITE setLibraryList NOTIFY libraryChanged)
     Q_PROPERTY(QVariantList libraryFilters READ libraryFilters NOTIFY libraryChanged)
     Q_PROPERTY(QVariantMap continueReading READ continueReading NOTIFY libraryChanged)
@@ -292,6 +298,9 @@ public:
     void setLibrarySearch(const QString& text);
     QString librarySort() const { return m_settings.librarySort; }
     void setLibrarySort(const QString& key);
+    bool librarySortReversed() const { return m_settings.librarySortReversed; }
+    void setLibrarySortReversed(bool on);
+    QString librarySortOrder() const { return Settings::librarySortOrderName(m_settings.librarySort, m_settings.librarySortReversed); }
     bool libraryList() const { return m_settings.libraryList; }
     void setLibraryList(bool on);
     QVariantList libraryFilters() const;

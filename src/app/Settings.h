@@ -36,6 +36,11 @@ struct Settings {
     // Library
     bool libraryList = false;         // list view instead of covers
     QString librarySort = QStringLiteral("recent");
+    // The sort the other way round (the button beside Sort; the owner's request, 2026-12-07): Z to A, oldest first,
+    // least read first. Back to the sort's own way when another sort is chosen.
+    bool librarySortReversed = false;
+    // What the button says for a sort and direction ("A to Z", "Newest First", "Most Read First"...).
+    static QString librarySortOrderName(const QString& sort, bool reversed);
     int libraryZoomPct = 100;         // cover size (Ctrl+wheel in the library), 50..250
 
     // Translation (API keys are never here: they go to the system's credential store)

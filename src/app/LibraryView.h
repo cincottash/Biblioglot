@@ -66,6 +66,7 @@ public:
     QString filter() const { return m_filter; }
     void setSearch(const QString& text);
     void setSort(const QString& key);                // recent, title, author, language, progress, added
+    void setSortReversed(bool reversed);             // the other way round (Z to A, oldest first...)
     void setListMode(bool list);
     QList<int> visibleBookIds() const;               // in display order
     void openBookById(int id);
@@ -137,6 +138,7 @@ private:
     QListWidget* m_filters;
     QLabel* m_heading;
     QComboBox* m_sort;
+    class QPushButton* m_sortOrder;
     QToolButton* m_gridButton;
     QToolButton* m_listButton;
     QStackedWidget* m_views;

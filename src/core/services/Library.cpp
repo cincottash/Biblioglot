@@ -17,7 +17,7 @@ namespace core {
 
 namespace {
 
-constexpr int kSchemaVersion = 14;
+constexpr int kSchemaVersion = 15;
 
 QString nowIso() { return QDateTime::currentDateTimeUtc().toString(Qt::ISODate); }
 
@@ -242,6 +242,15 @@ bool Library::open(const QString& databaseFile, QString* error)
         if (q.exec(QStringLiteral("PRAGMA table_info(positions_remote)")))
             while (q.next()) has = has || q.value(1).toString() == QLatin1String("received");
         if (!has && !run("ALTER TABLE positions_remote ADD COLUMN received TEXT NOT NULL DEFAULT ''")) return false;
+    }
+    if (version < 15) {
+        // Each word's matching key (WordLog::matchKey): without its article, in its dictionary form ("los tobillos" ->
+        // "tobillo"), so a lookup finds the word however it was read (the owner's request, 2026-12-07). This device's
+        // own, never synced (a change to the words table itself would count as an edit to send).
+        if (!run("CREATE TABLE IF NOT EXISTS word_norms (word_id INTEGER PRIMARY KEY REFERENCES words(id) ON DELETE CASCADE,"
+                 " language TEXT NOT NULL, norm TEXT NOT NULL)"))
+            return false;
+        if (!run("CREATE INDEX IF NOT EXISTS word_norms_norm ON word_norms(language, norm)")) return false;
     }
     if (version < kSchemaVersion) q.exec(QStringLiteral("PRAGMA user_version=%1").arg(kSchemaVersion));
     sync::resetApplying(db);

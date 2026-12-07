@@ -25,5 +25,8 @@ AnswerCheck checkAnswer(const QString& typed, const QStringList& accepted, const
 // The separate answers in a meaning ("rack (for lances), stand" -> "rack", "stand").
 QStringList splitMeanings(const QString& meaning);
 QString foldAccents(const QString& s);   // "Árbol, niño" -> "arbol, nino"
+// A word or short phrase without its leading article ("los tobillos" -> "tobillos", "the house" -> "house"; "l'homme"
+// -> "homme"), for telling that two lookups are the same word (the owner's request, 2026-12-07). A single word stays.
+QString withoutArticle(const QString& text, const QString& language);
 
 }  // namespace core::practice

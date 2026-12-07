@@ -2,6 +2,7 @@
 
 #include "core/translate/LanguagePacks.h"
 
+#include <QCoreApplication>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -36,6 +37,7 @@ void fields(Settings& s, F&& f)
     f("highlight_order", s.highlightOrder);
     f("library_list", s.libraryList);
     f("library_sort", s.librarySort);
+    f("library_sort_reversed", s.librarySortReversed);
     f("library_zoom_pct", s.libraryZoomPct);
     f("page_turn", s.pageTurn);
     f("page_turn_ms", s.pageTurnMs);
@@ -110,6 +112,16 @@ void put(QJsonObject& o, const char* k, const QByteArray& v) { o[QLatin1String(k
 void put(QJsonObject& o, const char* k, const QStringList& v) { o[QLatin1String(k)] = QJsonArray::fromStringList(v); }
 
 }  // namespace
+
+QString Settings::librarySortOrderName(const QString& sort, bool reversed)
+{
+    // Each sort's own way first: names A to Z, the newest first, the most read first.
+    if (sort == QLatin1String("title") || sort == QLatin1String("author") || sort == QLatin1String("language"))
+        return reversed ? QCoreApplication::translate("Settings", "Z to A") : QCoreApplication::translate("Settings", "A to Z");
+    if (sort == QLatin1String("progress"))
+        return reversed ? QCoreApplication::translate("Settings", "Least Read First") : QCoreApplication::translate("Settings", "Most Read First");
+    return reversed ? QCoreApplication::translate("Settings", "Oldest First") : QCoreApplication::translate("Settings", "Newest First");
+}
 
 QStringList Settings::translationOrderKeys()
 {

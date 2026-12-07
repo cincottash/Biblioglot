@@ -1218,12 +1218,11 @@ void PracticeView::fillList()
         std::sort(here.begin(), here.end(), [](const core::WordEntry& a, const core::WordEntry& b) { return a.start < b.start; });
         all = here;
     }
+    // In the word, its dictionary form or its meanings; or the same word read another way ("los tobillos" finds
+    // "tobillo"; the owner's request, 2026-12-07).
+    const core::WordLog::Search search(m_search->text());
     for (const core::WordEntry& w : all) {
-        if (!needle.isEmpty()) {
-            const QString hay = core::practice::foldAccents((w.text + QLatin1Char(' ') + w.lemma + QLatin1Char(' ') + w.translation + QLatin1Char(' ') +
-                                                             w.alternatives.join(QLatin1Char(' '))).toLower());
-            if (!hay.contains(needle)) continue;
-        }
+        if (!needle.isEmpty() && !search.matches(w)) continue;
         m_listEntries << w;
     }
     sortListEntries();
