@@ -67,6 +67,18 @@ DictionaryPopup::DictionaryPopup(QWidget* parent) : QFrame(parent)
     m_speak->setProperty("testId", "dcSpeak");
     m_speak->hide();
     head->addWidget(m_speak, 0, Qt::AlignTop);
+    // Beside the speaker: its settings (speed, volume, voice), opened inside the card (the owner's request, 2026-12-06).
+    m_voiceButton = new QToolButton;
+    m_voiceButton->setObjectName(QStringLiteral("Icon"));
+    m_voiceButton->setFixedSize(32, 32);
+    m_voiceButton->setIconSize(QSize(18, 18));
+    m_voiceButton->setCheckable(true);
+    m_voiceButton->setToolTip(tr("Read Aloud Settings"));
+    m_voiceButton->setCursor(Qt::PointingHandCursor);
+    m_voiceButton->setFocusPolicy(Qt::NoFocus);
+    m_voiceButton->setProperty("testId", "dcVoiceOptions");
+    m_voiceButton->hide();
+    head->addWidget(m_voiceButton, 0, Qt::AlignTop);
     // A long title leaves no room beside it: the buttons go on a line of their own just below.
     m_belowHead = new QHBoxLayout;
     m_belowHead->setContentsMargins(0, 0, 0, 0);
@@ -92,6 +104,12 @@ DictionaryPopup::DictionaryPopup(QWidget* parent) : QFrame(parent)
     m_lay->addWidget(m_speechSettings, 0, Qt::AlignLeft);
     connect(m_speechSettings, &QPushButton::clicked, this, &DictionaryPopup::speechSettingsRequested);
     connect(m_speak, &QToolButton::clicked, this, [this] { emit speakRequested(m_speakText, m_speakLanguage); });
+    connect(m_voiceButton, &QToolButton::toggled, this, [this](bool on) {
+        if (!m_voiceOptions) return;
+        if (on) emit voiceOptionsShown();
+        m_voiceOptions->setVisible(on);
+        if (isVisible()) place();
+    });
 
     m_body = new QLabel;
     m_body->setProperty("testId", "dcBody");
@@ -170,10 +188,18 @@ void DictionaryPopup::setTheme(const Theme& t)
                       .arg(t.bg.name(), t.line.name()));
     m_title->setStyleSheet(QStringLiteral("color: %1; font-size: 11px; letter-spacing: 1px;").arg(t.muted.name()));
     m_speak->setIcon(icons::icon("speaker", t.fg));
+    m_voiceButton->setIcon(icons::icon("tune", t.fg));
     if (!m_card.isEmpty()) {
         m_html = toHtml(m_card, m_theme);
         m_body->setText(m_html);
     }
+}
+
+void DictionaryPopup::setVoiceOptions(QWidget* options)
+{
+    m_voiceOptions = options;
+    options->hide();
+    m_lay->insertWidget(m_lay->indexOf(m_speechNote), options);
 }
 
 void DictionaryPopup::setSpeech(const QString& text, const QString& language)
@@ -362,7 +388,16 @@ void DictionaryPopup::place()
         int need = 0;
         for (const QString& part : m_title->text().split(QLatin1Char(' '), Qt::SkipEmptyParts)) need = qMax(need, fm.horizontalAdvance(part));
         need = qMax(need, qMin(140, fm.horizontalAdvance(m_title->text())));
+        // The read-aloud settings go with the speaker: there when it is, closed when it isn't.
+        const bool voice = m_voiceOptions && !m_speak->isHidden();
+        m_voiceButton->setVisible(voice);
+        if (!voice && m_voiceOptions && !m_voiceOptions->isHidden()) {
+            const QSignalBlocker block(m_voiceButton);
+            m_voiceButton->setChecked(false);
+            m_voiceOptions->hide();
+        }
         if (!m_speak->isHidden()) need += m_head->spacing() + m_speak->width();
+        if (voice) need += m_head->spacing() + m_voiceButton->width();
         m_headButtons->fit(m_head, m_head->indexOf(m_speak), m_belowHead, need, w - 40 - 2 * frameWidth());
     }
     // Shown before it is measured: a hidden widget's new size reaches its children only once shown, so the first
@@ -382,7 +417,8 @@ void DictionaryPopup::place()
                        (m_headButtons->isBelow() && !m_headButtons->isHidden() ? m_headButtons->sizeHint().height() + 6 : 0) +
                        m_full->sizeHint().height() + (m_source->isVisible() ? m_source->heightForWidth(w - 40) : 0) + 4 * m_lay->spacing() + 8 +
                        (m_speechNote->isVisibleTo(this) ? m_speechNote->heightForWidth(w - 40) + m_lay->spacing() : 0) +
-                       (m_speechSettings->isVisibleTo(this) ? m_speechSettings->sizeHint().height() + m_lay->spacing() : 0);
+                       (m_speechSettings->isVisibleTo(this) ? m_speechSettings->sizeHint().height() + m_lay->spacing() : 0) +
+                       (m_voiceOptions && m_voiceOptions->isVisibleTo(this) ? m_voiceOptions->sizeHint().height() + m_lay->spacing() : 0);
     const int cap = qMin(qMax(160, p->height() * 2 / 3), p->height() - 32);
     int h = qMax(120, qMin(cap, chrome + bodyHeight + 4 + 2 * frameWidth()));
     setFixedHeight(h);

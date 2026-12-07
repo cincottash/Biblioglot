@@ -15,6 +15,7 @@
 #include "SearchPanel.h"
 #include "TranslationPopup.h"
 #include "DictionaryPopup.h"
+#include "VoiceOptions.h"
 
 #include "core/services/BookEngine.h"
 #include "core/services/Library.h"
@@ -345,6 +346,24 @@ ReaderView::ReaderView(core::BookEngine* engine, core::Library* library, Setting
     connect(m_translate, &TranslationPopup::speechSettingsRequested, this, speechSettings);
     connect(m_dictCard, &DictionaryPopup::speechSettingsRequested, this, speechSettings);
     connect(m_dictCard, &DictionaryPopup::speakRequested, this, &ReaderView::speak);
+    // The read-aloud settings in both pop-ups, beside the speaker (the owner's request, 2026-12-06): speed, volume and
+    // the voice for the book's language, the same settings as Settings > Audio, saved at once.
+    auto voices = [this] {
+        QList<VoiceOptions::Voice> out;
+        for (const SpeechVoice& v : speechVoices()) out << VoiceOptions::Voice{v.name, v.locale};
+        return out;
+    };
+    for (auto [popup, options] : {std::pair<QWidget*, VoiceOptions*>{m_translate, new VoiceOptions(m_settings, voices)},
+                                  std::pair<QWidget*, VoiceOptions*>{m_dictCard, new VoiceOptions(m_settings, voices)}}) {
+        connect(options, &VoiceOptions::changed, this, &ReaderView::appearanceChanged);   // the settings file is saved
+        if (auto* t = qobject_cast<TranslationPopup*>(popup)) {
+            t->setVoiceOptions(options);
+            connect(t, &TranslationPopup::voiceOptionsShown, options, [this, options] { options->setLanguage(languageCode()); });
+        } else if (auto* d = qobject_cast<DictionaryPopup*>(popup)) {
+            d->setVoiceOptions(options);
+            connect(d, &DictionaryPopup::voiceOptionsShown, options, [this, options] { options->setLanguage(languageCode()); });
+        }
+    }
     m_panel = new AppearancePanel(this);
     m_lookTimer.setSingleShot(true);
     m_lookTimer.setInterval(60);   // sliders move in many small steps; lay out once they pause

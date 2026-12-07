@@ -524,6 +524,7 @@ public:
     // Audio (Settings): the speed and volume are options (speechRate -100..100, speechVolume 0..100); a voice per
     // language from the phone's voices.
     Q_INVOKABLE QVariantList voiceLanguages() const;            // {code, name}
+    Q_INVOKABLE QString bookLanguage() const { return languageCode(); }   // the open book's ("es"), for its voice
     // {name, detail}; name "" is the phone's choice. Until the voices are known (voicesRevision), only that and the
     // one chosen; asking starts reading them, once, in the background of the event loop.
     Q_INVOKABLE QVariantList voicesFor(const QString& language);

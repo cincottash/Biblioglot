@@ -129,6 +129,67 @@ Drawer {
                     visible: sheet.r.isWord === true && (sheet.r.text || "").length > 0
                     onClicked: sheet.app.hear(sheet.r.text)
                 }
+                // Beside it: its settings (speed, volume, voice), opened in the sheet (the owner's request, 2026-12-06).
+                IconButton {
+                    id: voiceButton
+                    objectName: "lookupVoiceOptions"
+                    theme: sheet.theme
+                    iconName: "tune"
+                    text: qsTr("Read Aloud Settings")
+                    visible: sheet.r.isWord === true && (sheet.r.text || "").length > 0
+                    iconColor: voiceOptions.visible ? sheet.theme.accent : sheet.theme.fg
+                    onClicked: voiceOptions.open = !voiceOptions.open
+                }
+            }
+            // The read-aloud settings: the same as Settings › Audio, for the book's language.
+            ColumnLayout {
+                id: voiceOptions
+                objectName: "lookupVoiceSettings"
+                property bool open: false
+                readonly property string language: sheet.app ? sheet.app.bookLanguage() : ""
+                Layout.fillWidth: true
+                visible: open && voiceButton.visible
+                spacing: 2
+                Label {
+                    text: qsTr("Speed: %1").arg(voSpeed.value === 0 ? qsTr("Normal") : (voSpeed.value > 0 ? "+" : "") + Math.round(voSpeed.value) + " %")
+                    font.pixelSize: sheet.theme.small
+                    color: sheet.theme.muted
+                }
+                Slider {
+                    id: voSpeed
+                    objectName: "lookupVoiceSpeed"
+                    Layout.fillWidth: true
+                    from: -100; to: 100; stepSize: 10
+                    value: sheet.app ? (sheet.app.options.speechRate || 0) : 0
+                    onMoved: sheet.app.setOption("speechRate", Math.round(value))
+                }
+                Label {
+                    text: qsTr("Volume: %1 %").arg(Math.round(voVolume.value))
+                    font.pixelSize: sheet.theme.small
+                    color: sheet.theme.muted
+                }
+                Slider {
+                    id: voVolume
+                    objectName: "lookupVoiceVolume"
+                    Layout.fillWidth: true
+                    from: 0; to: 100; stepSize: 5
+                    value: sheet.app && sheet.app.options.speechVolume !== undefined ? sheet.app.options.speechVolume : 100
+                    onMoved: sheet.app.setOption("speechVolume", Math.round(value))
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    visible: voiceOptions.language.length > 0
+                    Label { text: qsTr("Voice"); font.pixelSize: sheet.theme.small; color: sheet.theme.muted }
+                    ComboBox {
+                        objectName: "lookupVoice"
+                        Layout.fillWidth: true
+                        textRole: "detail"
+                        valueRole: "name"
+                        model: { if (!sheet.app || !voiceOptions.open) return []; sheet.app.voicesRevision; return sheet.app.voicesFor(voiceOptions.language) }
+                        currentIndex: { const v = sheet.app ? sheet.app.voiceFor(voiceOptions.language) : ""; for (let i = 0; i < count; ++i) if (model[i].name === v) return i; return 0 }
+                        onActivated: (i) => sheet.app.setVoice(voiceOptions.language, model[i].name)
+                    }
+                }
             }
             // Its dictionary form, on a line of its own: beside the word it left a long word too little room, and the
             // word broke in the middle ("acontec / imiento / s", found in the README's pictures, 2026-12-06).

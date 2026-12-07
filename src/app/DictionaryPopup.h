@@ -81,6 +81,12 @@ signals:
     void settingsRequested();
     void speakRequested(const QString& text, const QString& language);
     void speechSettingsRequested();
+    void voiceOptionsShown();   // the read-aloud settings opened (beside the speaker): show them for the book's language
+
+public:
+    // The read-aloud settings, opened by the button beside the speaker (the owner's request, 2026-12-06).
+    void setVoiceOptions(QWidget* options);
+    class QToolButton* voiceButton() const { return m_voiceButton; }
 
 private:
     void place();
@@ -110,6 +116,8 @@ private:
     QPushButton* m_getDefinitions;
     QLabel* m_source;
     class QToolButton* m_speak;
+    class QToolButton* m_voiceButton;
+    QWidget* m_voiceOptions = nullptr;
     QLabel* m_speechNote;
     QPushButton* m_speechSettings;
     QString m_speakText, m_speakLanguage;
