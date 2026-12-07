@@ -140,9 +140,32 @@ int WordLog::record(const TranslationResult& r, const WordPlace& place, const QD
     return save(r, place, now, true);
 }
 
-int WordLog::mark(const TranslationResult& meaning, const WordPlace& place, const QDateTime& now)
+int WordLog::mark(const TranslationResult& meaning, const WordPlace& place, const QDateTime& now, bool lookedUp)
 {
-    return save(meaning, place, now, false);
+    return save(meaning, place, now, false, lookedUp);
+}
+
+int WordLog::countLookup(const TranslationResult& r, const QString& language, const QDateTime& now)
+{
+    if (!isOpen() || r.text.trimmed().isEmpty() || isPassage(r.text)) return 0;
+    const QString lang = language.isEmpty() ? QStringLiteral("und") : language;
+    const QString text = r.text.simplified();
+    const QString match = matchKey(text, r.lemma, lang);
+    QSqlQuery q(QSqlDatabase::database(m_connection));
+    q.prepare(QStringLiteral("SELECT w.id FROM words w WHERE w.language=? AND w.passage=0 AND (w.word_key=? OR w.text=? COLLATE NOCASE "
+                             "OR w.id IN (SELECT word_id FROM word_norms WHERE language=? AND norm=?)) ORDER BY w.id LIMIT 1"));
+    q.addBindValue(bindable(lang));
+    q.addBindValue(bindable(keyFor(text, QString(), false)));
+    q.addBindValue(bindable(text));
+    q.addBindValue(bindable(lang));
+    q.addBindValue(bindable(match.isEmpty() ? QStringLiteral("\x01") : match));
+    if (!q.exec() || !q.next()) return 0;
+    const int id = q.value(0).toInt();
+    QSqlQuery u(QSqlDatabase::database(m_connection));
+    u.prepare(QStringLiteral("UPDATE words SET lookups=lookups+1, last_seen=? WHERE id=?"));
+    u.addBindValue(bindable(iso(now)));
+    u.addBindValue(bindable(id));
+    return u.exec() ? id : 0;
 }
 
 namespace {
@@ -299,7 +322,7 @@ int WordLog::mergeSameWords()
     return merged;
 }
 
-int WordLog::save(const TranslationResult& r, const WordPlace& place, const QDateTime& now, bool lookup)
+int WordLog::save(const TranslationResult& r, const WordPlace& place, const QDateTime& now, bool lookup, bool lookedUp)
 {
     if (!isOpen() || r.text.trimmed().isEmpty()) return 0;
     QSqlQuery q(QSqlDatabase::database(m_connection));
@@ -433,7 +456,7 @@ int WordLog::save(const TranslationResult& r, const WordPlace& place, const QDat
     q.addBindValue(bindable(place.cfi));
     q.addBindValue(bindable(place.pageLabel));
     q.addBindValue(bindable(place.chapter));
-    q.addBindValue(bindable(lookup ? 1 : 0));
+    q.addBindValue(bindable(lookup || lookedUp ? 1 : 0));   // highlighted from its lookup: that lookup counts
     q.addBindValue(bindable(iso(now)));
     q.addBindValue(bindable(iso(now)));
     q.addBindValue(bindable(languages::readerLanguage()));
@@ -446,14 +469,30 @@ int WordLog::save(const TranslationResult& r, const WordPlace& place, const QDat
     return id;
 }
 
-bool WordLog::fillMeaning(int wordId, const TranslationResult& r)
+int WordLog::fillMissingMeanings(const std::function<TranslationResult(const QString& text, const QString& language)>& meaningOf)
+{
+    if (!isOpen() || !meaningOf) return 0;
+    QList<QPair<int, QPair<QString, QString>>> empty;   // id, (text, language)
+    QSqlQuery q(QSqlDatabase::database(m_connection));
+    if (q.exec(QStringLiteral("SELECT id, text, language FROM words WHERE passage=0 AND translation='' AND edited=0")))
+        while (q.next()) empty.append({q.value(0).toInt(), {q.value(1).toString(), q.value(2).toString()}});
+    int filled = 0;
+    for (const auto& [id, word] : empty) {
+        const TranslationResult r = meaningOf(word.first, word.second);
+        if (!r.translation.trimmed().isEmpty() && fillMeaning(id, r, false)) ++filled;
+    }
+    return filled;
+}
+
+bool WordLog::fillMeaning(int wordId, const TranslationResult& r, bool countsAsLookup)
 {
     if (!isOpen() || wordId <= 0 || r.translation.trimmed().isEmpty()) return false;
     const WordEntry w = word(wordId);
     if (w.id == 0 || w.edited) return false;
     QSqlQuery q(QSqlDatabase::database(m_connection));
-    q.prepare(QStringLiteral("UPDATE words SET translation=?, alternatives=?, part_of_speech=?, definition=?, note=?, lookups=lookups+1, "
-                             "sentence_translation=CASE WHEN ?='' THEN sentence_translation ELSE ? END, meaning_language=? WHERE id=?"));
+    q.prepare(QStringLiteral("UPDATE words SET translation=?, alternatives=?, part_of_speech=?, definition=?, note=?, lookups=lookups+%1, "
+                             "sentence_translation=CASE WHEN ?='' THEN sentence_translation ELSE ? END, meaning_language=? WHERE id=?")
+                  .arg(countsAsLookup ? 1 : 0));
     q.addBindValue(bindable(r.translation.trimmed()));
     q.addBindValue(bindable(QString::fromUtf8(QJsonDocument(QJsonArray::fromStringList(r.alternatives)).toJson(QJsonDocument::Compact))));
     q.addBindValue(bindable(r.partOfSpeech));

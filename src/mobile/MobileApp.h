@@ -731,6 +731,7 @@ private:
     core::Position m_syncedTarget{-1, 0};
     std::function<void(const QUrl&)> m_openBrowser;
     QVariantMap m_lookup;
+    core::TranslationResult m_lastLookupResult;   // the last word's answer, for a highlight of it next (its meaning; Looked Up)
     QTextToSpeech* m_speech = nullptr;   // made on first use
     // The phone's voices, read once ({name, language code, territory}); see voicesRevision.
     struct VoiceInfo {

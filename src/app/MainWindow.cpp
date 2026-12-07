@@ -123,7 +123,19 @@ MainWindow::MainWindow(Settings& settings, core::Library* library, bool interact
         core::WordLog::setLemmatizer([translator](const QString& word, const QString& language) {
             return translator ? translator->offlineMeaning(word, language).lemma : QString();
         });
-        QTimer::singleShot(1500, this, [this] { if (m_words) m_words->mergeSameWords(); });
+        QTimer::singleShot(1500, this, [this] {
+            if (!m_words) return;
+            m_words->mergeSameWords();
+            // Words with no meaning yet that the dictionary knows now ("se enfurece": enfurecer; the owner's report,
+            // 2026-12-07).
+            QPointer<core::TranslationService> t(m_translator);
+            if (m_words->fillMissingMeanings([t](const QString& text, const QString& language) {
+                    return t ? t->offlineMeaning(text, language) : core::TranslationResult();
+                }) > 0) {
+                m_practice->refresh();
+                m_practiceSide->refresh();
+            }
+        });
     }
     m_reader->setWordLog(m_words.get());
     m_reader->setOfflineTranslator(m_offline);

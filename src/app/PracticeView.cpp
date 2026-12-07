@@ -1098,6 +1098,8 @@ void PracticeView::showDictionary(QTreeWidgetItem* it)
     const core::WordEntry w = m_log->word(it->data(0, Qt::UserRole).toInt());
     if (!w.id) return;
     if (!m_dictCard) {
+        // Clicks anywhere in the window, and Esc, close it (eventFilter).
+        qApp->installEventFilter(this);
         m_dictCard = new DictionaryPopup(this);
         connect(m_dictCard, &DictionaryPopup::speakRequested, this, &PracticeView::speakRequested);
         connect(m_dictCard, &DictionaryPopup::settingsRequested, this, &PracticeView::translationSettingsRequested);
@@ -1352,6 +1354,7 @@ int PracticeView::listRowsPerPage() const
 
 void PracticeView::showListPage(int page)
 {
+    if (m_dictCard) m_dictCard->hide();   // its row may be on another page now
     const int n = int(m_listEntries.size());
     int per = listRowsPerPage();
     m_listPages = qMax(1, (n + per - 1) / per);
@@ -1605,6 +1608,7 @@ void PracticeView::setPageRange(int spine, int start, int end)
 
 void PracticeView::refresh()
 {
+    if (m_dictCard) m_dictCard->hide();
     if (page() == StartPage) showStart();
     else if (page() == ListPage) {
         if (m_listBook->property("chooseOpen").toBool()) showList();
@@ -1629,6 +1633,22 @@ QStringList PracticeView::listWords() const
 
 bool PracticeView::eventFilter(QObject* o, QEvent* e)
 {
+    // The Dictionary card over the Word List closes on a click anywhere else, or Esc, as the reader's does (the owner's
+    // report, 2026-12-07: it wouldn't go away).
+    if (m_dictCard && m_dictCard->isVisible()) {
+        if (e->type() == QEvent::MouseButtonPress) {
+            // Where the click is, not which widget has it: a click on the card it doesn't take goes on to its parent.
+            auto* w = qobject_cast<QWidget*>(o);
+            const QPoint at = m_dictCard->mapFromGlobal(static_cast<QMouseEvent*>(e)->globalPosition().toPoint());
+            if (w && w->window() == window() && !m_dictCard->rect().contains(at)) m_dictCard->hide();
+        } else if (e->type() == QEvent::KeyPress && static_cast<QKeyEvent*>(e)->key() == Qt::Key_Escape) {
+            auto* w = qobject_cast<QWidget*>(o);
+            if (w && w->window() == window()) {
+                m_dictCard->hide();
+                return true;
+            }
+        }
+    }
     if (m_list && o == m_list->viewport()) {
         if (e->type() == QEvent::Resize) {
             // Another height, another number of rows a page: the page that has the first word shown now. Only the

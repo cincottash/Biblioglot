@@ -379,7 +379,14 @@ MobileApp::MobileApp(const QString& dataFolder, QObject* parent) : QObject(paren
             return translator ? translator->offlineMeaning(word, language).lemma : QString();
         });
         QTimer::singleShot(1500, this, [this] {
-            if (m_words && m_words->mergeSameWords() > 0) emit wordsChanged();
+            if (!m_words) return;
+            int changed = m_words->mergeSameWords();
+            // Words with no meaning yet that the dictionary knows now ("se enfurece": enfurecer), as on the desktop.
+            QPointer<core::TranslationService> t(m_translator);
+            changed += m_words->fillMissingMeanings([t](const QString& text, const QString& language) {
+                return t ? t->offlineMeaning(text, language) : core::TranslationResult();
+            });
+            if (changed > 0) emit wordsChanged();
         });
     }
     m_translator->setCache(m_library.get());
@@ -2057,7 +2064,12 @@ void MobileApp::onTranslated(int id, const core::TranslationResult& r, const QSt
             place.chapter = chapterTitleAt(at);
             m_words->record(r, place);
             emit wordsChanged();
+        } else if (m_words && m_bookId && !explaining && !r.translation.isEmpty()) {
+            // Not added to the Word List, but counted when the word is there (Looked Up), as on the desktop (the
+            // owner's report, 2026-12-07).
+            if (m_words->countLookup(r, languageCode())) emit wordsChanged();
         }
+        if (!explaining && !r.translation.isEmpty()) m_lastLookupResult = r;   // its meaning, if it's highlighted next
     }
     if (!explaining) {
         // Both answers kept: after Ask Gemini, the same button shows the first one again (Show Original) and then
@@ -3272,7 +3284,10 @@ int MobileApp::highlight(QObject* object, const QString& color)
     if (c.id && !c.recolored && m_words && m_settings.practiceHighlights) {
         const QString text = core::vocabularyText(c.text);
         if (!text.isEmpty()) {
-            core::TranslationResult meaning = m_translator->offlineMeaning(text, languageCode());
+            // The meaning of the lookup just shown when it was of these words (highlighted from the sheet, or right
+            // after), and that lookup counts; else the offline dictionary's.
+            const bool fromLookup = !m_lastLookupResult.isEmpty() && m_lastLookupResult.text.simplified().compare(text, Qt::CaseInsensitive) == 0;
+            core::TranslationResult meaning = fromLookup ? m_lastLookupResult : m_translator->offlineMeaning(text, languageCode());
             meaning.text = text;
             core::WordPlace place;
             place.bookId = m_bookId;
@@ -3286,7 +3301,7 @@ int MobileApp::highlight(QObject* object, const QString& color)
             place.cfi = m_engine->cfiFor(at);
             if (const auto ix = m_engine->index()) place.pageLabel = ix->pageLabel(at);
             place.chapter = chapterTitleAt(at);
-            if (m_words->mark(meaning, place)) emit wordsChanged();
+            if (m_words->mark(meaning, place, QDateTime::currentDateTimeUtc(), fromLookup)) emit wordsChanged();
         }
     }
     // A color used (not one tapped again to take a highlight away) moves to the front of the dots.

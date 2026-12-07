@@ -77,9 +77,18 @@ public:
     // Logs a highlighted word without a lookup: `meaning` is the offline dictionary's answer, or has only `text`
     // (then the word waits for a meaning: practised Spanish -> English only, with a Look Up button on the card).
     // Not counted as a lookup; never replaces a meaning the word already has.
-    int mark(const TranslationResult& meaning, const WordPlace& place, const QDateTime& now = QDateTime::currentDateTimeUtc());
+    // `lookedUp`: the word was highlighted from its lookup (the card, or right after it): a new entry counts that
+    // lookup (the owner's report, 2026-12-07: words always looked up before highlighting showed 0 lookups).
+    int mark(const TranslationResult& meaning, const WordPlace& place, const QDateTime& now = QDateTime::currentDateTimeUtc(),
+             bool lookedUp = false);
+    // A lookup of a word already in the Word List, when lookups aren't added to it (Practice > Add Looked-Up Words
+    // off): counted on its entry. Returns the entry's id, 0 when the word isn't there.
+    int countLookup(const TranslationResult& r, const QString& language, const QDateTime& now = QDateTime::currentDateTimeUtc());
     // A lookup's answer for one entry (the Look Up button on a card): its meaning, unless edited by hand.
-    bool fillMeaning(int wordId, const TranslationResult& r);
+    bool fillMeaning(int wordId, const TranslationResult& r, bool countsAsLookup = true);
+    // The words with no meaning yet (highlighted where no dictionary knew them: "se enfurece"), given the meaning
+    // `meaningOf` finds now (the offline dictionary's), without counting a lookup. Returns how many got one.
+    int fillMissingMeanings(const std::function<TranslationResult(const QString& text, const QString& language)>& meaningOf);
     QList<WordEntry> words(int bookId = 0) const;   // newest first; 0: all books
     WordEntry word(int id) const;
     // A saved word with a meaning, found by how it was read ("tenía") or by its dictionary form ("tener"), in any
@@ -146,7 +155,7 @@ public:
 
 private:
     void setMatchKey(int wordId, const QString& language, const QString& key);
-    int save(const TranslationResult& r, const WordPlace& place, const QDateTime& now, bool lookup);
+    int save(const TranslationResult& r, const WordPlace& place, const QDateTime& now, bool lookup, bool lookedUp = false);
     PracticeCard ensureCard(int wordId, const QString& direction, const QDateTime& now);
     QString m_connection;
 };

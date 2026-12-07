@@ -1497,6 +1497,9 @@ void ReaderView::onTranslated(int id, const core::TranslationResult& r, const QS
     if (!r.isEmpty() && m_lookupKind != core::TranslationRequest::Kind::Explain && m_words && m_bookId && m_settings.practiceLookups) {
         m_words->record(r, wordPlace(m_lookupSpine, m_lookupStart, m_lookupEnd, m_lookupSentence));
         emit wordLogged();
+    } else if (!r.isEmpty() && m_lookupKind == core::TranslationRequest::Kind::Lookup && m_words && m_bookId) {
+        // Not added to the Word List, but counted when the word is there (Looked Up; the owner's report, 2026-12-07).
+        if (m_words->countLookup(r, languageCode())) emit wordLogged();
     }
 }
 
@@ -1576,12 +1579,14 @@ int ReaderView::markHighlightedWord(const QString& highlighted, int spine, int s
     // The meaning of the lookup just shown when it was of these words (highlighted from its card, or right after);
     // else the offline dictionary's when it has one, else none yet.
     core::TranslationResult meaning;
-    if (!m_lastLookupResult.isEmpty() && m_lastLookupResult.text.simplified().compare(text, Qt::CaseInsensitive) == 0)
+    const bool fromLookup = !m_lastLookupResult.isEmpty() && m_lastLookupResult.text.simplified().compare(text, Qt::CaseInsensitive) == 0;
+    if (fromLookup)
         meaning = m_lastLookupResult;
     else if (m_translator)
         meaning = m_translator->offlineMeaning(text, languageCode());
     meaning.text = text;
-    const int id = m_words->mark(meaning, wordPlace(spine, start, end, core::contextAround(sentence, text)));
+    // Highlighted from its lookup: a new entry counts that lookup (one already there counted it when looked up).
+    const int id = m_words->mark(meaning, wordPlace(spine, start, end, core::contextAround(sentence, text)), QDateTime::currentDateTimeUtc(), fromLookup);
     if (id) emit wordLogged();
     return id;
 }
