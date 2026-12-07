@@ -399,6 +399,8 @@ private:
     QToolButton* m_spreadButton;
     QToolButton* m_practiceButton;
     PracticePanel* m_practicePanel;
+    class QHBoxLayout* m_body = nullptr;   // the panels and the page, side by side
+    void placePractice();                  // on the page's left or right (Settings::practiceOnLeft)
     bool m_practiceMaximized = false;        // the panel over the whole page area (its Maximize button)
     void updatePracticePage();   // the pages showing, for the workspace's This Page
     void syncSpreadButton();

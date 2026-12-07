@@ -386,6 +386,10 @@ MobileApp::MobileApp(const QString& dataFolder, QObject* parent) : QObject(paren
             changed += m_words->fillMissingMeanings([t](const QString& text, const QString& language) {
                 return t ? t->offlineMeaning(text, language) : core::TranslationResult();
             });
+            // Once: Looked Up at least as many times as each word is highlighted, as on the desktop (the counts
+            // before kept in the data folder).
+            changed += qMax(0, m_words->lookupsFromHighlights(QDir(m_folder).filePath(
+                                   QStringLiteral("word-list-lookups-before-%1.tsv").arg(QDate::currentDate().toString(Qt::ISODate)))));
             if (changed > 0) emit wordsChanged();
         });
     }
@@ -2557,6 +2561,7 @@ QVariantMap MobileApp::options() const
             {QStringLiteral("tapSelectsWord"), s.tapSelectsWord},
             {QStringLiteral("lookupSheetPct"), s.lookupSheetPct},
             {QStringLiteral("practiceDockPct"), s.practiceDockPct},
+            {QStringLiteral("practiceOnLeft"), s.practiceOnLeft},
             {QStringLiteral("translateEngine"), s.practiceTranslateEngine},
             {QStringLiteral("practiceSentenceFront"), s.practiceSentenceFront},
             {QStringLiteral("practicePassages"), s.practicePassages},
@@ -2746,6 +2751,7 @@ void MobileApp::setOption(const QString& key, const QVariant& value)
     else if (key == QLatin1String("tapSelectsWord")) s.tapSelectsWord = value.toBool();
     else if (key == QLatin1String("lookupSheetPct")) s.lookupSheetPct = value.toInt() <= 0 ? 0 : qBound(20, value.toInt(), 92);
     else if (key == QLatin1String("practiceDockPct")) s.practiceDockPct = qBound(20, value.toInt(), 80);
+    else if (key == QLatin1String("practiceOnLeft")) s.practiceOnLeft = value.toBool();
     else if (key == QLatin1String("translateEngine")) s.practiceTranslateEngine = value.toString();
     else if (key == QLatin1String("practiceSentenceFront")) s.practiceSentenceFront = value.toBool();
     else if (key == QLatin1String("practicePassages")) s.practicePassages = value.toBool();

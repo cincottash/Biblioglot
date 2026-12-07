@@ -61,18 +61,23 @@ Page {
     // Practice's height under the book, as last dragged (half the screen at first).
     readonly property real dockHeight: Math.round(height * Math.max(20, Math.min(80, app ? (app.options.practiceDockPct || 50) : 50)) / 100)
 
+    // Practice on the other side (the owner's request, 2026-12-07, as on the desktop): on a wide screen on the book's
+    // left, upright above it.
+    readonly property bool dockFirst: app ? app.options.practiceOnLeft === true : false
+
     BookPage {
         id: book
         objectName: "bookPage"
         anchors.top: parent.top
-        anchors.left: parent.left
-        anchors.right: practiceDock.visible && reader.wide ? practiceDock.left
+        anchors.topMargin: !reader.wide && practiceDock.visible && reader.dockFirst ? reader.dockHeight : 0
+        anchors.left: practiceDock.visible && reader.wide && reader.dockFirst ? practiceDock.right : parent.left
+        anchors.right: practiceDock.visible && reader.wide && !reader.dockFirst ? practiceDock.left
                        : alongsidePanel.visible && reader.wide ? alongsidePanel.left : parent.right
         // Under the book: Practice at the height it was last left at (not the one being dragged: the page is laid out
         // again only when the finger lifts), and English Alongside.
         anchors.bottom: footer.top
         anchors.bottomMargin: reader.wide ? 0
-                              : (practiceDock.visible ? reader.dockHeight : 0) + (alongsidePanel.visible ? alongsidePanel.height : 0)
+                              : (practiceDock.visible && !reader.dockFirst ? reader.dockHeight : 0) + (alongsidePanel.visible ? alongsidePanel.height : 0)
         app: reader.app
         steady: reader.selecting
         onPositionChanged: reader.app.pageMoved(book)
@@ -183,14 +188,25 @@ Page {
         objectName: "practiceDock"
         visible: reader.practiceShown
         color: reader.theme.bg
-        anchors.right: parent.right
-        anchors.bottom: alongsidePanel.visible && !reader.wide ? alongsidePanel.top : footer.top
+        // On the book's right (or left), or under it (or above it): Settings' practiceOnLeft. Placed by x and y, not by
+        // anchors switched from one edge to the other: for a moment both edges held it, it stretched to the full height
+        // and kept that height (its height binding didn't run again).
+        x: reader.wide && !reader.dockFirst ? parent.width - width : 0
+        y: reader.wide || reader.dockFirst ? 0 : (alongsidePanel.visible ? alongsidePanel.y : footer.y) - height
         width: reader.wide ? Math.min(420, parent.width * 0.45) : parent.width
         height: reader.wide ? parent.height - footer.height : (dockResizer.dragHeight > 0 ? dockResizer.dragHeight : reader.dockHeight)
         z: 2
-        Rectangle { width: reader.wide ? 1 : parent.width; height: reader.wide ? parent.height : 1; color: reader.theme.line; z: 1 }
-        // Its top edge: drag up for more practice, down for more page (the owner's request, 2026-12-06). The page is
-        // laid out again for the new height when the finger lifts.
+        // The line between it and the book, on the book's side.
+        Rectangle {
+            x: reader.wide && reader.dockFirst ? parent.width - 1 : 0
+            y: !reader.wide && reader.dockFirst ? parent.height - 1 : 0
+            width: reader.wide ? 1 : parent.width
+            height: reader.wide ? parent.height : 1
+            color: reader.theme.line
+            z: 1
+        }
+        // Its edge facing the book: drag toward the book for more practice, away for more page (the owner's request,
+        // 2026-12-06). The page is laid out again for the new height when the finger lifts.
         MouseArea {
             id: dockResizer
             objectName: "practiceResizer"
@@ -198,8 +214,7 @@ Page {
             z: 3
             anchors.left: parent.left
             anchors.right: parent.right
-            anchors.top: parent.top
-            anchors.topMargin: -12
+            y: reader.dockFirst ? parent.height - 16 : -12
             height: 28
             preventStealing: true
             property real startY: 0
@@ -211,7 +226,8 @@ Page {
             }
             onPositionChanged: (mouse) => {
                 const dy = mapToItem(null, mouse.x, mouse.y).y - startY
-                dragHeight = Math.max(reader.height * 0.2, Math.min(reader.height * 0.8, startHeight - dy))
+                // Under the book its top edge is dragged (up: taller); above the book its bottom edge (down: taller).
+                dragHeight = Math.max(reader.height * 0.2, Math.min(reader.height * 0.8, startHeight + (reader.dockFirst ? dy : -dy)))
             }
             onReleased: {
                 const h = dragHeight
@@ -232,8 +248,10 @@ Page {
         Loader {
             id: dockLoader
             anchors.fill: parent
-            anchors.topMargin: reader.wide ? 0 : 1
-            anchors.leftMargin: reader.wide ? 1 : 0
+            anchors.topMargin: reader.wide || reader.dockFirst ? 0 : 1
+            anchors.bottomMargin: !reader.wide && reader.dockFirst ? 1 : 0
+            anchors.leftMargin: reader.wide && !reader.dockFirst ? 1 : 0
+            anchors.rightMargin: reader.wide && reader.dockFirst ? 1 : 0
             active: reader.practiceShown
             sourceComponent: WordsPage {
                 objectName: "dockedWords"

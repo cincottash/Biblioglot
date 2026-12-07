@@ -16,8 +16,10 @@ class ReadingLog {
 public:
     explicit ReadingLog(Library* library);
     bool isOpen() const;
-    // Adds to the book's totals for that day.
+    // Adds to the book's totals for that day (and the time to this hour of the day's).
     void add(int bookId, const QDate& day, int seconds, int pages, qint64 chars);
+    // Flashcards gone through that day (Next Card, a swipe on the phone): the dashboard's practice figures.
+    void addPractised(const QDate& day, int cards = 1);
 
 private:
     QString m_connection;

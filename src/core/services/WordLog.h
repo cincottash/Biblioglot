@@ -152,6 +152,12 @@ public:
     // up, the meaning and the star kept, each direction's card kept (the one practised more). After the app starts and
     // after a sync (another device's words). Returns how many entries were merged into others.
     int mergeSameWords();
+    // Once on each device (the owner's request, 2026-12-07): Looked Up was 0 for words looked up and highlighted
+    // while lookups weren't added to the Word List. Each word's count becomes at least how many times it is
+    // highlighted (in any book, matched as above: "los tobillos" counts for "tobillo"); a higher count stays. Before
+    // and after of every word changed go to `undoFile` (tab-separated). Returns how many words changed; -1 when done
+    // already. `force` runs it again (tests).
+    int lookupsFromHighlights(const QString& undoFile, bool force = false);
 
 private:
     void setMatchKey(int wordId, const QString& language, const QString& key);

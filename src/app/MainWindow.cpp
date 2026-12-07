@@ -129,9 +129,15 @@ MainWindow::MainWindow(Settings& settings, core::Library* library, bool interact
             // Words with no meaning yet that the dictionary knows now ("se enfurece": enfurecer; the owner's report,
             // 2026-12-07).
             QPointer<core::TranslationService> t(m_translator);
-            if (m_words->fillMissingMeanings([t](const QString& text, const QString& language) {
-                    return t ? t->offlineMeaning(text, language) : core::TranslationResult();
-                }) > 0) {
+            int changed = m_words->fillMissingMeanings([t](const QString& text, const QString& language) {
+                return t ? t->offlineMeaning(text, language) : core::TranslationResult();
+            });
+            // Once: Looked Up at least as many times as each word is highlighted (the owner's request, 2026-12-07),
+            // the counts before kept in the data folder.
+            changed += qMax(0, m_words->lookupsFromHighlights(
+                                   QDir(appdata::folder()).filePath(QStringLiteral("word-list-lookups-before-%1.tsv")
+                                                                        .arg(QDate::currentDate().toString(Qt::ISODate)))));
+            if (changed > 0) {
                 m_practice->refresh();
                 m_practiceSide->refresh();
             }
@@ -157,14 +163,17 @@ MainWindow::MainWindow(Settings& settings, core::Library* library, bool interact
         v->setDictionaries({m_definitionsEs, m_dictionaryEn, m_dictionary, m_dictionaryEnEs});
         connect(v, &PracticeView::speakRequested, m_reader, &ReaderView::speak);
         connect(v, &PracticeView::translationSettingsRequested, this, [this] { showSettings(SettingsDialog::TranslationTab); });
+        // Each flashcard gone through counts in Statistics (Flashcards Gone Through).
+        connect(v, &PracticeView::cardGoneThrough, this, [this] { core::ReadingLog(m_library).addPractised(QDate::currentDate()); });
     }
     m_start->setPracticeCount([this] { return m_words->count(); });
     m_stack->addWidget(m_start);
     m_stack->addWidget(m_reader);
     m_librarySearch = new LibrarySearchView(m_library);
     m_stack->addWidget(m_librarySearch);
-    m_statistics = new StatisticsView(m_library);
+    m_statistics = new StatisticsView(m_library, m_settings);
     m_stack->addWidget(m_statistics);
+    connect(m_statistics, &StatisticsView::settingsChanged, this, &MainWindow::saveSettingsSoon);
     m_stack->setCurrentWidget(m_start);   // the library first, whatever order the screens were added in
     // The screens, and the Getting Started guide beside them on the right when it is open.
     m_body = new QWidget;

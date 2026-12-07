@@ -17,7 +17,7 @@ namespace core {
 
 namespace {
 
-constexpr int kSchemaVersion = 15;
+constexpr int kSchemaVersion = 17;
 
 QString nowIso() { return QDateTime::currentDateTimeUtc().toString(Qt::ISODate); }
 
@@ -251,6 +251,19 @@ bool Library::open(const QString& databaseFile, QString* error)
                  " language TEXT NOT NULL, norm TEXT NOT NULL)"))
             return false;
         if (!run("CREATE INDEX IF NOT EXISTS word_norms_norm ON word_norms(language, norm)")) return false;
+    }
+    if (version < 16) {
+        // What this device has done once (a one-time correction, as WordLog::lookupsFromHighlights), by name. Its own,
+        // never synced.
+        if (!run("CREATE TABLE IF NOT EXISTS local_state (key TEXT PRIMARY KEY, value TEXT NOT NULL DEFAULT '')")) return false;
+    }
+    if (version < 17) {
+        // The statistics dashboard (the owner's request, 2026-12-07), from now on, on this device: the reading time by
+        // hour of the day, and the flashcards gone through each day (practice no longer rates them).
+        if (!run("CREATE TABLE IF NOT EXISTS reading_hours (day TEXT NOT NULL, hour INTEGER NOT NULL, seconds INTEGER NOT NULL DEFAULT 0,"
+                 " PRIMARY KEY (day, hour))"))
+            return false;
+        if (!run("CREATE TABLE IF NOT EXISTS practice_log (day TEXT PRIMARY KEY, cards INTEGER NOT NULL DEFAULT 0)")) return false;
     }
     if (version < kSchemaVersion) q.exec(QStringLiteral("PRAGMA user_version=%1").arg(kSchemaVersion));
     sync::resetApplying(db);

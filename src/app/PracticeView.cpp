@@ -435,6 +435,10 @@ QWidget* PracticeView::buildCard()
     card->setMinimumWidth(360);
     card->setMaximumWidth(620);
     m_cardFrame = card;
+    // A click anywhere on it (not only Show Answer) turns it over, and again back (the owner's request, 2026-12-07;
+    // as a tap on the phone).
+    card->installEventFilter(this);
+    card->setCursor(Qt::PointingHandCursor);
     row->addWidget(card, 6);
     row->addStretch(1);
     outer->addLayout(row);
@@ -506,26 +510,24 @@ QWidget* PracticeView::buildCard()
     back->addWidget(m_backSource);
     lay->addWidget(m_backBox);
 
+    // After the answer: the card before or the next one, nothing rated (the owner's request, 2026-12-07: no Again /
+    // Hard / Good / Easy; as on the phone, where cards are swiped through).
     m_rateRow = new QWidget;
-    auto* rates = new QHBoxLayout(m_rateRow);
-    rates->setContentsMargins(0, 8, 0, 0);
-    const QString names[4] = {tr("Again"), tr("Hard"), tr("Good"), tr("Easy")};
-    const char* ids[4] = {"rateAgain", "rateHard", "rateGood", "rateEasy"};
-    for (int i = 0; i < 4; ++i) {
-        auto* box = new QVBoxLayout;
-        box->setSpacing(2);
-        m_rate[i] = new QPushButton(names[i]);
-        m_rate[i]->setCursor(Qt::PointingHandCursor);
-        m_rate[i]->setToolTip(tr("Key %1").arg(i + 1));
-        m_rate[i]->setProperty("testId", ids[i]);
-        m_rateWhen[i] = wrapLabel((QByteArray(ids[i]) + "When").constData(), "Muted");
-        m_rateWhen[i]->setAlignment(Qt::AlignCenter);
-        m_rateWhen[i]->setStyleSheet(QStringLiteral("font-size: 11px;"));
-        box->addWidget(m_rate[i]);
-        box->addWidget(m_rateWhen[i]);
-        rates->addLayout(box);
-        connect(m_rate[i], &QPushButton::clicked, this, [this, i] { rate(Rating(i + 1)); });
-    }
+    auto* nav = new QHBoxLayout(m_rateRow);
+    nav->setContentsMargins(0, 8, 0, 0);
+    m_previousCard = new QPushButton(tr("Previous Card"));
+    m_previousCard->setCursor(Qt::PointingHandCursor);
+    m_previousCard->setToolTip(tr("Left arrow"));
+    m_previousCard->setProperty("testId", "previousCard");
+    m_nextCard = new QPushButton(tr("Next Card"));
+    m_nextCard->setObjectName(QStringLiteral("Suggested"));
+    m_nextCard->setCursor(Qt::PointingHandCursor);
+    m_nextCard->setToolTip(tr("Enter, Space or Right arrow"));
+    m_nextCard->setProperty("testId", "nextCard");
+    nav->addWidget(m_previousCard);
+    nav->addWidget(m_nextCard, 1);
+    connect(m_previousCard, &QPushButton::clicked, this, &PracticeView::previousCard);
+    connect(m_nextCard, &QPushButton::clicked, this, &PracticeView::nextCard);
     lay->addWidget(m_rateRow);
 
     outer->addStretch(2);
@@ -560,6 +562,7 @@ bool PracticeView::startSession()
         return false;
     }
     m_done = 0;
+    m_seen.clear();
     std::fill(std::begin(m_ratings), std::end(m_ratings), 0);
     m_tabPractice->setChecked(true);
     m_tabList->setChecked(false);
@@ -716,15 +719,41 @@ void PracticeView::revealAnswer()
 
 void PracticeView::updateRateButtons()
 {
-    const QDateTime t = now();
-    for (int i = 0; i < 4; ++i) {
-        const QDateTime due = m_scheduler.preview(m_card.memory, Rating(i + 1), t);
-        m_rateWhen[i]->hide();   // no due dates any more: every card is practised each time
-        Q_UNUSED(due);
-        const bool suggested = Rating(i + 1) == m_suggested;
-        m_rate[i]->setObjectName(suggested ? QStringLiteral("Suggested") : QString());
-        m_rate[i]->style()->polish(m_rate[i]);
-    }
+    m_previousCard->setEnabled(!m_seen.isEmpty());
+}
+
+void PracticeView::turnBack()
+{
+    // The front again (a second click on the card), as before the answer was shown.
+    if (!m_revealed || m_answer->isVisible()) return;
+    m_revealed = false;
+    m_backBox->hide();
+    m_rateRow->hide();
+    m_show->show();
+    setFocus();
+}
+
+void PracticeView::nextCard()
+{
+    // The next card, nothing rated; this one can be gone back to.
+    if (page() != CardPage || m_card.id == 0) return;
+    m_seen << m_card;
+    ++m_done;
+    emit cardGoneThrough();
+    m_answer->setReadOnly(false);
+    m_card = {};
+    showCard();
+}
+
+void PracticeView::previousCard()
+{
+    if (page() != CardPage || m_seen.isEmpty()) return;
+    if (m_card.id) m_queue.prepend(m_card);
+    m_queue.prepend(m_seen.takeLast());
+    if (m_done > 0) --m_done;
+    m_answer->setReadOnly(false);
+    m_card = {};
+    showCard();
 }
 
 void PracticeView::rate(Rating r)
@@ -744,10 +773,7 @@ void PracticeView::endSession()
     if (page() != CardPage) return;
     m_queue.clear();
     m_card = {};
-    QString text = m_done == 0 ? tr("No cards answered.") : tr("Done for now: %1.").arg(count(m_done, tr("card"), tr("cards")));
-    if (m_done > 0)
-        text += QLatin1Char('\n') + tr("Again %1 · Hard %2 · Good %3 · Easy %4")
-                                        .arg(m_ratings[1]).arg(m_ratings[2]).arg(m_ratings[3]).arg(m_ratings[4]);
+    const QString text = m_done == 0 ? tr("No cards answered.") : tr("Done for now: %1.").arg(count(m_done, tr("card"), tr("cards")));
     m_doneText->setText(text);
     m_pages->setCurrentIndex(DonePage);
     m_answer->setReadOnly(false);
@@ -1649,6 +1675,13 @@ bool PracticeView::eventFilter(QObject* o, QEvent* e)
             }
         }
     }
+    // A click on the card's own space (its labels pass the click on to it): turned over, or back.
+    if (o == m_cardFrame && e->type() == QEvent::MouseButtonPress && static_cast<QMouseEvent*>(e)->button() == Qt::LeftButton &&
+        page() == CardPage && m_card.id && !m_answer->isVisible()) {
+        if (!m_revealed) revealAnswer();
+        else turnBack();
+        return true;
+    }
     if (m_list && o == m_list->viewport()) {
         if (e->type() == QEvent::Resize) {
             // Another height, another number of rows a page: the page that has the first word shown now. Only the
@@ -1673,11 +1706,7 @@ bool PracticeView::eventFilter(QObject* o, QEvent* e)
         const int k = static_cast<QKeyEvent*>(e)->key();
         if (k == Qt::Key_Return || k == Qt::Key_Enter) {
             if (!m_revealed) checkTyped();
-            else rate(m_suggested);
-            return true;
-        }
-        if (m_revealed && k >= Qt::Key_1 && k <= Qt::Key_4) {
-            rate(Rating(k - Qt::Key_0));
+            else nextCard();
             return true;
         }
         if (k == Qt::Key_Escape) {
@@ -1700,12 +1729,12 @@ void PracticeView::keyPressEvent(QKeyEvent* e)
             revealAnswer();
             return;
         }
-        if (m_revealed && k >= Qt::Key_1 && k <= Qt::Key_4) {
-            rate(Rating(k - Qt::Key_0));
+        if (m_revealed && (k == Qt::Key_Space || k == Qt::Key_Return || k == Qt::Key_Enter || k == Qt::Key_Right)) {
+            nextCard();
             return;
         }
-        if (m_revealed && (k == Qt::Key_Space || k == Qt::Key_Return || k == Qt::Key_Enter)) {
-            rate(m_suggested);
+        if (k == Qt::Key_Left && !m_answer->hasFocus()) {
+            previousCard();
             return;
         }
     }

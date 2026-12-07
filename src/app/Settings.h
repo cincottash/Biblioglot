@@ -15,7 +15,10 @@ struct Settings {
     bool showNotebook = false;
     bool showBilingual = false;       // the English of the page in a panel on the right
     bool showPractice = false;        // the practice workspace on the right while reading
-    int practiceWidth = 480;          // its width, dragged at its left edge (px)
+    int practiceWidth = 480;          // its width, dragged at its inner edge (px)
+    // Practice on the page's left instead of its right (the owner's request, 2026-12-07); on the phone, on a wide
+    // screen on the left, upright above the book.
+    bool practiceOnLeft = false;
 
     // Reading
     Appearance look;                  // All Books; languages and books can override it (library database)
@@ -32,6 +35,13 @@ struct Settings {
     int pageTurnMs = 300;
     QString pageTurnMotion = QStringLiteral("smooth");
     bool pageTurnArrows = true;   // faint arrows at the page's sides (Text and Layout > Arrows at the Sides)
+
+    // The statistics dashboard (the owner's request, 2026-12-07), on both apps: the cards' order (ids; cards added
+    // in later versions go at the end), the ones hidden, how each is shown ("reading.time=line"), the ones made wide or
+    // narrow ("reading.time=1"), the days shown (0: all time) and whether the cards can be dragged.
+    QStringList statsOrder, statsHidden, statsStyles, statsWide;
+    int statsRangeDays = 30;
+    bool statsLocked = false;
 
     // Library
     bool libraryList = false;         // list view instead of covers

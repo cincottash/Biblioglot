@@ -99,6 +99,19 @@ Page {
             text: qsTr("Close")
             onClicked: words.closeRequested()
         }
+        // To the book's other side (the owner's request, 2026-12-07, as on the desktop): left or right on a wide
+        // screen, above or below the book upright.
+        IconButton {
+            objectName: "moveDockedWords"
+            visible: words.docked
+            anchors.right: parent.right
+            anchors.rightMargin: 52
+            anchors.verticalCenter: parent.verticalCenter
+            theme: words.theme
+            iconName: "swap"
+            text: qsTr("Move to the Other Side")
+            onClicked: words.app.setOption("practiceOnLeft", !(words.app.options.practiceOnLeft === true))
+        }
         ColumnLayout {
             anchors.fill: parent
             spacing: 0
@@ -117,7 +130,7 @@ Page {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 44
                 Layout.leftMargin: 12
-                Layout.rightMargin: words.docked ? 56 : 12   // docked: room for Close
+                Layout.rightMargin: words.docked ? 104 : 12   // docked: room for Move and Close
                 Layout.topMargin: words.docked ? 4 : 0
                 Layout.bottomMargin: 6
                 radius: 14

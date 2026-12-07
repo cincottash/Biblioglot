@@ -278,6 +278,14 @@ ReaderView::ReaderView(core::BookEngine* engine, core::Library* library, Setting
     m_practicePanel->hide();
     m_practicePanel->setProperty("testId", "practicePanel");
     body->addWidget(m_practicePanel);
+    m_body = body;
+    placePractice();
+    // To the page's other side, kept (the owner's request, 2026-12-07).
+    connect(m_practicePanel, &PracticePanel::sideRequested, this, [this] {
+        m_settings.practiceOnLeft = !m_settings.practiceOnLeft;
+        placePractice();
+        emit appearanceChanged();   // the settings file needs saving
+    });
     connect(m_practicePanel, &PracticePanel::closeRequested, this, [this] {
         setPracticeVisible(false);
         m_pages->setFocus();
@@ -2225,6 +2233,15 @@ void ReaderView::setBilingualVisible(bool on)
 // ---------------------------------------------------------------- the practice workspace
 
 void ReaderView::setPracticeView(PracticeView* view) { m_practicePanel->setView(view); }
+
+void ReaderView::placePractice()
+{
+    // Practice on the page's left (after the contents or search panel) or on its right.
+    if (!m_body) return;
+    m_body->removeWidget(m_practicePanel);
+    m_body->insertWidget(m_settings.practiceOnLeft ? m_body->indexOf(m_pages) : m_body->count(), m_practicePanel);
+    m_practicePanel->setOnLeft(m_settings.practiceOnLeft);
+}
 
 void ReaderView::setInteractive(bool on)
 {

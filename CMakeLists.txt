@@ -131,6 +131,7 @@ add_library(freereader_core STATIC
     src/core/services/BookSearch.cpp
     src/core/services/LibrarySearch.cpp
     src/core/services/Statistics.cpp
+    src/core/services/Dashboard.cpp
     src/core/services/KindleImport.cpp
     src/core/services/KindleApply.cpp
     src/core/services/Sync.cpp

@@ -3,6 +3,8 @@
 #include <random>
 #include <QRandomGenerator>
 
+#include "Annotations.h"
+#include "Highlighting.h"
 #include "Library.h"
 #include "core/translate/Translation.h"
 
@@ -174,7 +176,8 @@ namespace {
 // offline dictionary's for a single word, or the word itself ("los tobillos" -> "tobillo").
 QString dictionaryForm(const QString& text, const QString& lemma, const QString& language)
 {
-    static const QRegularExpression around(QStringLiteral("^[\\p{P}\\s]+|[\\p{P}\\s]+$"));
+    // Stops, commas, quotes, dashes, ¿ and ¡ at either end; brackets stay ("(se) ir", an answer's "L(artes)").
+    static const QRegularExpression around(QStringLiteral("^[\\p{Po}\\p{Pd}\\p{Pi}\\p{Pf}\\s]+|[\\p{Po}\\p{Pd}\\p{Pi}\\p{Pf}\\s]+$"));
     QString base = practice::withoutArticle((lemma.simplified().isEmpty() ? text : lemma).simplified(), language);
     base.remove(around);
     if (lemma.simplified().isEmpty() && !base.contains(QLatin1Char(' ')) && lemmatizer()) {
@@ -320,6 +323,65 @@ int WordLog::mergeSameWords()
     }
     db.commit();   // the keys and the merges together (one transaction, begun with the keys)
     return merged;
+}
+
+int WordLog::lookupsFromHighlights(const QString& undoFile, bool force)
+{
+    if (!isOpen()) return 0;
+    QSqlDatabase db = QSqlDatabase::database(m_connection);
+    QSqlQuery q(db);
+    const QString flag = QStringLiteral("lookups_from_highlights");
+    if (!force && q.exec(QStringLiteral("SELECT 1 FROM local_state WHERE key='%1'").arg(flag)) && q.next()) return -1;
+    // The words' keys first (words saved before the keys existed get them here too).
+    mergeSameWords();
+    // How many times each word is highlighted: every highlight of a word or short phrase, in its book's language.
+    QHash<QString, int> times;   // language + '|' + matching key
+    if (q.exec(QStringLiteral("SELECT a.text, b.language FROM annotations a JOIN books b ON b.id=a.book_id WHERE a.kind=%1")
+                   .arg(int(Annotation::Highlight))))
+        while (q.next()) {
+            const QString text = vocabularyText(q.value(0).toString());
+            if (text.isEmpty()) continue;
+            const QString language = q.value(1).toString().section(QLatin1Char('-'), 0, 0).toLower();
+            const QString key = matchKey(text, QString(), language);
+            if (!key.isEmpty()) ++times[language + QLatin1Char('|') + key];
+        }
+    struct Change {
+        int id;
+        QString key, text;
+        int before, after;
+    };
+    QList<Change> changes;
+    if (q.exec(QStringLiteral("SELECT w.id, w.word_key, w.text, w.lookups, w.language, n.norm FROM words w JOIN word_norms n ON n.word_id=w.id "
+                              "WHERE w.passage=0")))
+        while (q.next()) {
+            const int count = times.value(q.value(4).toString() + QLatin1Char('|') + q.value(5).toString());
+            if (count > q.value(3).toInt())
+                changes.append({q.value(0).toInt(), q.value(1).toString(), q.value(2).toString(), q.value(3).toInt(), count});
+        }
+    // The undo file, written before anything changes.
+    if (!changes.isEmpty() && !undoFile.isEmpty()) {
+        QSaveFile out(undoFile);
+        if (!out.open(QIODevice::WriteOnly | QIODevice::Text)) return 0;
+        out.write("word_id\tword_key\ttext\tlookups_before\tlookups_after\n");
+        for (const Change& c : changes)
+            out.write(QStringLiteral("%1\t%2\t%3\t%4\t%5\n").arg(c.id).arg(c.key, c.text).arg(c.before).arg(c.after).toUtf8());
+        if (!out.commit()) return 0;
+    }
+    db.transaction();
+    for (const Change& c : changes) {
+        QSqlQuery u(db);
+        u.prepare(QStringLiteral("UPDATE words SET lookups=? WHERE id=?"));
+        u.addBindValue(c.after);
+        u.addBindValue(c.id);
+        u.exec();
+    }
+    QSqlQuery f(db);
+    f.prepare(QStringLiteral("INSERT OR REPLACE INTO local_state (key, value) VALUES (?, ?)"));
+    f.addBindValue(flag);
+    f.addBindValue(QDateTime::currentDateTimeUtc().toString(Qt::ISODate));
+    f.exec();
+    db.commit();
+    return int(changes.size());
 }
 
 int WordLog::save(const TranslationResult& r, const WordPlace& place, const QDateTime& now, bool lookup, bool lookedUp)
