@@ -214,7 +214,7 @@ void TranslationService::next(int id, const TranslationRequest& request, size_t 
                 if (online)
                     self->logProblem(name, QStringLiteral("%1 after %2 s%3").arg(failureText(f == TranslationFailure::None ? TranslationFailure::Failed : f))
                                                .arg(took.elapsed() / 1000.0, 0, 'f', 1)
-                                               .arg(detail.isEmpty() ? QString() : QStringLiteral(" (") + detail.left(300) + QLatin1Char(')')));
+                                               .arg(detail.isEmpty() ? QString() : QStringLiteral(" (") + detail.left(700) + QLatin1Char(')')));
             }
             if (state->done && !*gaveUp) return;   // its deadline passed: ended already (kept above for next time)
             if (*gaveUp) {

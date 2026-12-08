@@ -1483,6 +1483,7 @@
  "no answer within %1 seconds": "sin respuesta en %1 segundos",
  "no model loaded": "ningún modelo cargado",
  "no usable answer": "ninguna respuesta útil",
+ "busy at the moment, try again in a minute": "ocupado ahora mismo, vuelve a intentarlo en un minuto",
  "not finished": "sin terminar",
  "not in the dictionary": "no está en el diccionario",
  "not reachable": "no se puede conectar",

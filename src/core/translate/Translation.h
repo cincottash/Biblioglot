@@ -70,6 +70,7 @@ enum class TranslationFailure {
     NoModel,         // LM Studio is running but has no model loaded
     NotFound,        // not in the offline dictionary
     Failed,          // anything else (bad answer, server error)
+    Busy,            // the service said it was busy, or held the question without answering (every try)
 };
 
 QString failureText(TranslationFailure f);
