@@ -169,6 +169,26 @@ int WordLog::countLookup(const TranslationResult& r, const QString& language, co
     u.addBindValue(bindable(iso(now)));
     u.addBindValue(bindable(id));
     if (!u.exec()) return 0;
+    if (place.bookId > 0 && place.spine >= 0) {
+        // Its latest place too, so Go to Word goes where it was looked up last, as the first of its Places (the
+        // sentence's English stays when the sentence is the same and the answer has none).
+        u.prepare(QStringLiteral("UPDATE words SET sentence_translation=CASE WHEN ?='' AND sentence=? THEN sentence_translation ELSE ? END, "
+                                 "sentence=?, book_id=?, book_title=?, spine=?, sel_start=?, sel_end=?, cfi=?, page_label=?, chapter=? WHERE id=?"));
+        u.addBindValue(bindable(r.inSentence));
+        u.addBindValue(bindable(place.sentence.simplified()));
+        u.addBindValue(bindable(r.inSentence));
+        u.addBindValue(bindable(place.sentence.simplified()));
+        u.addBindValue(bindable(place.bookId));
+        u.addBindValue(bindable(place.bookTitle));
+        u.addBindValue(bindable(place.spine));
+        u.addBindValue(bindable(place.start));
+        u.addBindValue(bindable(place.end));
+        u.addBindValue(bindable(place.cfi));
+        u.addBindValue(bindable(place.pageLabel));
+        u.addBindValue(bindable(place.chapter));
+        u.addBindValue(bindable(id));
+        u.exec();
+    }
     addPlace(id, place, now);
     return id;
 }

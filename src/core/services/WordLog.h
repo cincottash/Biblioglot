@@ -93,7 +93,8 @@ public:
     int mark(const TranslationResult& meaning, const WordPlace& place, const QDateTime& now = QDateTime::currentDateTimeUtc(),
              bool lookedUp = false);
     // A lookup of a word already in the Word List, when lookups aren't added to it (Practice > Add Looked-Up Words
-    // off): counted on its entry, and its place kept. Returns the entry's id, 0 when the word isn't there.
+    // off): counted on its entry, its place kept and made the latest (Go to Word). Returns the entry's id, 0 when the
+    // word isn't there.
     int countLookup(const TranslationResult& r, const QString& language, const QDateTime& now = QDateTime::currentDateTimeUtc(),
                     const WordPlace& place = WordPlace());
     // Every place the word was looked up or highlighted, the latest first (the most recent kMaxPlaces). Places are kept

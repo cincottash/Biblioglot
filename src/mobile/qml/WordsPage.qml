@@ -54,6 +54,7 @@ Page {
         objectName: "wordMenu"
         property int wordId: 0
         property string meaning: ""
+        property string headword: ""
         property int lookups: 0
         property var places: []
         onAboutToShow: places = words.app.wordPlaces(wordId)
@@ -100,7 +101,8 @@ Page {
         anchors.centerIn: parent
         width: parent.width - 32
         modal: true
-        title: qsTr("Places")
+        // The word, as the list behind the sheet is covered.
+        title: wordMenu.headword !== "" ? qsTr("Places: %1").arg(wordMenu.headword) : qsTr("Places")
         standardButtons: Dialog.Close
         // Looked up before every place was kept: those lookups' places are unknown.
         readonly property int counted: wordMenu.places.reduce(function(sum, p) { return sum + p.times }, 0)
@@ -658,6 +660,7 @@ Page {
                     onClicked: {
                         wordMenu.wordId = entry.modelData.id
                         wordMenu.meaning = entry.modelData.translation
+                        wordMenu.headword = entry.modelData.headword
                         wordMenu.lookups = entry.modelData.lookups
                         wordMenu.popup()
                     }
