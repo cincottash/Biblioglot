@@ -653,6 +653,7 @@ Page {
                 required property var modelData
                 width: ListView.view.width
                 height: col.implicitHeight + 24
+                property bool open: false   // its other meanings showing
                 Rectangle { anchors.fill: parent; color: rowTap.pressed ? Qt.rgba(0.5, 0.5, 0.5, 0.15) : "transparent" }
                 MouseArea {
                     id: rowTap
@@ -688,6 +689,64 @@ Page {
                             text: qsTr("No Meaning Yet")
                             font.pixelSize: 12
                             color: words.theme.muted
+                        }
+                        // Its other meanings (the owner's request, 2026-12-08, as the desktop's "+N ▾"): opened here; a
+                        // tap on one shows it instead (kept over later lookups).
+                        Rectangle {
+                            objectName: "meaningsButton"
+                            visible: entry.modelData.alternatives.length > 0
+                            Layout.topMargin: 2
+                            Layout.preferredHeight: 26
+                            Layout.preferredWidth: chipText.implicitWidth + 20
+                            radius: 6
+                            color: "transparent"
+                            border.color: words.theme.line
+                            Label {
+                                id: chipText
+                                anchors.centerIn: parent
+                                text: "+" + entry.modelData.alternatives.length + (entry.open ? " ▴" : " ▾")
+                                font.pixelSize: 13
+                                color: words.theme.muted
+                            }
+                            MouseArea {
+                                anchors.fill: parent
+                                anchors.margins: -8   // a finger's size
+                                onClicked: entry.open = !entry.open
+                            }
+                        }
+                        ColumnLayout {
+                            objectName: "otherMeanings"
+                            Layout.fillWidth: true
+                            visible: entry.open
+                            spacing: 0
+                            Repeater {
+                                model: entry.open ? entry.modelData.alternatives : []
+                                delegate: ItemDelegate {
+                                    id: other
+                                    required property string modelData
+                                    required property int index
+                                    objectName: "otherMeaning" + index
+                                    Layout.fillWidth: true
+                                    implicitHeight: 42
+                                    leftPadding: 4
+                                    contentItem: Label {
+                                        text: "· " + other.modelData
+                                        font.family: words.theme.serif
+                                        font.pixelSize: words.theme.body
+                                        color: words.theme.fg
+                                        elide: Text.ElideRight
+                                        verticalAlignment: Text.AlignVCenter
+                                    }
+                                    onClicked: words.app.chooseWordMeaning(entry.modelData.id, other.modelData)
+                                }
+                            }
+                            Label {
+                                Layout.fillWidth: true
+                                text: qsTr("Tap a meaning to show it instead.")
+                                wrapMode: Text.Wrap
+                                font.pixelSize: 12
+                                color: words.theme.muted
+                            }
                         }
                         Label {
                             Layout.fillWidth: true

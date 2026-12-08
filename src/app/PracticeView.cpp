@@ -37,7 +37,9 @@
 #include <QSpinBox>
 #include <QStackedWidget>
 #include <QStandardPaths>
+#include <QPainter>
 #include <QStyle>
+#include <QStyledItemDelegate>
 #include <QToolButton>
 #include <QTreeWidget>
 #include <QVBoxLayout>
@@ -50,6 +52,55 @@ using core::practice::Rating;
 namespace {
 
 const char* kDirections[4] = {"recognize", "recall", "definition", "cloze"};
+
+// The Word List's other meanings (the owner's request, 2026-12-08: "the ability to show multiple meanings in the
+// wordlist page, some sort of dropdown to see alternate meanings"): a small "+2 ▾" button at the right of the Meaning
+// cell, opening the word's meanings to choose from.
+constexpr int kMeaningsRole = Qt::UserRole + 1;   // how many other meanings the row's word has
+QString meaningsChipText(int count) { return QStringLiteral("+%1 ▾").arg(count); }
+int meaningsChipWidth(const QFontMetrics& fm, int count) { return fm.horizontalAdvance(meaningsChipText(count)) + 16; }
+// Where the button is in a cell.
+QRect meaningsChipRect(const QRect& cell, const QFontMetrics& fm, int count)
+{
+    const int w = meaningsChipWidth(fm, count) - 6;
+    const int h = qMin(cell.height() - 4, fm.height() + 4);
+    return QRect(cell.right() - w - 3, cell.center().y() - h / 2 + 1, w, h);
+}
+
+// The Meaning cell: its text, ended before the button when the word has other meanings.
+class MeaningDelegate : public QStyledItemDelegate {
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+    void paint(QPainter* p, const QStyleOptionViewItem& option, const QModelIndex& index) const override
+    {
+        const int count = index.data(kMeaningsRole).toInt();
+        if (count <= 0) {
+            QStyledItemDelegate::paint(p, option, index);
+            return;
+        }
+        QStyleOptionViewItem opt = option;
+        initStyleOption(&opt, index);
+        const QFontMetrics fm(opt.font);
+        const QRect chip = meaningsChipRect(opt.rect, fm, count);
+        opt.text = fm.elidedText(opt.text, Qt::ElideRight, qMax(0, chip.left() - opt.rect.left() - 14));
+        const QWidget* w = opt.widget;
+        (w ? w->style() : QApplication::style())->drawControl(QStyle::CE_ItemViewItem, &opt, p, w);
+        const bool selected = opt.state & QStyle::State_Selected;
+        const QColor ink = opt.palette.color(selected ? QPalette::HighlightedText : QPalette::Text);
+        QColor line = ink, text = ink;
+        line.setAlpha(100);
+        text.setAlpha(selected ? 235 : 180);
+        p->save();
+        p->setRenderHint(QPainter::Antialiasing);
+        p->setPen(QPen(line, 1));
+        p->setBrush(Qt::NoBrush);
+        p->drawRoundedRect(QRectF(chip).adjusted(0.5, 0.5, -0.5, -0.5), 4, 4);
+        p->setPen(text);
+        p->setFont(opt.font);
+        p->drawText(chip, Qt::AlignCenter, meaningsChipText(count));
+        p->restore();
+    }
+};
 
 // Pages whose size is the page shown, not the largest page: the card (tall in the narrow workspace beside the book)
 // made the whole workspace, and so the window, taller than a 700 px screen while the start page showed.
@@ -885,6 +936,7 @@ QWidget* PracticeView::buildList()
     // to the word in the book: before, any cell opened an editor, which looked broken there (2026-11-25).
     m_list->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_list->setContextMenuPolicy(Qt::CustomContextMenu);
+    m_list->setItemDelegateForColumn(1, new MeaningDelegate(m_list));   // the other meanings' button (eventFilter)
     lay->addWidget(m_list, 1);
     // Pages, as many words on each as the list has room for, instead of a scroll bar easy to miss (the owner's
     // request, 2026-11-25: "there should be multiple pages ... if it doesn't fit all in one page").
@@ -1111,6 +1163,13 @@ QMenu* PracticeView::wordMenu(QTreeWidgetItem* it)
         note->setProperty("testId", "wordPlacesEarlier");
         note->setEnabled(false);
     }
+    // Its meanings to choose from, as its Meaning cell's button gives them.
+    QMenu* meanings = meaningsMenu(it, menu);
+    const int meaningCount = int(meanings->actions().size()) - 2;   // without the separator and Change Meaning…
+    meanings->setTitle(tr("Meanings (%1)").arg(qMax(0, meaningCount)));
+    meanings->menuAction()->setProperty("testId", "wordMeanings");
+    meanings->setEnabled(meaningCount > 1);
+    menu->addMenu(meanings);
     QAction* dictionary = add(tr("Dictionary"), "wordDictionary");
     QAction* change = add(tr("Change Meaning"), "wordChangeMeaning");
     QAction* copy = add(tr("Copy"), "wordCopy");
@@ -1145,6 +1204,59 @@ QMenu* PracticeView::wordMenuForRow(int row)
 {
     QTreeWidgetItem* it = m_list->topLevelItem(row);
     return it ? wordMenu(it) : nullptr;
+}
+
+QMenu* PracticeView::meaningsMenuForRow(int row)
+{
+    QTreeWidgetItem* it = m_list->topLevelItem(row);
+    return it ? meaningsMenu(it, this) : nullptr;
+}
+
+QRect PracticeView::meaningsButtonRect(int row) const
+{
+    QTreeWidgetItem* it = m_list->topLevelItem(row);
+    const int count = it ? it->data(1, kMeaningsRole).toInt() : 0;
+    if (count <= 0) return {};
+    return meaningsChipRect(m_list->visualItemRect(it).intersected(m_list->visualRect(m_list->indexFromItem(it, 1))), QFontMetrics(m_list->font()), count);
+}
+
+QTreeWidgetItem* PracticeView::meaningsButtonAt(const QPoint& at) const
+{
+    const QModelIndex index = m_list->indexAt(at);
+    if (!index.isValid() || index.column() != 1 || index.data(kMeaningsRole).toInt() <= 0) return nullptr;
+    QTreeWidgetItem* it = m_list->itemFromIndex(index);
+    return meaningsButtonRect(m_list->indexOfTopLevelItem(it)).contains(at) ? it : nullptr;
+}
+
+QMenu* PracticeView::meaningsMenu(QTreeWidgetItem* it, QWidget* parent)
+{
+    // Every meaning the word was given, the one shown first and ticked; another chosen is shown from now on (and kept
+    // over later lookups); Change Meaning… types one.
+    auto* menu = new QMenu(parent);
+    const int id = it->data(0, Qt::UserRole).toInt();
+    const core::WordEntry w = m_log->word(id);
+    QStringList all;
+    if (!w.translation.trimmed().isEmpty()) all << w.translation;
+    for (const QString& a : w.alternatives)
+        if (!a.trimmed().isEmpty() && !all.contains(a)) all << a;
+    for (const QString& meaning : std::as_const(all)) {
+        QAction* a = menu->addAction(meaning);
+        a->setCheckable(true);
+        a->setChecked(meaning == w.translation);
+        a->setProperty("testId", "wordMeaning");
+        connect(a, &QAction::triggered, this, [this, id, meaning] {
+            if (m_log->chooseMeaning(id, meaning)) fillList();
+        });
+    }
+    menu->addSeparator();
+    QAction* change = menu->addAction(tr("Change Meaning…"));
+    change->setProperty("testId", "wordMeaningsChange");
+    const QPersistentModelIndex row = m_list->indexFromItem(it);
+    connect(change, &QAction::triggered, this, [this, row] {
+        if (row.isValid())
+            if (QTreeWidgetItem* i = m_list->itemFromIndex(row)) m_list->editItem(i, 1);
+    });
+    return menu;
 }
 
 void PracticeView::showDictionaryForRow(int row) { showDictionary(m_list->topLevelItem(row)); }
@@ -1371,7 +1483,12 @@ void PracticeView::buildListRows(int first, int count)
         it->setData(0, Qt::UserRole, w.id);
         it->setFlags(it->flags() | Qt::ItemIsEditable);
         it->setToolTip(0, w.text == w.headword() ? w.sentence : tr("As read: %1\n%2").arg(w.text, w.sentence));
-        it->setToolTip(1, tr("Double-click to change the meaning."));
+        // Its other meanings: the button in the cell (MeaningDelegate), and all of them when the mouse rests on it.
+        it->setData(1, kMeaningsRole, int(w.alternatives.size()));
+        it->setToolTip(1, w.alternatives.isEmpty() ? tr("Double-click to change the meaning.")
+                                                   : tr("Also: %1\nClick +%2 to choose another meaning; double-click to change it.")
+                                                         .arg(w.alternatives.join(QStringLiteral(" · ")))
+                                                         .arg(w.alternatives.size()));
         if (m_keepSelected.contains(w.id)) it->setSelected(true);
         if (w.id == m_keepCurrent) m_list->setCurrentItem(it, 0, QItemSelectionModel::NoUpdate);
     }
@@ -1605,11 +1722,12 @@ QList<int> PracticeView::naturalColumnWidths() const
     for (const core::WordEntry& e : m_listEntries) {
         widen(0, wordLabel(e));
         widen(1, e.translation);
+        // The other meanings' button after it.
+        if (!e.alternatives.isEmpty()) want[1] = qMax(want[1], fm.horizontalAdvance(e.translation) + pad + meaningsChipWidth(fm, int(e.alternatives.size())));
         widen(2, e.bookTitle);
         widen(3, e.pageLabel);
     }
     widen(4, QStringLiteral("9999"));
-    widen(5, tr("In %1").arg(QStringLiteral("30 days")));
     const QList<int> most{260, 420, 260};   // word, meaning, book: longer ones end in "…"
     for (int c = 0; c < 3; ++c) want[c] = qMin(want[c], most[c]);
     return want;
@@ -1696,6 +1814,21 @@ bool PracticeView::eventFilter(QObject* o, QEvent* e)
         return true;
     }
     if (m_list && o == m_list->viewport()) {
+        // The other meanings' button in a Meaning cell: their list drops down under it (not a selection, not an edit).
+        if ((e->type() == QEvent::MouseButtonPress || e->type() == QEvent::MouseButtonDblClick) &&
+            static_cast<QMouseEvent*>(e)->button() == Qt::LeftButton) {
+            const QPoint at = static_cast<QMouseEvent*>(e)->position().toPoint();
+            if (QTreeWidgetItem* it = meaningsButtonAt(at)) {
+                if (e->type() == QEvent::MouseButtonPress) {
+                    const int row = m_list->indexOfTopLevelItem(it);
+                    m_meaningsShownRow = row;
+                    std::unique_ptr<QMenu> menu(meaningsMenu(it, this));
+                    const QRect button = meaningsButtonRect(row);
+                    if (m_interactive) menu->exec(m_list->viewport()->mapToGlobal(QPoint(button.left(), button.bottom() + 2)));
+                }
+                return true;
+            }
+        }
         if (e->type() == QEvent::Resize) {
             // Another height, another number of rows a page: the page that has the first word shown now. Only the
             // page numbers when the rows a page stay the same (a panel made wider or narrower).

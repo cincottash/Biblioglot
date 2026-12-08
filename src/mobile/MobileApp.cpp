@@ -2301,6 +2301,7 @@ QVariantList MobileApp::words() const
                            {QStringLiteral("page"), w.pageLabel},
                            {QStringLiteral("starred"), w.starred},
                            {QStringLiteral("lookups"), w.lookups},
+                           {QStringLiteral("alternatives"), w.alternatives},
                            {QStringLiteral("needsMeaning"), w.translation.isEmpty()}};
     }
     return out;
@@ -2330,6 +2331,16 @@ void MobileApp::showWordInBook(int id)
     }
     m_pendingWord = {w.bookId, w.spine, w.start, w.end, w.cfi};
     openBook(w.bookId);
+}
+
+bool MobileApp::chooseWordMeaning(int id, const QString& meaning)
+{
+    // One of the word's other meanings shown instead (the Word List's "+N ▾", as on the desktop).
+    if (!m_words || !m_words->chooseMeaning(id, meaning)) return false;
+    haptic(QStringLiteral("confirm"));
+    emit wordsChanged();
+    refreshPractice();
+    return true;
 }
 
 QVariantList MobileApp::wordPlaces(int id) const

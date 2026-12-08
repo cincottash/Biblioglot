@@ -109,6 +109,10 @@ public:
     int fillPlacesOnce();
     // A lookup's answer for one entry (the Look Up button on a card): its meaning, unless edited by hand.
     bool fillMeaning(int wordId, const TranslationResult& r, bool countsAsLookup = true);
+    // One of the word's other meanings (alternatives) made the one shown (the Word List's meanings drop-down; the
+    // owner's request, 2026-12-08): the one shown before goes first among the others. Kept as a choice (edited), so a
+    // later lookup doesn't replace it. False when it isn't one of the word's other meanings.
+    bool chooseMeaning(int wordId, const QString& meaning);
     // The words with no meaning yet (highlighted where no dictionary knew them: "se enfurece"), given the meaning
     // `meaningOf` finds now (the offline dictionary's), without counting a lookup. Returns how many got one.
     int fillMissingMeanings(const std::function<TranslationResult(const QString& text, const QString& language)>& meaningOf);

@@ -91,6 +91,12 @@ public:
     int listPageCount() const { return m_listPages; }
     // A word's right-click menu in the Word List (Go to Word, Change Meaning); the caller owns it (tests).
     class QMenu* wordMenuForRow(int row);
+    // A word's meanings to choose from (its Meaning cell's "+N ▾" button, and right-click > Meanings): the one shown
+    // ticked; another chosen becomes the one shown. The caller owns it (tests). The button's place in a row's cell
+    // (empty when the word has no other meanings), and the row whose button was last clicked (-1: none).
+    class QMenu* meaningsMenuForRow(int row);
+    QRect meaningsButtonRect(int row) const;
+    int meaningsShownRow() const { return m_meaningsShownRow; }
     // Dictionary (a word's right-click in the Word List, the owner's request, 2026-11-28): the word's card, as the
     // reader's Dictionary shows it: the book's language and the reader's (Flip), from the offline dictionaries, or
     // made from the meaning saved with it.
@@ -178,6 +184,9 @@ private:
     QString m_numbersMade;                   // what the page numbers showing were made for
     int m_wheel = 0;
     class QMenu* wordMenu(QTreeWidgetItem* it);
+    class QMenu* meaningsMenu(QTreeWidgetItem* it, QWidget* parent);
+    QTreeWidgetItem* meaningsButtonAt(const QPoint& at) const;
+    int m_meaningsShownRow = -1;
     void showDictionary(QTreeWidgetItem* it);
     QList<core::OfflineDictionary*> m_dictionaries;
     class DictionaryPopup* m_dictCard = nullptr;

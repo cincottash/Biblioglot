@@ -664,6 +664,24 @@ bool WordLog::fillMeaning(int wordId, const TranslationResult& r, bool countsAsL
     return true;
 }
 
+bool WordLog::chooseMeaning(int wordId, const QString& meaning)
+{
+    if (!isOpen() || wordId <= 0) return false;
+    const WordEntry w = word(wordId);
+    const QString chosen = meaning.trimmed();
+    if (w.id == 0 || chosen.isEmpty() || chosen == w.translation || !w.alternatives.contains(chosen)) return false;
+    QStringList others;
+    if (!w.translation.trimmed().isEmpty()) others << w.translation;
+    for (const QString& a : w.alternatives)
+        if (a != chosen && !others.contains(a)) others << a;
+    QSqlQuery q(QSqlDatabase::database(m_connection));
+    q.prepare(QStringLiteral("UPDATE words SET translation=?, alternatives=?, edited=1 WHERE id=?"));
+    q.addBindValue(bindable(chosen));
+    q.addBindValue(bindable(QString::fromUtf8(QJsonDocument(QJsonArray::fromStringList(others)).toJson(QJsonDocument::Compact))));
+    q.addBindValue(bindable(wordId));
+    return q.exec() && q.numRowsAffected() > 0;
+}
+
 QList<WordEntry> WordLog::words(int bookId) const
 {
     QList<WordEntry> out;
