@@ -8,6 +8,9 @@
 #include <QNetworkRequest>
 #include <QTimer>
 
+#include <algorithm>
+#include <memory>
+
 namespace core {
 
 namespace {
@@ -234,6 +237,17 @@ QUrl localOverride(const char* envVar)
 
 // ---------------------------------------------------------------- Gemini
 
+// One question's tries (kMaxTries): which model the next one asks, and what happened to each, for the problems file.
+struct GeminiProvider::Tries {
+    QElapsedTimer since;       // the first try
+    int count = 0;
+    bool onFallback = false;
+    bool noFallback = false;   // the other model isn't there, or its allowance is used up
+    bool simple = false;       // without the answer shape and the thinking level (a model that doesn't take them)
+    bool busy = false;         // Google said it was busy, or held the question
+    QStringList what;
+};
+
 GeminiProvider::GeminiProvider(QNetworkAccessManager* net, QObject* parent)
     : TranslationProvider(parent), m_net(new QNetworkAccessManager(this))
 {
@@ -248,23 +262,35 @@ void GeminiProvider::translate(const TranslationRequest& request, Done done)
         later(this, [done] { done({}, TranslationFailure::NotSetUp, {}); });
         return;
     }
-    send(request, std::move(done), false);
+    auto tries = std::make_shared<Tries>();
+    tries->since.start();
+    send(request, std::move(done), tries);
 }
 
-void GeminiProvider::send(const TranslationRequest& request, Done done, bool simple, bool retried)
+QString GeminiProvider::fallbackModel() const
+{
+    // Another generation of Flash-Lite ("gemini-flash-lite-latest" is the newest one, as "gemini-3.5-flash-lite").
+    return m_model == QLatin1String("gemini-3.1-flash-lite") ? QStringLiteral("gemini-flash-lite-latest")
+                                                             : QStringLiteral("gemini-3.1-flash-lite");
+}
+
+void GeminiProvider::send(const TranslationRequest& request, Done done, std::shared_ptr<Tries> tries)
 {
     // A while since the last request: its connection may have been closed by Google meanwhile; a new one costs a moment.
-    if (!m_lastUsed.isValid() || m_lastUsed.elapsed() > kIdleMs) m_net->clearConnectionCache();
+    if (m_busy == 0 && (!m_lastUsed.isValid() || m_lastUsed.elapsed() > kIdleMs)) m_net->clearConnectionCache();
     m_lastUsed.restart();
+    ++tries->count;
+    const QString model = tries->onFallback && !tries->noFallback ? fallbackModel() : m_model;
+    const bool paragraphs = request.kind == TranslationRequest::Kind::Paragraphs;
     QUrl url = m_base;
-    url.setPath(QStringLiteral("/v1beta/models/%1:generateContent").arg(m_model));
+    url.setPath(QStringLiteral("/v1beta/models/%1:generateContent").arg(model));
     QNetworkRequest req(url);
     req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
     req.setRawHeader("x-goog-api-key", m_key.toUtf8());
     req.setTransferTimeout(25000);
 
-    QJsonObject gen{{QStringLiteral("responseMimeType"), QStringLiteral("application/json")}, {QStringLiteral("maxOutputTokens"), request.kind == TranslationRequest::Kind::Paragraphs ? 8192 : 2048}};
-    if (!simple) {
+    QJsonObject gen{{QStringLiteral("responseMimeType"), QStringLiteral("application/json")}, {QStringLiteral("maxOutputTokens"), paragraphs ? 8192 : 2048}};
+    if (!tries->simple) {
         // A strict answer shape, and as little "thinking" as the model allows (faster, and it doesn't use up tokens).
         gen[QLatin1String("responseJsonSchema")] = ai::answerSchema(request);
         gen[QLatin1String("thinkingConfig")] = QJsonObject{{QStringLiteral("thinkingLevel"), QStringLiteral("minimal")}};
@@ -275,22 +301,81 @@ void GeminiProvider::send(const TranslationRequest& request, Done done, bool sim
                                                             {QStringLiteral("parts"), QJsonArray{QJsonObject{{QStringLiteral("text"), ai::userPrompt(request)}}}}}}},
         {QStringLiteral("generationConfig"), gen},
     };
-    QNetworkReply* reply = m_net->post(req, QJsonDocument(body).toJson(QJsonDocument::Compact));
-    connect(reply, &QNetworkReply::finished, this, [this, reply, request, done, simple, retried] {
+    const QByteArray payload = QJsonDocument(body).toJson(QJsonDocument::Compact);
+    ++m_busy;
+    QNetworkReply* reply = m_net->post(req, payload);
+    // What happened on the way, for the problems file when it fails: how much of the question went out, whether an
+    // answer began, how long it took. Never the text or the key.
+    struct Trace {
+        qint64 sent = 0, size = 0;
+        bool answerBegun = false, stalled = false;
+        QElapsedTimer took;
+    };
+    auto trace = std::make_shared<Trace>();
+    trace->size = payload.size();
+    trace->took.start();
+    connect(reply, &QNetworkReply::uploadProgress, this, [trace](qint64 sent, qint64) { trace->sent = std::max(trace->sent, sent); });
+    connect(reply, &QNetworkReply::metaDataChanged, this, [trace] { trace->answerBegun = true; });
+    // A question Google holds without beginning an answer: given up on and asked again (a page of paragraphs can take
+    // longer than kStallMs to begin: only the transfer timeout).
+    if (!paragraphs)
+        QTimer::singleShot(s_stallMs, reply, [reply, trace] {
+            if (trace->answerBegun || !reply->isRunning()) return;
+            trace->stalled = true;
+            reply->abort();
+        });
+    connect(reply, &QNetworkReply::finished, this, [this, reply, request, done, tries, trace, model, paragraphs] {
         reply->deleteLater();
+        --m_busy;
         m_lastUsed.restart();
         QByteArray raw;
         const QJsonObject o = readJson(reply, &raw);
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         const QString message = o.value(QLatin1String("error")).toObject().value(QLatin1String("message")).toString();
+        const QString secs = QString::number(trace->took.elapsed() / 1000.0, 'f', 1);
+        // Asks again (the other model in turn) when there is a try and time left; false when not.
+        auto again = [&](const QString& what, bool freshConnection, int pauseMs) {
+            tries->what << QStringLiteral("%1: %2").arg(model, what);
+            if (tries->count >= kMaxTries || tries->since.elapsed() >= (paragraphs ? kRetryWithinParagraphsMs : kRetryWithinMs)) return false;
+            if (!tries->noFallback) tries->onFallback = !tries->onFallback;
+            // A new connection: the one used may have been closed (never while another question is on its way: that
+            // would end it).
+            if (freshConnection && m_busy == 0) m_net->clearConnectionCache();
+            QTimer::singleShot(pauseMs, this, [this, request, done, tries] { send(request, done, tries); });
+            return true;
+        };
+        auto summary = [&] { return QStringLiteral("%1 tries in %2 s: %3").arg(tries->count).arg(tries->since.elapsed() / 1000.0, 0, 'f', 1).arg(tries->what.join(QStringLiteral("; "))); };
         if (status == 0 && isConnectionError(reply->error())) {
-            // Once more on a new connection: the one used may have been closed (a host not found won't come back).
-            if (!retried && reply->error() != QNetworkReply::HostNotFoundError) {
-                m_net->clearConnectionCache();
-                send(request, done, simple, true);
-                return;
+            if (trace->stalled) tries->busy = true;
+            const QString what = trace->stalled ? QStringLiteral("no answer begun within %1 s").arg(s_stallMs / 1000.0, 0, 'g', 3)
+                                                : QStringLiteral("%1 after %2 s; question sent: %3 of %4 bytes; %5")
+                                                      .arg(reply->errorString(), secs)
+                                                      .arg(trace->sent)
+                                                      .arg(trace->size)
+                                                      .arg(trace->answerBegun ? QStringLiteral("answer begun") : QStringLiteral("no answer begun"));
+            // A host not found won't come back (no internet).
+            if (reply->error() != QNetworkReply::HostNotFoundError) {
+                if (again(what, true, 0)) return;
+            } else {
+                tries->what << QStringLiteral("%1: %2").arg(model, what);
             }
-            done({}, TranslationFailure::Offline, reply->errorString());
+            done({}, tries->busy ? TranslationFailure::Busy : TranslationFailure::Offline, summary());
+            return;
+        }
+        if (model != m_model && (status == 404 || status == 429)) {
+            // The other model isn't there any more, or its allowance is used up: the chosen one only from now on (its
+            // own allowance isn't paused for this).
+            tries->noFallback = true;
+            if (again(QStringLiteral("HTTP %1 after %2 s").arg(status).arg(secs), false, 0)) return;
+            done({}, tries->busy ? TranslationFailure::Busy : TranslationFailure::Failed, summary());
+            return;
+        }
+        if (status == 500 || status == 502 || status == 503 || status == 504) {
+            // Busy at Google ("This model is currently experiencing high demand. Spikes in demand are usually
+            // temporary."): the other model in a moment.
+            tries->busy = true;
+            if (again(QStringLiteral("busy (HTTP %1) after %2 s").arg(status).arg(secs), false, 500)) return;
+            done({}, TranslationFailure::Busy, summary());
             return;
         }
         if (status == 429) {
@@ -303,9 +388,10 @@ void GeminiProvider::send(const TranslationRequest& request, Done done, bool sim
             done({}, TranslationFailure::BadKey, message);
             return;
         }
-        if (status == 400 && !simple) {
+        if (status == 400 && !tries->simple) {
             // An option this model doesn't take (the answer shape or thinking level): ask again without them.
-            send(request, done, true);
+            tries->simple = true;
+            send(request, done, tries);
             return;
         }
         if (status != 200) {

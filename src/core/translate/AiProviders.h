@@ -10,6 +10,8 @@
 #include <QPointer>
 #include <QUrl>
 
+#include <memory>
+
 class QNetworkAccessManager;
 class QNetworkReply;
 
@@ -52,12 +54,30 @@ public:
     // waited the whole timeout ("not reachable after 25.0 s" with the internet working: the owner's report, 2026-12-07).
     static constexpr qint64 kIdleMs = 60 * 1000;
 
+    // When Google is busy ("This model is currently experiencing high demand", HTTP 500/502/503/504), drops the
+    // connection, or holds a question without beginning an answer for kStallMs, the question is asked again at once,
+    // in turn of another model (its own room at Google) and the chosen one: up to kMaxTries in all, a new one only
+    // within kRetryWithinMs of the first (so the last ends before the lookup's deadline, 45 s). On 2026-12-08 every
+    // model answered "high demand" about one time in three, and held some questions until the connection dropped
+    // after about 24 s: Explain showed "Asking Gemini…" that long, and then failed (the owner's report).
+    static constexpr int kMaxTries = 4;
+    static constexpr int kStallMs = 15000;           // a word or an explanation: answers take 1 to 9 s
+    static constexpr qint64 kRetryWithinMs = 26000;
+    static constexpr qint64 kRetryWithinParagraphsMs = 60000;   // a page of paragraphs: its deadline is 120 s
+    // The model asked in turn with the chosen one when that one is busy.
+    QString fallbackModel() const;
+    static void setStallForTests(int ms) { s_stallMs = ms > 0 ? ms : kStallMs; }
+
 private:
-    void send(const TranslationRequest& request, Done done, bool simple, bool retried = false);
+    static inline int s_stallMs = kStallMs;
+    struct Tries;
+    void send(const TranslationRequest& request, Done done, std::shared_ptr<Tries> tries);
 
     // Gemini's own connections, not shared with Sync's uploads and downloads (a book going up doesn't hold them, and
-    // starting them fresh doesn't touch a transfer).
+    // starting them fresh doesn't touch a transfer). Started fresh only when none of its questions is on its way:
+    // that ends theirs.
     QNetworkAccessManager* m_net;
+    int m_busy = 0;   // questions on their way
     QElapsedTimer m_lastUsed;
     QString m_key;
     QString m_model = QString::fromLatin1(kDefaultModel);

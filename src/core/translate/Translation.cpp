@@ -83,6 +83,7 @@ QString failureText(TranslationFailure f)
     case TranslationFailure::NoModel: return QCoreApplication::translate("Translation", "no model loaded");
     case TranslationFailure::NotFound: return QCoreApplication::translate("Translation", "not in the dictionary");
     case TranslationFailure::Failed: return QCoreApplication::translate("Translation", "no usable answer");
+    case TranslationFailure::Busy: return QCoreApplication::translate("Translation", "busy at the moment, try again in a minute");
     }
     return {};
 }
