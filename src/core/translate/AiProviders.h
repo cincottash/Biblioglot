@@ -54,24 +54,40 @@ public:
     // waited the whole timeout ("not reachable after 25.0 s" with the internet working: the owner's report, 2026-12-07).
     static constexpr qint64 kIdleMs = 60 * 1000;
 
-    // When Google is busy ("This model is currently experiencing high demand", HTTP 500/502/503/504), drops the
-    // connection, or holds a question without beginning an answer for kStallMs, the question is asked again at once,
-    // in turn of another model (its own room at Google) and the chosen one: up to kMaxTries in all, a new one only
-    // within kRetryWithinMs of the first (so the last ends before the lookup's deadline, 45 s). On 2026-12-08 every
-    // model answered "high demand" about one time in three, and held some questions until the connection dropped
-    // after about 24 s: Explain showed "Asking Gemini…" that long, and then failed (the owner's report).
+    // Google busy. On 2026-12-08 every model answered "This model is currently experiencing high demand" about one
+    // time in three, and held some questions until the connection dropped after about 24 s: Explain showed "Asking
+    // Gemini…" that long, and then failed (the owner's report; then "it waits too long before trying another model").
+    // - A busy answer (HTTP 500/502/503/504) or a dropped connection: asked again at once, of another model (its own
+    //   room at Google; the same model only after a moment).
+    // - No answer yet after kHedgeExplainMs (an explanation) or kHedgeMs (a word or passage): the other model asked
+    //   alongside, and the first answer taken (the other try stopped). Answers take about 1 s for an explanation and
+    //   1 to 9 s for a word, so a slow answer on its way isn't thrown away.
+    // - A try with no answer begun after kStallMs: given up on, and asked again.
+    // Up to kMaxTries in all, at most two at a time; a new one only within kRetryWithinMs of the first, so the last
+    // ends before the lookup's deadline (45 s). A page of paragraphs only asks again, one try at a time.
     static constexpr int kMaxTries = 4;
-    static constexpr int kStallMs = 15000;           // a word or an explanation: answers take 1 to 9 s
+    static constexpr int kHedgeExplainMs = 3000;
+    static constexpr int kHedgeMs = 5000;
+    static constexpr int kStallMs = 15000;
     static constexpr qint64 kRetryWithinMs = 26000;
     static constexpr qint64 kRetryWithinParagraphsMs = 60000;   // a page of paragraphs: its deadline is 120 s
-    // The model asked in turn with the chosen one when that one is busy.
+    // The model asked with the chosen one when that one is busy or slow.
     QString fallbackModel() const;
     static void setStallForTests(int ms) { s_stallMs = ms > 0 ? ms : kStallMs; }
+    static void setHedgeForTests(int ms)
+    {
+        s_hedgeExplainMs = ms > 0 ? ms : kHedgeExplainMs;
+        s_hedgeMs = ms > 0 ? ms : kHedgeMs;
+    }
 
 private:
     static inline int s_stallMs = kStallMs;
+    static inline int s_hedgeExplainMs = kHedgeExplainMs;
+    static inline int s_hedgeMs = kHedgeMs;
     struct Tries;
-    void send(const TranslationRequest& request, Done done, std::shared_ptr<Tries> tries);
+    void send(const TranslationRequest& request, Done done, std::shared_ptr<Tries> tries, const QString& model);
+    // The model for another try after one on `after` (the other one; the chosen one when the other isn't there).
+    QString nextModel(const Tries& tries, const QString& after) const;
 
     // Gemini's own connections, not shared with Sync's uploads and downloads (a book going up doesn't hold them, and
     // starting them fresh doesn't touch a transfer). Started fresh only when none of its questions is on its way:
