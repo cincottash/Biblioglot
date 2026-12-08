@@ -201,6 +201,9 @@ Each section below has a short summary; click **More…** under it for the detai
   else: Go to Word, Change Meaning, Copy, Star, Start Over and Delete. **Sort** them by when you looked them up or
   added them, A to Z or Z to A, meaning, book order, how often you looked them up, starred first or next review (or
   click a column's heading, and again for the other way round). Drag a column's border to change its width.
+- **One word however you read it:** "los tobillos" and "tobillo" are one word, and so are a verb's forms, filed
+  under the infinitive: "aflojaron", "aflojando" and "se aflojó" are all **aflojar**, "aterrorizada" is
+  **aterrorizar**.
 - **Statistics** (Go menu): 39 cards: time read, today, days in a row, pages, a calendar of the year, days of the
   week, time of day, reading speed and the time by book, language, device and author; books finished, being read
   and added; words, new words, lookups, the most looked up and the newest; flashcards gone through; highlights and

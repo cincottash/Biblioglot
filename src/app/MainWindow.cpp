@@ -120,13 +120,14 @@ MainWindow::MainWindow(Settings& settings, core::Library* library, bool interact
     // 2026-12-07), and again after each sync.
     {
         QPointer<core::TranslationService> translator(m_translator);
-        core::WordLog::setLemmatizer([translator](const QString& word, const QString& language) {
-            return translator ? translator->offlineMeaning(word, language).lemma : QString();
+        core::WordLog::setLemmatizer([translator](const QString& word, const QString& language, const QString& hint) {
+            return translator ? translator->offlineDictionaryForm(word, language, hint) : QString();
         });
-        // Once, before anything below (or a sync) changes the words: a copy of the library to undo them by.
+        // Once, before anything below (or a sync) changes the words: a copy of the library to undo them by (again
+        // when the way words are told apart changes: verb forms by their infinitive, 2026-12-07).
         if (m_words)
             m_words->copyLibraryOnce(QDir(appdata::folder()).filePath(
-                QStringLiteral("library-before-word-list-changes-%1.sqlite").arg(QDate::currentDate().toString(Qt::ISODate))));
+                QStringLiteral("library-before-word-list-changes-%1.sqlite").arg(QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd-HHmmss")))));
         QTimer::singleShot(1500, this, [this] {
             if (!m_words) return;
             m_words->mergeSameWords();

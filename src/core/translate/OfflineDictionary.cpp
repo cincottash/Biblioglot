@@ -294,6 +294,41 @@ QString withoutPronouns(const QSqlDatabase& db, const QString& language, const Q
     return parts.size() == 1 ? parts.first() : word;
 }
 
+// A verb form's infinitive, through forms of forms: "astillada" is listed as the feminine of "astillado", the past
+// participle of "astillar"; "arrepientas" as a form of "arrepentirse", "arrepentir" with "se". It stops at a verb of its
+// own (the owner's rule, 2026-12-07: verb forms are compared by their infinitive).
+// Also a form listed with its pronouns in place of its lemma ("llevárselo": "llevar combined with indirect object le/les
+// and direct object lo"): the verb.
+QString infinitiveOf(const QSqlDatabase& db, QString lemma)
+{
+    auto verbOnly = [](QString& l) {
+        if (const int with = int(l.indexOf(QLatin1String(" combined with "))); with > 0) l = l.left(with).trimmed();
+    };
+    verbOnly(lemma);
+    for (int hop = 0; hop < 3; ++hop) {
+        const QList<Entry> own = entriesFor(db, lemma, 1);
+        if (std::any_of(own.begin(), own.end(), [](const Entry& e) { return e.pos == QLatin1String("verb"); })) break;
+        QSqlQuery q(db);
+        q.prepare(QStringLiteral("SELECT form, lemma FROM forms WHERE folded=? AND pos='verb'"));
+        q.addBindValue(practice::foldAccents(lemma.toLower()));
+        QString next;
+        int best = 2;   // the same spelling only, in any capitals: "rio" is a form of "reír", "río" isn't
+        if (q.exec())
+            while (q.next()) {
+                const QString l = q.value(1).toString();
+                const int t = tierOf(q.value(0).toString(), lemma);
+                if (t < best && l.compare(lemma, Qt::CaseInsensitive) != 0) {
+                    best = t;
+                    next = l;
+                }
+            }
+        if (next.isEmpty()) break;
+        lemma = next;
+        verbOnly(lemma);
+    }
+    return lemma;
+}
+
 }  // namespace
 
 TranslationResult OfflineDictionary::lookUp(const QString& text, const QString& language) const
@@ -332,6 +367,9 @@ TranslationResult OfflineDictionary::lookUp(const QString& text, const QString& 
                 formDescription = q.value(3).toString();
             }
     }
+    // A verb form of a verb form ("astillada", "aterrorizada"): the infinitive, with its meaning (the participle alone
+    // often has none: "aterrorizada" found nothing).
+    if (!lemma.isEmpty() && formPos == QLatin1String("verb")) lemma = infinitiveOf(db, lemma);
     const int ownTier = own.isEmpty() ? 99 : std::min_element(own.begin(), own.end(), [](const Entry& a, const Entry& b) { return a.tier < b.tier; })->tier;
     // English: WordNet lists only irregular forms ("ran", "geese"); regular ones ("books", "walked", "running",
     // "bigger") are found by taking their ending off, as WordNet's own "morphy" does.
@@ -515,7 +553,8 @@ DictionaryCard OfflineDictionary::card(const QString& text) const
         if (q.exec())
             while (q.next()) {
                 const int t = tierOf(q.value(0).toString(), word);
-                const QString lemma = q.value(1).toString();
+                // A verb form of a verb form: the infinitive ("astillada": astillar, not the participle "astillado").
+                const QString lemma = q.value(2).toString() == QLatin1String("verb") ? infinitiveOf(db, q.value(1).toString()) : q.value(1).toString();
                 auto it = std::find_if(forms.begin(), forms.end(), [&](const Form& f) { return f.lemma == lemma; });
                 if (it == forms.end()) {
                     forms << Form{lemma, q.value(2).toString(), q.value(3).toString(), t};
@@ -595,6 +634,56 @@ DictionaryCard OfflineDictionary::card(const QString& text) const
     c.headwords = formsFirst ? theirs + mine : mine + theirs;
     while (c.headwords.size() > 4) c.headwords.removeLast();
     return c;
+}
+
+QString OfflineDictionary::dictionaryForm(const QString& text, const QString& language, const QString& hint) const
+{
+    if (!m_info.ok || text.trimmed().isEmpty()) return {};
+    if (!language.isEmpty() && !m_info.language.isEmpty() && language != m_info.language) return {};
+    // English: WordNet's forms and its regular endings, as a lookup finds them.
+    if (m_info.language == QLatin1String("en")) return lookUp(text, language).lemma;
+    const QSqlDatabase db = QSqlDatabase::database(m_connection, false);
+    // Without the punctuation around it and the pronouns before a verb ("Se descolgó": descolgar); an article stays
+    // (the Word List takes articles off its own way: "al cuadradito" is a phrase, not "cuadrado").
+    QString word = text.trimmed();
+    word.remove(QRegularExpression(QStringLiteral("^[\\p{P}\\s]+|[\\p{P}\\s]+$")));
+    word = withoutPronouns(db, m_info.language, word);
+    if (word.isEmpty()) return {};
+    int ownTier = 99;
+    for (const Entry& e : entriesFor(db, word)) ownTier = qMin(ownTier, e.tier);
+    struct Row {
+        QString lemma, pos;
+        int tier;
+    };
+    QList<Row> rows;
+    QSqlQuery q(db);
+    q.prepare(QStringLiteral("SELECT form, lemma, pos FROM forms WHERE folded=?"));
+    q.addBindValue(practice::foldAccents(word.toLower()));
+    if (q.exec())
+        while (q.next()) rows.append({q.value(1).toString(), q.value(2).toString(), tierOf(q.value(0).toString(), word)});
+    auto full = [&](const Row& r) { return r.pos == QLatin1String("verb") ? infinitiveOf(db, r.lemma) : r.lemma; };
+    // The reading an answer gave, when the word can be read so ("fue": "ir", not "ser"; "entero": "enterar"). An
+    // answer's "(se) ir" or "irse" is "ir".
+    static const QRegularExpression reflexive(QStringLiteral("^\\(?se\\)?\\s+"), QRegularExpression::CaseInsensitiveOption);
+    QString given = hint.simplified();
+    given.remove(reflexive);
+    // (Only a hint that is no word of its own: "asustado" names the adjective, not "asustar".)
+    const QString givenVerb = given.isEmpty() || !entriesFor(db, given, 1).isEmpty() ? given : infinitiveOf(db, given);
+    if (!given.isEmpty())
+        for (const Row& r : std::as_const(rows))
+            if (r.tier <= 1) {
+                const QString l = full(r);
+                if (r.lemma.compare(given, Qt::CaseInsensitive) == 0 || l.compare(given, Qt::CaseInsensitive) == 0 ||
+                    l.compare(givenVerb, Qt::CaseInsensitive) == 0)
+                    return l;
+            }
+    // Else the dictionary's own reading, as a lookup's: a form spelled more closely than any word of its own.
+    const Row* best = nullptr;
+    for (const Row& r : std::as_const(rows))
+        if (!best || r.tier < best->tier) best = &r;
+    if (!best || best->tier >= ownTier) return {};
+    const QString l = full(*best);
+    return l.compare(word, Qt::CaseInsensitive) == 0 ? QString() : l;
 }
 
 bool OfflineDictionary::handles(const TranslationRequest& request) const

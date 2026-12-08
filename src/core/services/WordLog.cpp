@@ -172,20 +172,33 @@ int WordLog::countLookup(const TranslationResult& r, const QString& language, co
 
 namespace {
 
-// A word's dictionary form, without its leading article and the punctuation around it: the answer's own form, or the
-// offline dictionary's for a single word, or the word itself ("los tobillos" -> "tobillo").
-QString dictionaryForm(const QString& text, const QString& lemma, const QString& language)
+// A word's dictionary form, without its leading article and the punctuation around it ("los tobillos" -> "tobillo"):
+// the offline dictionary's form of the word as read (a verb form's infinitive: "aflojaron", "astillada" -> aflojar,
+// astillar; the reading the answer gave when the word can be read so), else the answer's own form (in the
+// dictionary's form, when the dictionary has that as a form of another word), else the word itself.
+// `useDictionary` false: without asking the dictionary (what the dictionary changed is told by the difference).
+QString dictionaryForm(const QString& text, const QString& lemma, const QString& language, bool useDictionary = true)
 {
     // Stops, commas, quotes, dashes, ¿ and ¡ at either end; brackets stay ("(se) ir", an answer's "L(artes)").
     static const QRegularExpression around(QStringLiteral("^[\\p{Po}\\p{Pd}\\p{Pi}\\p{Pf}\\s]+|[\\p{Po}\\p{Pd}\\p{Pi}\\p{Pf}\\s]+$"));
-    QString base = practice::withoutArticle((lemma.simplified().isEmpty() ? text : lemma).simplified(), language);
-    base.remove(around);
-    if (lemma.simplified().isEmpty() && !base.contains(QLatin1Char(' ')) && lemmatizer()) {
-        QString l = lemmatizer()(base, language).simplified();
-        l.remove(around);
-        if (!l.isEmpty()) base = practice::withoutArticle(l, language);
-    }
-    return base;
+    auto clean = [&](const QString& s) {
+        QString b = practice::withoutArticle(s.simplified(), language);
+        b.remove(around);
+        return b;
+    };
+    const QString read = clean(text), given = clean(lemma);
+    if (!lemmatizer() || !useDictionary) return given.isEmpty() ? read : given;
+    QString l = clean(lemmatizer()(read, language, given));
+    if (!l.isEmpty()) return l;
+    if (given.isEmpty()) return read;
+    l = clean(lemmatizer()(given, language, QString()));
+    return l.isEmpty() ? given : l;
+}
+
+int keysVersion(const QSqlDatabase& db)
+{
+    QSqlQuery q(db);
+    return q.exec(QStringLiteral("SELECT value FROM local_state WHERE key='word_keys_version'")) && q.next() ? q.value(0).toInt() : 1;
 }
 
 }  // namespace
@@ -234,30 +247,44 @@ int WordLog::mergeSameWords()
     if (!isOpen()) return 0;
     QSqlDatabase db = QSqlDatabase::database(m_connection);
     QSqlQuery q(db);
-    // The keys not made yet: words saved before this version, or that came from another device.
+    // The keys not made yet: words saved before this version, or that came from another device. All of them when they
+    // were made by an older rule (before verb forms were keyed by their infinitive).
+    const bool redo = lemmatizer() && keysVersion(db) < kKeysVersion;
     struct Missing {
         int id;
         QString language, text, lemma;
     };
     QList<Missing> missing;
-    if (q.exec(QStringLiteral("SELECT w.id, w.language, w.text, w.lemma FROM words w LEFT JOIN word_norms n ON n.word_id=w.id "
-                              "WHERE n.word_id IS NULL AND w.passage=0")))
+    if (q.exec(redo ? QStringLiteral("SELECT w.id, w.language, w.text, w.lemma FROM words w WHERE w.passage=0")
+                    : QStringLiteral("SELECT w.id, w.language, w.text, w.lemma FROM words w LEFT JOIN word_norms n ON n.word_id=w.id "
+                                     "WHERE n.word_id IS NULL AND w.passage=0")))
         while (q.next()) missing.append({q.value(0).toInt(), q.value(1).toString(), q.value(2).toString(), q.value(3).toString()});
     // In one transaction: one write each, thousands of them, took over three minutes (a real library of 2,794 words,
     // 2026-12-07); together, a moment.
     db.transaction();
+    bool dictionaryAnswered = false;
     for (const Missing& m : missing) {
         setMatchKey(m.id, m.language, matchKey(m.text, m.lemma, m.language));
-        // Its dictionary form, when it had none and it was read otherwise ("los tobillos": "tobillo"): shown as the
-        // word, and a typed "tobillo" is right in practice.
+        // Its dictionary form, when it was read otherwise ("los tobillos": "tobillo"; "astillada", filed under the
+        // participle "astillado" before: "astillar"): shown as the word, and a typed "tobillo" is right in practice.
         const QString form = dictionaryForm(m.text, m.lemma, m.language);
-        if (m.lemma.isEmpty() && !form.isEmpty() && form.compare(m.text.simplified(), Qt::CaseInsensitive) != 0) {
+        if (form.compare(dictionaryForm(m.text, m.lemma, m.language, false), Qt::CaseInsensitive) != 0) dictionaryAnswered = true;
+        if (!form.isEmpty() && form.compare(m.text.simplified(), Qt::CaseInsensitive) != 0 &&
+            form.compare(m.lemma.simplified(), Qt::CaseInsensitive) != 0) {
             QSqlQuery l(db);
-            l.prepare(QStringLiteral("UPDATE words SET lemma=? WHERE id=? AND lemma=''"));
+            l.prepare(QStringLiteral("UPDATE words SET lemma=? WHERE id=?"));
             l.addBindValue(form);
             l.addBindValue(m.id);
             l.exec();
         }
+    }
+    // Made again by this rule: not again. Unless no dictionary answered for any word (none installed yet): then at the
+    // next start or sync, when one may be.
+    if (redo && dictionaryAnswered) {
+        QSqlQuery v(db);
+        v.prepare(QStringLiteral("INSERT OR REPLACE INTO local_state (key, value) VALUES ('word_keys_version', ?)"));
+        v.addBindValue(QString::number(kKeysVersion));
+        v.exec();
     }
 
     // Several words with one key: one word.
@@ -330,7 +357,8 @@ bool WordLog::copyLibraryOnce(const QString& path)
     if (!isOpen() || path.isEmpty()) return false;
     QSqlDatabase db = QSqlDatabase::database(m_connection);
     QSqlQuery q(db);
-    const QString flag = QStringLiteral("word_list_copy_before_changes");
+    // Once for each rule of the keys: a library copied before verb forms were merged (the first rule) is copied again.
+    const QString flag = QStringLiteral("word_list_copy_before_changes_%1").arg(kKeysVersion);
     if (q.exec(QStringLiteral("SELECT 1 FROM local_state WHERE key='%1'").arg(flag)) && q.next()) return false;
     if (QFile::exists(path)) return false;   // never written over
     QSqlQuery v(db);

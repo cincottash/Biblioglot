@@ -61,6 +61,11 @@ public:
     // The whole entries for a word (the word itself, and the words it is a form of), for the Dictionary card.
     // Empty when the dictionary isn't open or doesn't know the word.
     DictionaryCard card(const QString& text) const;
+    // The word's dictionary form, for telling words apart (the Word List): a verb form's infinitive, through forms of
+    // forms ("aflojaron", "astillada", "arrepientas": aflojar, astillar, arrepentir), a noun's singular; the reading
+    // `hint` names when the word can be read so ("fue" with "ir": ir, not ser). Empty when the word is a dictionary
+    // word of its own ("cansado", the adjective) or unknown. Needs no meaning in the reader's language.
+    QString dictionaryForm(const QString& text, const QString& language, const QString& hint = QString()) const;
 
 private:
     QString m_connection;

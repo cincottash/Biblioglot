@@ -131,12 +131,18 @@ public:
     // Export: tab-separated, UTF-8, one row per word, for Anki's import or a spreadsheet.
     bool exportTsv(const QString& path, int bookId, QString* error) const;
 
-    // The same word however it was read (the owner's request, 2026-12-07: "los tobillos" and "tobillo" are one word):
-    // its matching key is the word without its leading article, in its dictionary form: the answer's own (lemma), or
-    // the offline dictionary's for a single word (the lemmatizer: the app's, for every word log). Lookups, highlights
-    // and finding a saved meaning all match by it.
-    using Lemmatizer = std::function<QString(const QString& word, const QString& language)>;   // "" when unknown
+    // The same word however it was read (the owner's requests, 2026-12-07: "los tobillos" and "tobillo" are one word;
+    // verb forms are compared by their infinitive): its matching key is the word without its leading article, in its
+    // dictionary form: the offline dictionary's (the lemmatizer: the app's, for every word log; "aflojaron",
+    // "astillada": aflojar, astillar), else the answer's own (lemma), else the word. Lookups, highlights and finding a
+    // saved meaning all match by it.
+    // The lemmatizer: the word's dictionary form, the reading `hint` (an answer's lemma) names when the word can be read
+    // so; "" when the dictionary has the word as it is, or doesn't know it (OfflineDictionary::dictionaryForm).
+    using Lemmatizer = std::function<QString(const QString& word, const QString& language, const QString& hint)>;
     static void setLemmatizer(Lemmatizer lemmatizer);
+    // The rule the keys are made by; keys made by an older one are made again once (2: verb forms by their infinitive,
+    // 2026-12-07).
+    static constexpr int kKeysVersion = 2;
     static QString matchKey(const QString& text, const QString& lemma, const QString& language);
     // The Word List's search: what was typed, in the word, its dictionary form, its meanings (accents ignored); or
     // the same word read another way ("los tobillos" finds "tobillo"). Both apps' Word List.
@@ -150,7 +156,9 @@ public:
     };
     // Every word's matching key filled in, and the words that turn out to be the same merged into one: lookups added
     // up, the meaning and the star kept, each direction's card kept (the one practised more). After the app starts and
-    // after a sync (another device's words). Returns how many entries were merged into others.
+    // after a sync (another device's words). Keys made by an older rule (kKeysVersion) are made again first, once the
+    // dictionary answers, and each word is shown by its dictionary form ("astillada": astillar). Returns how many
+    // entries were merged into others.
     int mergeSameWords();
     // Once on each device (the owner's request, 2026-12-07): Looked Up was 0 for words looked up and highlighted
     // while lookups weren't added to the Word List. Each word's count becomes at least how many times it is
@@ -158,9 +166,9 @@ public:
     // and after of every word changed go to `undoFile` (tab-separated). Returns how many words changed; -1 when done
     // already. `force` runs it again (tests).
     int lookupsFromHighlights(const QString& undoFile, bool force = false);
-    // Once on each device, before the Word List's one-time changes (words merged, meanings filled, Looked Up raised):
-    // a copy of the whole library at `path` (SQLite's VACUUM INTO), to undo them by. True when copied now; false when
-    // copied before, or the file is there already, or it failed.
+    // Once on each device for each rule of the keys (kKeysVersion), before the Word List's one-time changes (words
+    // merged, meanings filled, Looked Up raised): a copy of the whole library at `path` (SQLite's VACUUM INTO), to undo
+    // them by. True when copied now; false when copied before, or the file is there already, or it failed.
     bool copyLibraryOnce(const QString& path);
 
 private:
