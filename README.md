@@ -198,9 +198,12 @@ Each section below has a short summary; click **More…** under it for the detai
 - **Word List:** every word with its meaning, book and page, in pages as long as the list has room for, numbered
   below it (‹ 1 2 3 … ›; the mouse wheel turns them too). Search, double-click a meaning to change it, and
   **Export…** a file Anki can import. Double-click a word to see it in the book; right-click it for everything
-  else: Go to Word, Change Meaning, Copy, Star, Start Over and Delete. **Sort** them by when you looked them up or
-  added them, A to Z or Z to A, meaning, book order, how often you looked them up, starred first or next review (or
-  click a column's heading, and again for the other way round). Drag a column's border to change its width.
+  else: Go to Word, Places, Change Meaning, Copy, Star, Start Over and Delete. **Sort** them by when you looked them
+  up or added them, A to Z or Z to A, meaning, book order, how often you looked them up or starred first (or click a
+  column's heading, and again for the other way round). Drag a column's border to change its width.
+- **Every place you met a word:** right-click it ▸ **Places** (on the phone: tap it ▸ **Places…**) lists every page
+  you looked it up or highlighted it on, in every book, the latest first, with how many times and the sentence; pick
+  one to go there. Places travel with sync, so the phone's lookups are on the computer too.
 - **One word however you read it:** "los tobillos" and "tobillo" are one word, and so are a verb's forms, filed
   under the infinitive: "aflojaron", "aflojando" and "se aflojó" are all **aflojar**, "aterrorizada" is
   **aterrorizar**.

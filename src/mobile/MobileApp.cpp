@@ -397,6 +397,8 @@ MobileApp::MobileApp(const QString& dataFolder, QObject* parent) : QObject(paren
             // before kept in the data folder).
             changed += qMax(0, m_words->lookupsFromHighlights(QDir(m_folder).filePath(
                                    QStringLiteral("word-list-lookups-before-%1.tsv").arg(QDate::currentDate().toString(Qt::ISODate)))));
+            // Once: the places of the words saved before every place was kept, as on the desktop.
+            changed += qMax(0, m_words->fillPlacesOnce());
             if (changed > 0) emit wordsChanged();
         });
     }
@@ -2202,7 +2204,8 @@ void MobileApp::onTranslated(int id, const core::TranslationResult& r, const QSt
         // A lookup joins the word log, with the place it was seen, only when chosen (the desktop's Practice > Add
         // Looked-Up Words): by default the Word List is what was highlighted (the owner's rule, 2026-11-26; the phone
         // app still logged every lookup until 2026-11-27).
-        if (m_words && m_bookId && m_settings.practiceLookups) {
+        // Where it was looked up (the Word List keeps every place: the owner's request, 2026-12-08).
+        auto lookedUpAt = [&] {
             core::WordPlace place;
             place.bookId = m_bookId;
             place.bookTitle = m_title;
@@ -2215,12 +2218,15 @@ void MobileApp::onTranslated(int id, const core::TranslationResult& r, const QSt
             place.cfi = m_engine->cfiFor(at);
             if (const auto ix = m_engine->index()) place.pageLabel = ix->pageLabel(at);
             place.chapter = chapterTitleAt(at);
-            m_words->record(r, place);
+            return place;
+        };
+        if (m_words && m_bookId && m_settings.practiceLookups) {
+            m_words->record(r, lookedUpAt());
             emit wordsChanged();
         } else if (m_words && m_bookId && !explaining && !r.translation.isEmpty()) {
             // Not added to the Word List, but counted when the word is there (Looked Up), as on the desktop (the
-            // owner's report, 2026-12-07).
-            if (m_words->countLookup(r, languageCode())) emit wordsChanged();
+            // owner's report, 2026-12-07), with its place.
+            if (m_words->countLookup(r, languageCode(), QDateTime::currentDateTimeUtc(), lookedUpAt())) emit wordsChanged();
         }
         if (!explaining && !r.translation.isEmpty()) m_lastLookupResult = r;   // its meaning, if it's highlighted next
     }
@@ -2277,16 +2283,9 @@ QVariantList MobileApp::words() const
         };
     else if (base == QLatin1String("lookups")) before = [](const W& a, const W& b) { return a.lookups > b.lookups; };
     else if (key == QLatin1String("starred")) before = [](const W& a, const W& b) { return a.starred && !b.starred; };
-    if (base == QLatin1String("review")) {
-        // The soonest review first (latest, the other way); words not practiced yet after them either way.
-        const QHash<int, QDateTime> due = m_words->nextReviews();
-        const bool latest = key == QLatin1String("review-latest");
-        std::stable_sort(list.begin(), list.end(), [&](const W& a, const W& b) {
-            const QDateTime da = due.value(a.id), db = due.value(b.id);
-            if (da.isValid() != db.isValid()) return da.isValid();
-            return da.isValid() && (latest ? db < da : da < db);
-        });
-    } else if (before) {
+    // (No Next Review order since practice stopped rating cards, as on the desktop: a saved one lists by Recently
+    // Looked Up.)
+    if (before) {
         const bool reversed = key == QLatin1String("za") || key.contains(QLatin1Char('-'));
         if (reversed) std::stable_sort(list.begin(), list.end(), [&](const W& a, const W& b) { return before(b, a); });
         else std::stable_sort(list.begin(), list.end(), before);
@@ -2331,6 +2330,45 @@ void MobileApp::showWordInBook(int id)
     }
     m_pendingWord = {w.bookId, w.spine, w.start, w.end, w.cfi};
     openBook(w.bookId);
+}
+
+QVariantList MobileApp::wordPlaces(int id) const
+{
+    // Every place the word was looked up or highlighted, the latest first (the owner's request, 2026-12-08, as on the
+    // desktop's right-click > Places).
+    QVariantList out;
+    if (!m_words) return out;
+    for (const core::WordSeenAt& p : m_words->places(id)) {
+        QStringList where;
+        if (!p.pageLabel.isEmpty()) where << tr("Page %1").arg(p.pageLabel);
+        else if (!p.chapter.isEmpty()) where << p.chapter;
+        where << p.bookTitle;
+        if (p.times > 1) where << tr("%1 Times").arg(p.times);
+        out << QVariantMap{{QStringLiteral("where"), where.join(QStringLiteral(" · "))},
+                           {QStringLiteral("sentence"), p.sentence.simplified()},
+                           {QStringLiteral("here"), p.bookId != 0},
+                           {QStringLiteral("times"), p.times}};
+    }
+    return out;
+}
+
+void MobileApp::showWordPlace(int id, int index)
+{
+    // One of the word's places (wordPlaces), as Show in Book goes to its latest.
+    if (!m_words) return;
+    const QList<core::WordSeenAt> places = m_words->places(id);
+    if (index < 0 || index >= int(places.size())) return;
+    const core::WordSeenAt& p = places[index];
+    if (!p.bookId || p.spine < 0) return;
+    if (p.bookId == m_bookId) {
+        core::Position at{p.spine, p.start};
+        if (!p.cfi.isEmpty()) m_engine->positionForCfi(p.cfi, &at);
+        jumpTo(at);
+        emit selectRequested(at.spine, at.offset, at.offset + (p.end - p.start));
+        return;
+    }
+    m_pendingWord = {p.bookId, p.spine, p.start, p.end, p.cfi};
+    openBook(p.bookId);
 }
 
 int MobileApp::wordCount() const { return m_words ? m_words->count() : 0; }

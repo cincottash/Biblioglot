@@ -142,6 +142,8 @@ MainWindow::MainWindow(Settings& settings, core::Library* library, bool interact
             changed += qMax(0, m_words->lookupsFromHighlights(
                                    QDir(appdata::folder()).filePath(QStringLiteral("word-list-lookups-before-%1.tsv")
                                                                         .arg(QDate::currentDate().toString(Qt::ISODate)))));
+            // Once: the places of the words saved before every place was kept (their last place, their highlights).
+            changed += qMax(0, m_words->fillPlacesOnce());
             if (changed > 0) {
                 m_practice->refresh();
                 m_practiceSide->refresh();

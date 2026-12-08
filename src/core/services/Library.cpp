@@ -17,7 +17,7 @@ namespace core {
 
 namespace {
 
-constexpr int kSchemaVersion = 17;
+constexpr int kSchemaVersion = 18;
 
 QString nowIso() { return QDateTime::currentDateTimeUtc().toString(Qt::ISODate); }
 
@@ -278,6 +278,15 @@ bool Library::open(const QString& databaseFile, QString* error)
                  " PRIMARY KEY (day, hour))"))
             return false;
         if (!run("CREATE TABLE IF NOT EXISTS practice_log (day TEXT PRIMARY KEY, cards INTEGER NOT NULL DEFAULT 0)")) return false;
+    }
+    if (version < 18) {
+        // Every place a word was looked up or highlighted (the owner's request, 2026-12-08: "reveal all the locations,
+        // right now it only goes to the most recent location"): a JSON list (WordLog::places), carried by sync with the
+        // word and combined with the other devices' places.
+        bool has = false;
+        if (q.exec(QStringLiteral("PRAGMA table_info(words)")))
+            while (q.next()) has = has || q.value(1).toString() == QLatin1String("places");
+        if (!has && !run("ALTER TABLE words ADD COLUMN places TEXT NOT NULL DEFAULT '[]'")) return false;
     }
     if (version < kSchemaVersion) {
         q.exec(QStringLiteral("PRAGMA user_version=%1").arg(kSchemaVersion));

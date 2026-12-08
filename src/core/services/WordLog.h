@@ -49,6 +49,17 @@ struct WordPlace {
     QString sentence;
 };
 
+// A place a word was looked up or highlighted (the Word List's right-click > Places; the owner's request, 2026-12-08).
+// Kept in the word's row as a JSON list; the book is named by its content hash, the same book on every device.
+struct WordSeenAt {
+    QString bookHash;
+    int bookId = 0;            // this device's book with that hash; 0 when it isn't in this library
+    QString bookTitle, cfi, pageLabel, chapter, sentence;
+    int spine = -1, start = 0, end = 0;
+    int times = 1;             // looked up or highlighted here this many times
+    QDateTime seen;            // the last time
+};
+
 struct PracticeCard {
     int id = 0;
     int wordId = 0;
@@ -82,8 +93,19 @@ public:
     int mark(const TranslationResult& meaning, const WordPlace& place, const QDateTime& now = QDateTime::currentDateTimeUtc(),
              bool lookedUp = false);
     // A lookup of a word already in the Word List, when lookups aren't added to it (Practice > Add Looked-Up Words
-    // off): counted on its entry. Returns the entry's id, 0 when the word isn't there.
-    int countLookup(const TranslationResult& r, const QString& language, const QDateTime& now = QDateTime::currentDateTimeUtc());
+    // off): counted on its entry, and its place kept. Returns the entry's id, 0 when the word isn't there.
+    int countLookup(const TranslationResult& r, const QString& language, const QDateTime& now = QDateTime::currentDateTimeUtc(),
+                    const WordPlace& place = WordPlace());
+    // Every place the word was looked up or highlighted, the latest first (the most recent kMaxPlaces). Places are kept
+    // since 2026-12-08; for the words saved before, the last place and the word's highlights (fillPlacesOnce).
+    QList<WordSeenAt> places(int wordId) const;
+    static constexpr int kMaxPlaces = 200;
+    // Two lists of places as one (sync, and two entries of one word merged): one place each, the later time and the
+    // larger count of the two; the latest first. Either may be empty or not JSON.
+    static QString combinedPlaces(const QString& a, const QString& b);
+    // Once on each device: the words saved before places were kept get their last place and the places of their
+    // highlights. Returns how many words got places; -1 when done before.
+    int fillPlacesOnce();
     // A lookup's answer for one entry (the Look Up button on a card): its meaning, unless edited by hand.
     bool fillMeaning(int wordId, const TranslationResult& r, bool countsAsLookup = true);
     // The words with no meaning yet (highlighted where no dictionary knew them: "se enfurece"), given the meaning
@@ -100,9 +122,6 @@ public:
     void remove(int id);                             // with its cards and their history
     int count() const;
     QList<QPair<int, QString>> booksWithWords() const;   // (book id, title), by title
-    // The soonest review of every word practised already (cards neither new nor suspended), by word id: one query
-    // for the Word List's Next Review order.
-    QHash<int, QDateTime> nextReviews() const;
 
     // Practice. `bookId` 0: all books. Passages are left out unless `passages`.
     struct Filter {
@@ -174,6 +193,8 @@ public:
 private:
     void setMatchKey(int wordId, const QString& language, const QString& key);
     int save(const TranslationResult& r, const WordPlace& place, const QDateTime& now, bool lookup, bool lookedUp = false);
+    // The place added to the word's places (the same place again: its count and time).
+    void addPlace(int wordId, const WordPlace& place, const QDateTime& now);
     PracticeCard ensureCard(int wordId, const QString& direction, const QDateTime& now);
     QString m_connection;
 };

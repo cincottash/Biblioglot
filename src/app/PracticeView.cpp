@@ -851,7 +851,8 @@ QWidget* PracticeView::buildList()
     m_list->setRootIsDecorated(false);
     m_list->setUniformRowHeights(true);
     m_list->setSelectionMode(QAbstractItemView::ExtendedSelection);
-    m_list->setHeaderLabels({tr("Word"), tr("Meaning"), tr("Book"), tr("Page"), tr("Looked Up"), tr("Next Review")});
+    // No Next Review column since practice stopped rating cards (the owner's request, 2026-12-08: remove it).
+    m_list->setHeaderLabels({tr("Word"), tr("Meaning"), tr("Book"), tr("Page"), tr("Looked Up")});
     // Every column border is dragged to change its width (the owner's request, 2026-11-26: the meaning stretched to
     // fill the list, and a stretching column can't be dragged); the widths are kept, one set beside the book and one
     // with room (fitListColumns). The last column takes what is left.
@@ -899,8 +900,7 @@ QWidget* PracticeView::buildList()
              {"recent", tr("Recently Looked Up")}, {"newest", tr("Newest First")}, {"oldest", tr("Oldest First")},
              {"az", tr("A to Z")}, {"za", tr("Z to A")}, {"meaning", tr("Meaning A to Z")}, {"meaning-za", tr("Meaning Z to A")},
              {"book", tr("Book Order")}, {"book-reverse", tr("Book Order, Last First")}, {"lookups", tr("Most Looked Up")},
-             {"lookups-least", tr("Least Looked Up")}, {"starred", tr("Starred First")}, {"review", tr("Next Review")},
-             {"review-latest", tr("Next Review, Latest First")}})
+             {"lookups-least", tr("Least Looked Up")}, {"starred", tr("Starred First")}})
         m_listSort->addItem(label, QString::fromLatin1(key));
     m_listSort->setCurrentIndex(qMax(0, m_listSort->findData(m_settings.wordListSort)));
     auto* countLine = new QHBoxLayout;
@@ -919,7 +919,7 @@ QWidget* PracticeView::buildList()
         // Every heading, and again the other way round (the owner's request, 2026-11-26: only Word did). Book and
         // Page both go by the place in the book.
         static const char* const pairs[][2] = {{"az", "za"},       {"meaning", "meaning-za"}, {"book", "book-reverse"},
-                                               {"book", "book-reverse"}, {"lookups", "lookups-least"}, {"review", "review-latest"}};
+                                               {"book", "book-reverse"}, {"lookups", "lookups-least"}};
         if (column < 0 || column >= int(std::size(pairs))) return;
         const QString first = QString::fromLatin1(pairs[column][0]), second = QString::fromLatin1(pairs[column][1]);
         setListSort(m_settings.wordListSort == first ? second : first);
@@ -1081,6 +1081,36 @@ QMenu* PracticeView::wordMenu(QTreeWidgetItem* it)
     QAction* go = add(w.pageLabel.isEmpty() ? tr("Go to Word") : tr("Go to Word (Page %1)").arg(w.pageLabel), "wordGoTo");
     go->setEnabled(w.bookId != 0);
     if (!go->isEnabled()) go->setToolTip(tr("This word wasn't looked up in a book of the library (or its book was removed)."));
+    // Every place it was looked up or highlighted, the latest first (the owner's request, 2026-12-08: "reveal all the
+    // locations, right now it only goes to the most recent location").
+    const QList<core::WordSeenAt> places = m_log->places(w.id);
+    QMenu* where = menu->addMenu(tr("Places (%1)").arg(places.size()));
+    where->menuAction()->setProperty("testId", "wordPlaces");
+    where->setEnabled(!places.isEmpty());
+    where->setToolTipsVisible(true);
+    int counted = 0;
+    for (const core::WordSeenAt& p : places) {
+        counted += p.times;
+        QStringList parts;
+        if (!p.pageLabel.isEmpty()) parts << tr("Page %1").arg(p.pageLabel);
+        else if (!p.chapter.isEmpty()) parts << p.chapter;
+        parts << p.bookTitle;
+        if (p.times > 1) parts << tr("%1 Times").arg(p.times);
+        const QString sentence = p.sentence.simplified();
+        if (!sentence.isEmpty()) parts << QStringLiteral("«%1»").arg(sentence.size() > 48 ? sentence.left(46).trimmed() + QStringLiteral("…") : sentence);
+        QAction* a = where->addAction(parts.join(QStringLiteral(" · ")));
+        a->setProperty("testId", "wordPlace");
+        a->setEnabled(p.bookId != 0);
+        a->setToolTip(p.bookId ? sentence : tr("This book isn't in the library on this device."));
+        connect(a, &QAction::triggered, this, [this, p] { emit showInBookRequested(p.bookId, p.cfi, p.spine, p.start, p.end); });
+    }
+    if (!places.isEmpty() && counted < w.lookups) {
+        // Looked up before every place was kept: those lookups' places are unknown.
+        where->addSeparator();
+        QAction* note = where->addAction(tr("Earlier Lookups: No Place Kept"));
+        note->setProperty("testId", "wordPlacesEarlier");
+        note->setEnabled(false);
+    }
     QAction* dictionary = add(tr("Dictionary"), "wordDictionary");
     QAction* change = add(tr("Change Meaning"), "wordChangeMeaning");
     QAction* copy = add(tr("Copy"), "wordCopy");
@@ -1300,8 +1330,7 @@ void PracticeView::sortListEntries()
         {QStringLiteral("az"), {0, Qt::AscendingOrder}},          {QStringLiteral("za"), {0, Qt::DescendingOrder}},
         {QStringLiteral("meaning"), {1, Qt::AscendingOrder}},     {QStringLiteral("meaning-za"), {1, Qt::DescendingOrder}},
         {QStringLiteral("book"), {3, Qt::AscendingOrder}},        {QStringLiteral("book-reverse"), {3, Qt::DescendingOrder}},
-        {QStringLiteral("lookups"), {4, Qt::DescendingOrder}},    {QStringLiteral("lookups-least"), {4, Qt::AscendingOrder}},
-        {QStringLiteral("review"), {5, Qt::AscendingOrder}},      {QStringLiteral("review-latest"), {5, Qt::DescendingOrder}}};
+        {QStringLiteral("lookups"), {4, Qt::DescendingOrder}},    {QStringLiteral("lookups-least"), {4, Qt::AscendingOrder}}};
     const auto col = columns.value(key, {-1, Qt::AscendingOrder});
     m_list->header()->setSortIndicator(col.first, col.second);
     if (key == QLatin1String("recent")) return;   // as the word log gives them
@@ -1324,17 +1353,6 @@ void PracticeView::sortListEntries()
         };
     else if (base == QLatin1String("lookups")) before = [](const W& a, const W& b) { return a.lookups > b.lookups; };
     else if (key == QLatin1String("starred")) before = [](const W& a, const W& b) { return a.starred && !b.starred; };
-    else if (base == QLatin1String("review")) {
-        // The soonest review first (latest, the other way); words not practised yet (New) after them either way.
-        const QHash<int, QDateTime> due = m_log->nextReviews();
-        const bool latest = key == QLatin1String("review-latest");
-        std::stable_sort(v.begin(), v.end(), [&](const W& a, const W& b) {
-            const QDateTime da = due.value(a.id), db = due.value(b.id);
-            if (da.isValid() != db.isValid()) return da.isValid();
-            return da.isValid() && (latest ? db < da : da < db);
-        });
-        return;
-    }
     if (!before) return;
     const bool reversed = key == QLatin1String("za") || key.contains(QLatin1Char('-'));
     if (reversed) std::stable_sort(v.begin(), v.end(), [&](const W& a, const W& b) { return before(b, a); });
@@ -1346,16 +1364,10 @@ void PracticeView::buildListRows(int first, int count)
     const QSignalBlocker b(m_list);
     m_list->setUpdatesEnabled(false);
     m_list->clear();
-    const QDateTime t = now();
     const int end = qMin(int(m_listEntries.size()), first + count);
     for (int i = first; i < end; ++i) {
         const core::WordEntry& w = m_listEntries[i];
-        QString next = tr("New");
-        QDateTime soonest;
-        for (const core::PracticeCard& c : m_log->cardsFor(w.id))
-            if (!c.suspended && c.memory.state != core::practice::CardState::New && (!soonest.isValid() || c.memory.due < soonest)) soonest = c.memory.due;
-        if (soonest.isValid()) next = soonest <= t ? tr("Due") : tr("In %1").arg(core::practice::Scheduler::describeInterval(t, soonest));
-        auto* it = new QTreeWidgetItem(m_list, {wordLabel(w), w.translation, w.bookTitle, w.pageLabel, QLocale().toString(w.lookups), next});
+        auto* it = new QTreeWidgetItem(m_list, {wordLabel(w), w.translation, w.bookTitle, w.pageLabel, QLocale().toString(w.lookups)});
         it->setData(0, Qt::UserRole, w.id);
         it->setFlags(it->flags() | Qt::ItemIsEditable);
         it->setToolTip(0, w.text == w.headword() ? w.sentence : tr("As read: %1\n%2").arg(w.text, w.sentence));
@@ -1537,9 +1549,9 @@ void PracticeView::fitListColumns()
         if (wide || total <= room) {
             for (int c = 0; c + 1 < m_list->columnCount(); ++c) m_list->setColumnWidth(c, w[c]);
         } else {
-            // Too narrow for that beside the book: word, (meaning), book, page, looked up, next review at small fixed
-            // widths, so all six fit the panel's usual 480 px (narrower, the list scrolls sideways).
-            const QList<int> n{96, 0, 88, 40, 54, 74};
+            // Too narrow for that beside the book: word, (meaning), book, page and looked up at small fixed widths, so
+            // all five fit a narrow panel (narrower still, the list scrolls sideways).
+            const QList<int> n{96, 0, 88, 40, 54};
             int others = 0;
             for (int c = 0; c < m_list->columnCount(); ++c)
                 if (c != 1) {
