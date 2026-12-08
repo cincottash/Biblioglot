@@ -116,7 +116,13 @@ public:
     static QString canonicalPath(const QString& path);
     QString connectionName() const { return m_connection; }   // for the word log, which shares the database
 
+    // Tests only: libraries opened from now on don't wait for each write to reach the disk (SQLite's synchronous=OFF).
+    // The test folders are on a hard disk, where each wait costs 10 to 30 ms; a throwaway library needs no protection
+    // against a power cut. The app never calls this: its writes are waited for.
+    static void setUnsafeFastWritesForTests(bool on) { s_fastWrites = on; }
+
 private:
+    static inline bool s_fastWrites = false;
     QString m_connection;
     bool m_open = false;
 };

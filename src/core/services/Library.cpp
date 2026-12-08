@@ -108,13 +108,27 @@ bool Library::open(const QString& databaseFile, QString* error)
     QSqlQuery q(db);
     q.exec(QStringLiteral("PRAGMA journal_mode=WAL"));
     q.exec(QStringLiteral("PRAGMA foreign_keys=ON"));
+    if (s_fastWrites) q.exec(QStringLiteral("PRAGMA synchronous=OFF"));
     q.exec(QStringLiteral("PRAGMA user_version"));
     const int version = q.next() ? q.value(0).toInt() : 0;
+    q.finish();
     auto run = [&](const char* sql) {
         if (q.exec(QString::fromLatin1(sql))) return true;
         if (error) *error = q.lastError().text();
         return false;
     };
+    // A new or older library: all its new tables, columns and triggers in one transaction. One write to disk instead
+    // of one for each of dozens of steps (a new library took 5 s on a hard disk, in every test), and an upgrade cut
+    // short leaves the library as it was. Undone when a step fails.
+    struct Upgrade {
+        QSqlDatabase& db;
+        bool on = false, done = false;
+        ~Upgrade()
+        {
+            if (on && !done) db.rollback();
+        }
+    } upgrade{db};
+    if (version < kSchemaVersion) upgrade.on = db.transaction();
     if (version < 1) {
         if (!run("CREATE TABLE IF NOT EXISTS books ("
                  " id INTEGER PRIMARY KEY, path TEXT NOT NULL UNIQUE, identifier TEXT, title TEXT, author TEXT, language TEXT,"
@@ -265,7 +279,17 @@ bool Library::open(const QString& databaseFile, QString* error)
             return false;
         if (!run("CREATE TABLE IF NOT EXISTS practice_log (day TEXT PRIMARY KEY, cards INTEGER NOT NULL DEFAULT 0)")) return false;
     }
-    if (version < kSchemaVersion) q.exec(QStringLiteral("PRAGMA user_version=%1").arg(kSchemaVersion));
+    if (version < kSchemaVersion) {
+        q.exec(QStringLiteral("PRAGMA user_version=%1").arg(kSchemaVersion));
+        q.finish();
+        if (upgrade.on) {
+            if (!db.commit()) {
+                if (error) *error = db.lastError().text();
+                return false;
+            }
+            upgrade.done = true;
+        }
+    }
     sync::resetApplying(db);
     m_open = true;
     return true;
