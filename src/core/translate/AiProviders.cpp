@@ -453,7 +453,9 @@ void GeminiProvider::send(const TranslationRequest& request, Done done, std::sha
             end({}, TranslationFailure::Failed, QStringLiteral("unreadable answer"));
             return;
         }
-        end(resultFrom(answer, request, name()), TranslationFailure::None, {});
+        // An answer that took more than one try says how it was got (for checks; the pop-up doesn't show it).
+        tries->what << QStringLiteral("%1: answered after %2 s").arg(model, secs);
+        end(resultFrom(answer, request, name()), TranslationFailure::None, tries->count > 1 ? summary() : QString());
     });
 }
 
