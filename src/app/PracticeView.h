@@ -5,19 +5,21 @@
 //   (1-4), each with when the card comes back. Cards answered Again come back in the same session.
 // - A highlighted word with no meaning yet is practised from the book's language only; its card has a Look Up
 //   Meaning button (the only lookup Practice ever makes, and only when pressed).
-// - Word List: every word looked up or highlighted, searchable; edit the meaning, star, start over, delete, show it in the book,
-//   export for Anki.
+// - Word List: every word looked up or highlighted, searchable; change the meaning (typed, or one an engine gives),
+//   find the missing meanings, star, start over, delete, show it in the book, export for Anki.
 // - Compact (the practice workspace beside the page while reading): no Back button or heading, narrower layouts,
 //   the open book chosen in Words From and the Word List, and This Page in the Word List (the words looked up or
 //   highlighted on the pages showing).
 #pragma once
 
+#include "MeaningDialog.h"
 #include "Theme.h"
 
 #include "core/practice/Scheduler.h"
 #include "core/services/WordLog.h"
 
 #include <QDateTime>
+#include <QPointer>
 #include <QSet>
 #include <QWidget>
 
@@ -38,6 +40,7 @@ class QTreeWidgetItem;
 struct Settings;
 
 namespace core {
+class MeaningFinder;
 class OfflineDictionary;
 class TranslationService;
 struct TranslationResult;
@@ -97,6 +100,17 @@ public:
     class QMenu* meaningsMenuForRow(int row);
     QRect meaningsButtonRect(int row) const;
     int meaningsShownRow() const { return m_meaningsShownRow; }
+    // Change Meaning (right-click, the meanings' list, a double-click on the meaning, or Find a Meaning in an empty
+    // Meaning cell; the owner's request, 2026-12-08): type a meaning or take one an engine gives (MeaningDialog.h).
+    // Returns the dialog, open (tests answer it); null when the row has no word.
+    class MeaningDialog* changeMeaning(int row);
+    class MeaningDialog* meaningDialog() const { return m_meaningDialog; }
+    // Find Missing Meanings: each word with no meaning looked up as a lookup would be, one at a time (the line under
+    // the Word List's count says how far it got; Stop ends it).
+    void findMissingMeanings();
+    void stopFindingMeanings();
+    core::MeaningFinder* meaningFinder() const { return m_finder; }
+    QString findMeaningsText() const;   // that line (tests)
     // Dictionary (a word's right-click in the Word List, the owner's request, 2026-11-28): the word's card, as the
     // reader's Dictionary shows it: the book's language and the reader's (Flip), from the offline dictionaries, or
     // made from the meaning saved with it.
@@ -186,7 +200,14 @@ private:
     class QMenu* wordMenu(QTreeWidgetItem* it);
     class QMenu* meaningsMenu(QTreeWidgetItem* it, QWidget* parent);
     QTreeWidgetItem* meaningsButtonAt(const QPoint& at) const;
+    QTreeWidgetItem* findMeaningAt(const QPoint& at) const;   // an empty Meaning cell (its Find a Meaning…)
     int m_meaningsShownRow = -1;
+    class MeaningDialog* openMeaningDialog(QTreeWidgetItem* it);
+    QPointer<class MeaningDialog> m_meaningDialog;
+    core::MeaningFinder* m_finder = nullptr;
+    QLabel* m_findMeanings = nullptr;   // under the count: how many have no meaning, Find Meanings, the progress
+    QString m_foundText;                // the last run's result, shown until the next run
+    void updateFindMeanings();
     void showDictionary(QTreeWidgetItem* it);
     QList<core::OfflineDictionary*> m_dictionaries;
     class DictionaryPopup* m_dictCard = nullptr;
@@ -258,9 +279,15 @@ private:
     QLabel* m_backSentence;
     QLabel* m_backSource;
     QPushButton* m_lookUp;
-    QWidget* m_rateRow;                       // after the answer: Previous Card, Next Card
+    QWidget* m_rateRow;                       // Previous Card, Show Answer (the front), Next Card
     QPushButton* m_previousCard = nullptr;
     QPushButton* m_nextCard = nullptr;
+    QWidget* m_cardPage = nullptr;            // the card's page: a click on its empty space turns the card too
+    QList<QLabel*> m_cardLabels;              // the card's texts: a click on one (not a drag to select) turns it
+    QPoint m_cardPress;
+    void turnCard();                          // the answer shown, or the front again
+    void sizeCardButtons();                   // Previous Card, Show Answer and Next Card one width
+    void placeCardButtons(bool compact);      // one row, or (beside the book) Show Answer above the other two
     QList<core::PracticeCard> m_seen;          // the cards gone past this session (Previous Card)
 
     // Done

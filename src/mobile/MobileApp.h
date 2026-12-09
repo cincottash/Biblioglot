@@ -40,6 +40,8 @@ struct LibraryBook;
 class DictionaryDownload;
 class GeminiProvider;
 class LmStudioProvider;
+class MeaningChoices;
+class MeaningFinder;
 class Importer;
 class Annotations;
 class Library;
@@ -182,6 +184,11 @@ class MobileApp : public QObject {
     // The Word List: {id, headword, text, translation, partOfSpeech, sentence, book, page, starred, needsMeaning}.
     Q_PROPERTY(QVariantList words READ words NOTIFY wordsChanged)
     Q_PROPERTY(int wordCount READ wordCount NOTIFY wordsChanged)
+    // Change Meaning's choices for the word asked about (askMeanings): {source, label, asking, meanings [..], why}, the
+    // word's own meanings first (source "saved"), then each engine's.
+    Q_PROPERTY(QVariantList meaningChoices READ meaningChoices NOTIFY meaningChoicesChanged)
+    // Find Missing Meanings: {missing (words with no meaning), running, done, total, result (the last run's)}.
+    Q_PROPERTY(QVariantMap findMeanings READ findMeanings NOTIFY findMeaningsChanged)
     // Practice: {active, direction, front, frontDetail, frontSentence, frontIsLong, back, backDetail, backSentence,
     // source, needsMeaning, revealed, progress, intervals [again, hard, good, easy], done, summary, dueNow, newAvailable}.
     Q_PROPERTY(QVariantMap practice READ practice NOTIFY practiceChanged)
@@ -508,7 +515,17 @@ public:
     int wordCount() const;
     Q_INVOKABLE void removeWord(int id);
     Q_INVOKABLE void setWordStarred(int id, bool on);
+    // A meaning typed (Change Meaning): shown from now on, the one before kept among the others.
     Q_INVOKABLE void setWordMeaning(int id, const QString& meaning);
+    // Change Meaning (the owner's request, 2026-12-08, as on the desktop): every engine set up is asked for the word's
+    // meanings (meaningChoices); one chosen is saved with its engine's other meanings (`source`: its source there).
+    Q_INVOKABLE void askMeanings(int id);
+    QVariantList meaningChoices() const;
+    Q_INVOKABLE bool chooseMeaningFrom(int id, const QString& meaning, const QString& source);
+    // Find Missing Meanings: each word with no meaning looked up as a lookup would be (findMeanings says how far).
+    Q_INVOKABLE void findMissingMeanings();
+    Q_INVOKABLE void stopFindingMeanings();
+    QVariantMap findMeanings() const;
     // Practice (flashcards, the same cards and schedule as the desktop)
     QVariantMap practice() const;
     Q_INVOKABLE void refreshPractice();   // the counts on the start screen
@@ -621,6 +638,8 @@ signals:
     void jumpRequested(int spine, int offset);
     void selectRequested(int spine, int start, int end);   // after a jump: the words to show (a highlight, a word bookmark)
     void wordsChanged();
+    void meaningChoicesChanged();
+    void findMeaningsChanged();
     void practiceChanged();   // the reader goes there (contents, notebook, search)
     void optionsChanged();
     void statsLayoutChanged();   // the dashboard's cards: shown, hidden, moved, restyled
@@ -696,6 +715,10 @@ private:
     bool m_revealed = false;
     QString m_practiceSummary;
     core::TranslationService* m_translator;
+    core::MeaningChoices* m_meaningChoices = nullptr;   // Change Meaning's answers, for m_meaningsWord
+    int m_meaningsWord = 0;
+    core::MeaningFinder* m_finder = nullptr;            // Find Missing Meanings
+    QString m_foundText;                                // its last run's result
     double m_downloadProgress = -1;
 
     QString m_message;

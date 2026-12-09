@@ -113,6 +113,15 @@ public:
     // owner's request, 2026-12-08): the one shown before goes first among the others. Kept as a choice (edited), so a
     // later lookup doesn't replace it. False when it isn't one of the word's other meanings.
     bool chooseMeaning(int wordId, const QString& meaning);
+    // A meaning typed or chosen from an engine's answers made the one shown (Change Meaning; the owner's request,
+    // 2026-12-08): the one shown before goes first among the others, then the word's other meanings, then `more` (the
+    // chosen engine's other meanings), each once, at most kMaxMeanings. Kept as a choice (edited). False when nothing
+    // changes or the meaning is empty.
+    bool setMeaning(int wordId, const QString& meaning, const QStringList& more = {});
+    static constexpr int kMaxMeanings = 20;
+    // The words a lookup could still give a meaning (none yet, not a passage, never changed by hand), newest first:
+    // Find Missing Meanings.
+    QList<int> wordsWithoutMeaning() const;
     // The words with no meaning yet (highlighted where no dictionary knew them: "se enfurece"), given the meaning
     // `meaningOf` finds now (the offline dictionary's), without counting a lookup. Returns how many got one.
     int fillMissingMeanings(const std::function<TranslationResult(const QString& text, const QString& language)>& meaningOf);

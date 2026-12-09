@@ -682,6 +682,40 @@ bool WordLog::chooseMeaning(int wordId, const QString& meaning)
     return q.exec() && q.numRowsAffected() > 0;
 }
 
+bool WordLog::setMeaning(int wordId, const QString& meaning, const QStringList& more)
+{
+    if (!isOpen() || wordId <= 0) return false;
+    const WordEntry w = word(wordId);
+    const QString chosen = meaning.simplified();
+    if (w.id == 0 || chosen.isEmpty()) return false;
+    QStringList others;
+    auto keep = [&](const QString& m) {
+        const QString s = m.simplified();
+        if (!s.isEmpty() && s != chosen && !others.contains(s) && others.size() < kMaxMeanings) others << s;
+    };
+    keep(w.translation);
+    for (const QString& a : w.alternatives) keep(a);
+    for (const QString& a : more) keep(a);
+    if (chosen == w.translation && others == w.alternatives && w.edited) return false;
+    QSqlQuery q(QSqlDatabase::database(m_connection));
+    q.prepare(QStringLiteral("UPDATE words SET translation=?, alternatives=?, edited=1, meaning_language=? WHERE id=?"));
+    q.addBindValue(bindable(chosen));
+    q.addBindValue(bindable(QString::fromUtf8(QJsonDocument(QJsonArray::fromStringList(others)).toJson(QJsonDocument::Compact))));
+    q.addBindValue(bindable(languages::readerLanguage()));
+    q.addBindValue(bindable(wordId));
+    return q.exec() && q.numRowsAffected() > 0;
+}
+
+QList<int> WordLog::wordsWithoutMeaning() const
+{
+    QList<int> out;
+    if (!isOpen()) return out;
+    QSqlQuery q(QSqlDatabase::database(m_connection));
+    if (q.exec(QStringLiteral("SELECT id FROM words WHERE passage=0 AND TRIM(translation)='' AND edited=0 ORDER BY added DESC, id DESC")))
+        while (q.next()) out << q.value(0).toInt();
+    return out;
+}
+
 QList<WordEntry> WordLog::words(int bookId) const
 {
     QList<WordEntry> out;

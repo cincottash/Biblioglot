@@ -5,6 +5,7 @@
 #include "DictionaryPopup.h"
 #include "ElidingComboBox.h"
 #include "Icons.h"
+#include "MeaningDialog.h"
 #include "SegmentedTabs.h"
 #include "Settings.h"
 #include "TranslateTool.h"
@@ -12,6 +13,7 @@
 #include "core/practice/Answer.h"
 #include "core/translate/DictionaryCardHtml.h"
 #include "core/translate/LanguagePacks.h"
+#include "core/translate/MeaningLookups.h"
 #include "core/translate/OfflineDictionary.h"
 #include "core/translate/TranslationService.h"
 
@@ -23,6 +25,7 @@
 #include <QComboBox>
 #include <QFileDialog>
 #include <QFontMetrics>
+#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QKeyEvent>
@@ -57,6 +60,10 @@ const char* kDirections[4] = {"recognize", "recall", "definition", "cloze"};
 // wordlist page, some sort of dropdown to see alternate meanings"): a small "+2 ▾" button at the right of the Meaning
 // cell, opening the word's meanings to choose from.
 constexpr int kMeaningsRole = Qt::UserRole + 1;   // how many other meanings the row's word has
+// The word has no meaning yet: its cell offers to find one (Change Meaning), in the link color (the owner's report,
+// 2026-12-08: "some of the meanings in my word list are still empty").
+constexpr int kNoMeaningRole = Qt::UserRole + 2;
+QString findMeaningText() { return QCoreApplication::translate("PracticeView", "Find a Meaning…"); }
 QString meaningsChipText(int count) { return QStringLiteral("+%1 ▾").arg(count); }
 int meaningsChipWidth(const QFontMetrics& fm, int count) { return fm.horizontalAdvance(meaningsChipText(count)) + 16; }
 // Where the button is in a cell.
@@ -73,6 +80,24 @@ public:
     using QStyledItemDelegate::QStyledItemDelegate;
     void paint(QPainter* p, const QStyleOptionViewItem& option, const QModelIndex& index) const override
     {
+        if (index.data(kNoMeaningRole).toBool()) {
+            QStyleOptionViewItem opt = option;
+            initStyleOption(&opt, index);
+            opt.text.clear();
+            const QWidget* w = opt.widget;
+            (w ? w->style() : QApplication::style())->drawControl(QStyle::CE_ItemViewItem, &opt, p, w);
+            const bool selected = opt.state & QStyle::State_Selected;
+            QFont f = opt.font;
+            f.setUnderline(!selected);
+            const QFontMetrics fm(f);
+            p->save();
+            p->setFont(f);
+            p->setPen(opt.palette.color(selected ? QPalette::HighlightedText : QPalette::Link));
+            const QRect text = opt.rect.adjusted(6, 0, -4, 0);
+            p->drawText(text, Qt::AlignVCenter | Qt::AlignLeft, fm.elidedText(findMeaningText(), Qt::ElideRight, text.width()));
+            p->restore();
+            return;
+        }
         const int count = index.data(kMeaningsRole).toInt();
         if (count <= 0) {
             QStyledItemDelegate::paint(p, option, index);
@@ -245,6 +270,7 @@ void PracticeView::setTheme(const Theme& t)
     m_beside->setIcon(icons::icon("collapse", t.fg));   // as the panel's Restore
     m_prevPage->setIcon(icons::icon("chevronLeft", t.fg));
     m_nextPage->setIcon(icons::icon("chevronRight", t.fg));
+    sizeCardButtons();   // another theme, another font: the card's buttons one width again
 }
 
 void PracticeView::setCanShowBesideBook(bool on)
@@ -487,9 +513,12 @@ QWidget* PracticeView::buildCard()
     card->setMaximumWidth(620);
     m_cardFrame = card;
     // A click anywhere on it (not only Show Answer) turns it over, and again back (the owner's request, 2026-12-07;
-    // as a tap on the phone).
+    // as a tap on the phone); on its texts too, and on the page around it (the owner's report, 2026-12-08: a second
+    // click didn't turn it back: the back is mostly text, and a click on text went to selecting it).
     card->installEventFilter(this);
     card->setCursor(Qt::PointingHandCursor);
+    m_cardPage = page;
+    page->installEventFilter(this);
     row->addWidget(card, 6);
     row->addStretch(1);
     outer->addLayout(row);
@@ -528,7 +557,6 @@ QWidget* PracticeView::buildCard()
     m_show->setCursor(Qt::PointingHandCursor);
     m_show->setToolTip(tr("Space"));
     m_show->setProperty("testId", "cardShow");
-    lay->addWidget(m_show, 0, Qt::AlignCenter);
 
     m_backBox = new QWidget;
     auto* back = new QVBoxLayout(m_backBox);
@@ -561,25 +589,31 @@ QWidget* PracticeView::buildCard()
     back->addWidget(m_backSource);
     lay->addWidget(m_backBox);
 
-    // After the answer: the card before or the next one, nothing rated (the owner's request, 2026-12-07: no Again /
-    // Hard / Good / Easy; as on the phone, where cards are swiped through).
+    // The card before or the next one, nothing rated (the owner's request, 2026-12-07: no Again / Hard / Good / Easy),
+    // on both sides of the card, beside Show Answer; all three alike, as Show Answer looks (the owner's requests,
+    // 2026-12-08: "next to the show answer button ... a next and previous card button", and Next Card was "so
+    // stretched and the previous card is so small"). In the full window one row; beside the book Show Answer above
+    // the other two (setCompact), so the narrow panel isn't made wider.
     m_rateRow = new QWidget;
-    auto* nav = new QHBoxLayout(m_rateRow);
+    auto* nav = new QGridLayout(m_rateRow);
     nav->setContentsMargins(0, 8, 0, 0);
+    nav->setHorizontalSpacing(10);
+    nav->setVerticalSpacing(8);
     m_previousCard = new QPushButton(tr("Previous Card"));
-    m_previousCard->setCursor(Qt::PointingHandCursor);
     m_previousCard->setToolTip(tr("Left arrow"));
     m_previousCard->setProperty("testId", "previousCard");
     m_nextCard = new QPushButton(tr("Next Card"));
-    m_nextCard->setObjectName(QStringLiteral("Suggested"));
-    m_nextCard->setCursor(Qt::PointingHandCursor);
-    m_nextCard->setToolTip(tr("Enter, Space or Right arrow"));
+    m_nextCard->setToolTip(tr("Right arrow (after the answer: also Enter or Space)"));
     m_nextCard->setProperty("testId", "nextCard");
-    nav->addWidget(m_previousCard);
-    nav->addWidget(m_nextCard, 1);
+    for (QPushButton* b : {m_previousCard, m_nextCard}) {
+        b->setObjectName(QStringLiteral("Primary"));
+        b->setCursor(Qt::PointingHandCursor);
+    }
     connect(m_previousCard, &QPushButton::clicked, this, &PracticeView::previousCard);
     connect(m_nextCard, &QPushButton::clicked, this, &PracticeView::nextCard);
     lay->addWidget(m_rateRow);
+    placeCardButtons(false);
+    sizeCardButtons();
 
     outer->addStretch(2);
     auto* bottom = new QHBoxLayout;
@@ -597,6 +631,11 @@ QWidget* PracticeView::buildCard()
     bottom->addWidget(keys);
     outer->addLayout(bottom);
 
+    m_cardLabels = {m_front, m_frontDetail, m_frontSentence, m_verdict, m_backMain, m_backDetail, m_backSentence, m_backSource};
+    for (QLabel* l : std::as_const(m_cardLabels)) {
+        l->installEventFilter(this);
+        l->setCursor(Qt::PointingHandCursor);
+    }
     connect(m_show, &QPushButton::clicked, this, &PracticeView::revealAnswer);
     connect(m_check, &QPushButton::clicked, this, &PracticeView::checkTyped);
     // Enter in the answer box: the first checks, the next takes the suggested rating. The box keeps the key, so
@@ -662,7 +701,9 @@ void PracticeView::showCard()
     m_verdict->clear();
     m_verdict->hide();
     m_backBox->hide();
-    m_rateRow->hide();
+    // Previous Card and Next Card beside Show Answer on the front too.
+    updateRateButtons();
+    m_rateRow->show();
     const int total = m_done + int(m_queue.size()) + 1;
     m_progress->setText(tr("%1 of %2").arg(QLocale().toString(m_done + 1), QLocale().toString(total)));
     m_direction->setText(directionLabel(d));
@@ -780,9 +821,15 @@ void PracticeView::turnBack()
     if (!m_revealed || m_answer->isVisible()) return;
     m_revealed = false;
     m_backBox->hide();
-    m_rateRow->hide();
     m_show->show();
     setFocus();
+}
+
+void PracticeView::turnCard()
+{
+    if (page() != CardPage || m_card.id == 0 || m_answer->isVisible()) return;
+    if (!m_revealed) revealAnswer();
+    else turnBack();
 }
 
 void PracticeView::nextCard()
@@ -963,6 +1010,18 @@ QWidget* PracticeView::buildList()
     countLine->addWidget(sortLabel);
     countLine->addWidget(m_listSort);
     lay->addLayout(countLine);
+    // The words with no meaning yet, and a way to find theirs (the owner's report, 2026-12-08: "some of the meanings in
+    // my word list are still empty"); while it runs, how far it got and Stop.
+    m_findMeanings = wrapLabel("wordListFindMeanings", "Muted");
+    m_findMeanings->setTextFormat(Qt::RichText);
+    m_findMeanings->setTextInteractionFlags(Qt::LinksAccessibleByMouse | Qt::LinksAccessibleByKeyboard);
+    m_findMeanings->setOpenExternalLinks(false);
+    m_findMeanings->hide();
+    lay->addWidget(m_findMeanings);
+    connect(m_findMeanings, &QLabel::linkActivated, this, [this](const QString& link) {
+        if (link == QLatin1String("find")) findMissingMeanings();
+        else if (link == QLatin1String("stop")) stopFindingMeanings();
+    });
     connect(m_listSort, &QComboBox::currentIndexChanged, this, [this] { setListSort(m_listSort->currentData().toString()); });
     // A heading: its order; the same heading again, the other way round.
     m_list->header()->setSectionsClickable(true);
@@ -1032,19 +1091,12 @@ QWidget* PracticeView::buildList()
         m_listPage = 0;
         fillList();
     });
-    connect(m_list, &QTreeWidget::itemChanged, this, [this](QTreeWidgetItem* it, int column) {
-        if (column != 1) return;
-        core::WordEntry w = m_log->word(it->data(0, Qt::UserRole).toInt());
-        const QString meaning = it->text(1).trimmed();
-        if (w.id == 0 || meaning.isEmpty() || meaning == w.translation) return;
-        w.translation = meaning;
-        m_log->update(w);   // kept over later lookups
-    });
+    // A double-click on the meaning: Change Meaning, where it can be typed or chosen from what the engines give.
     connect(m_list, &QTreeWidget::itemDoubleClicked, this, [this](QTreeWidgetItem* it, int column) {
-        if (column == 1) m_list->editItem(it, 1);
+        if (column == 1) openMeaningDialog(it);
     });
     connect(m_list, &QTreeWidget::itemActivated, this, [this](QTreeWidgetItem* it, int column) {
-        if (column != 1) goToWord(it);   // the meaning: being edited
+        if (column != 1) goToWord(it);   // the meaning: Change Meaning (above)
     });
     // Right-click a word: go to it in the book, or change its meaning (the owner's request, 2026-11-25).
     connect(m_list, &QWidget::customContextMenuRequested, this, [this](const QPoint& at) {
@@ -1171,7 +1223,8 @@ QMenu* PracticeView::wordMenu(QTreeWidgetItem* it)
     meanings->setEnabled(meaningCount > 1);
     menu->addMenu(meanings);
     QAction* dictionary = add(tr("Dictionary"), "wordDictionary");
-    QAction* change = add(tr("Change Meaning"), "wordChangeMeaning");
+    QAction* change = add(tr("Change Meaning…"), "wordChangeMeaning");
+    change->setToolTip(tr("Type a meaning, or choose one from your Word List, the dictionaries or the translation engines."));
     QAction* copy = add(tr("Copy"), "wordCopy");
     menu->addSeparator();
     QAction* star = add(allStarred ? tr("Unstar") : tr("Star"), "wordMenuStar");
@@ -1184,7 +1237,7 @@ QMenu* PracticeView::wordMenu(QTreeWidgetItem* it)
     connect(go, &QAction::triggered, this, [this, item] { goToWord(item()); });
     connect(dictionary, &QAction::triggered, this, [this, item] { showDictionary(item()); });
     connect(change, &QAction::triggered, this, [this, item] {
-        if (QTreeWidgetItem* i = item()) m_list->editItem(i, 1);
+        if (QTreeWidgetItem* i = item()) openMeaningDialog(i);
     });
     connect(copy, &QAction::triggered, this, [this, item] {
         // The word and its meaning, one per line for each selected word.
@@ -1254,9 +1307,84 @@ QMenu* PracticeView::meaningsMenu(QTreeWidgetItem* it, QWidget* parent)
     const QPersistentModelIndex row = m_list->indexFromItem(it);
     connect(change, &QAction::triggered, this, [this, row] {
         if (row.isValid())
-            if (QTreeWidgetItem* i = m_list->itemFromIndex(row)) m_list->editItem(i, 1);
+            if (QTreeWidgetItem* i = m_list->itemFromIndex(row)) openMeaningDialog(i);
     });
     return menu;
+}
+
+QTreeWidgetItem* PracticeView::findMeaningAt(const QPoint& at) const
+{
+    const QModelIndex index = m_list->indexAt(at);
+    if (!index.isValid() || index.column() != 1 || !index.data(kNoMeaningRole).toBool()) return nullptr;
+    return m_list->itemFromIndex(index);
+}
+
+MeaningDialog* PracticeView::changeMeaning(int row)
+{
+    QTreeWidgetItem* it = m_list->topLevelItem(row);
+    return it ? openMeaningDialog(it) : nullptr;
+}
+
+MeaningDialog* PracticeView::openMeaningDialog(QTreeWidgetItem* it)
+{
+    const core::WordEntry w = it ? m_log->word(it->data(0, Qt::UserRole).toInt()) : core::WordEntry();
+    if (w.id == 0) return nullptr;
+    if (m_meaningDialog) m_meaningDialog->close();
+    const bool offline = w.bookId && m_settings.offlineBooks.contains(QString::number(w.bookId));
+    auto* d = new MeaningDialog(w, m_translator, offline, this);
+    d->setAttribute(Qt::WA_DeleteOnClose);
+    if (!m_interactive) d->setAttribute(Qt::WA_DontShowOnScreen);   // tests: never on the screen
+    m_meaningDialog = d;
+    connect(d, &MeaningDialog::meaningChosen, this, [this](int id, const QString& meaning, const QStringList& more) {
+        m_keepCurrent = id;
+        if (m_log->setMeaning(id, meaning, more)) fillList();
+    });
+    d->open();
+    return d;
+}
+
+void PracticeView::findMissingMeanings()
+{
+    if (!m_translator) return;
+    if (!m_finder) {
+        m_finder = new core::MeaningFinder(m_translator, m_log, this);
+        m_finder->bookOffline = [this](int bookId) { return m_settings.offlineBooks.contains(QString::number(bookId)); };
+        connect(m_finder, &core::MeaningFinder::progress, this, &PracticeView::updateFindMeanings);
+        connect(m_finder, &core::MeaningFinder::finished, this, [this] {
+            const int left = int(m_log->wordsWithoutMeaning().size());
+            m_foundText = left == 0 ? tr("Found a meaning for every word (%1).").arg(QLocale().toString(m_finder->filled()))
+                                    : tr("Found %1 of %2 meanings. For the others: right-click > Change Meaning….")
+                                          .arg(QLocale().toString(m_finder->filled()), QLocale().toString(m_finder->done()));
+            fillList();
+        });
+    }
+    m_foundText.clear();
+    if (m_finder->start() == 0) fillList();
+}
+
+void PracticeView::stopFindingMeanings()
+{
+    if (m_finder) m_finder->stop();
+}
+
+QString PracticeView::findMeaningsText() const { return m_findMeanings && m_findMeanings->isVisible() ? m_findMeanings->text() : QString(); }
+
+void PracticeView::updateFindMeanings()
+{
+    if (!m_findMeanings) return;
+    if (m_finder && m_finder->running()) {
+        m_findMeanings->setText(tr("Finding meanings: %1 of %2 · <a href=\"stop\">Stop</a>")
+                                    .arg(QLocale().toString(m_finder->done()), QLocale().toString(m_finder->total())));
+        m_findMeanings->show();
+        return;
+    }
+    const int missing = m_translator ? int(m_log->wordsWithoutMeaning().size()) : 0;
+    QStringList parts;
+    if (!m_foundText.isEmpty()) parts << m_foundText.toHtmlEscaped();
+    if (missing > 0)
+        parts << tr("%1 without a meaning · <a href=\"find\">Find Missing Meanings</a>").arg(count(missing, tr("word"), tr("words")));
+    m_findMeanings->setText(parts.join(QStringLiteral("<br>")));
+    m_findMeanings->setVisible(!parts.isEmpty());
 }
 
 void PracticeView::showDictionaryForRow(int row) { showDictionary(m_list->topLevelItem(row)); }
@@ -1403,6 +1531,7 @@ void PracticeView::fillList()
                                                    : tr("%1 of %2").arg(QLocale().toString(shown), count(int(all.size()), tr("word"), tr("words"))));
     if (choice == kThisPage && all.isEmpty())
         m_listCount->setText(tr("No words on this page yet. Translate or highlight one and it shows here."));
+    updateFindMeanings();
     m_listDirty = true;
     showListPage(m_listPage);
 }
@@ -1481,14 +1610,17 @@ void PracticeView::buildListRows(int first, int count)
         const core::WordEntry& w = m_listEntries[i];
         auto* it = new QTreeWidgetItem(m_list, {wordLabel(w), w.translation, w.bookTitle, w.pageLabel, QLocale().toString(w.lookups)});
         it->setData(0, Qt::UserRole, w.id);
-        it->setFlags(it->flags() | Qt::ItemIsEditable);
         it->setToolTip(0, w.text == w.headword() ? w.sentence : tr("As read: %1\n%2").arg(w.text, w.sentence));
-        // Its other meanings: the button in the cell (MeaningDelegate), and all of them when the mouse rests on it.
-        it->setData(1, kMeaningsRole, int(w.alternatives.size()));
-        it->setToolTip(1, w.alternatives.isEmpty() ? tr("Double-click to change the meaning.")
-                                                   : tr("Also: %1\nClick +%2 to choose another meaning; double-click to change it.")
-                                                         .arg(w.alternatives.join(QStringLiteral(" · ")))
-                                                         .arg(w.alternatives.size()));
+        // Its other meanings: the button in the cell (MeaningDelegate), and all of them when the mouse rests on it. No
+        // meaning yet: the cell offers to find one.
+        const bool none = w.translation.trimmed().isEmpty();
+        it->setData(1, kNoMeaningRole, none);
+        it->setData(1, kMeaningsRole, none ? 0 : int(w.alternatives.size()));
+        it->setToolTip(1, none                     ? tr("No meaning yet: click to type one or choose one from the dictionaries and engines.")
+                          : w.alternatives.isEmpty() ? tr("Double-click to change the meaning.")
+                                                     : tr("Also: %1\nClick +%2 to choose another meaning; double-click to change it.")
+                                                           .arg(w.alternatives.join(QStringLiteral(" · ")))
+                                                           .arg(w.alternatives.size()));
         if (m_keepSelected.contains(w.id)) it->setSelected(true);
         if (w.id == m_keepCurrent) m_list->setCurrentItem(it, 0, QItemSelectionModel::NoUpdate);
     }
@@ -1627,7 +1759,41 @@ void PracticeView::setCompact(bool on)
     m_startTitle->setText(on ? tr("Practice While You Read") : tr("Practice Your Words"));
     m_cardFrame->setMinimumWidth(on ? 0 : 360);
     m_cardKeys->setWordWrap(on);
+    placeCardButtons(on);
     applyListColumns();
+}
+
+void PracticeView::placeCardButtons(bool compact)
+{
+    auto* nav = static_cast<QGridLayout*>(m_rateRow->layout());
+    for (QWidget* w : {static_cast<QWidget*>(m_previousCard), static_cast<QWidget*>(m_show), static_cast<QWidget*>(m_nextCard)})
+        nav->removeWidget(w);
+    for (int c = 0; c < nav->columnCount(); ++c) nav->setColumnStretch(c, 0);
+    if (compact) {
+        nav->addWidget(m_show, 0, 1, 1, 2, Qt::AlignHCenter);
+        nav->addWidget(m_previousCard, 1, 1);
+        nav->addWidget(m_nextCard, 1, 2);
+        nav->setColumnStretch(0, 1);
+        nav->setColumnStretch(3, 1);
+    } else {
+        nav->addWidget(m_previousCard, 0, 1);
+        nav->addWidget(m_show, 0, 2);
+        nav->addWidget(m_nextCard, 0, 3);
+        nav->setColumnStretch(0, 1);
+        nav->setColumnStretch(4, 1);
+    }
+}
+
+void PracticeView::sizeCardButtons()
+{
+    // One width, the widest one's (the theme's font decides it).
+    int widest = 0;
+    for (QPushButton* b : {m_previousCard, m_show, m_nextCard}) {
+        b->setMinimumWidth(0);
+        b->ensurePolished();
+        widest = qMax(widest, b->sizeHint().width());
+    }
+    for (QPushButton* b : {m_previousCard, m_show, m_nextCard}) b->setMinimumWidth(widest);
 }
 
 void PracticeView::setWide(bool on)
@@ -1721,9 +1887,9 @@ QList<int> PracticeView::naturalColumnWidths() const
     auto widen = [&](int c, const QString& text) { want[c] = qMax(want[c], fm.horizontalAdvance(text) + pad); };
     for (const core::WordEntry& e : m_listEntries) {
         widen(0, wordLabel(e));
-        widen(1, e.translation);
+        widen(1, e.translation.trimmed().isEmpty() ? findMeaningText() : e.translation);
         // The other meanings' button after it.
-        if (!e.alternatives.isEmpty()) want[1] = qMax(want[1], fm.horizontalAdvance(e.translation) + pad + meaningsChipWidth(fm, int(e.alternatives.size())));
+        if (!e.alternatives.isEmpty() && !e.translation.trimmed().isEmpty()) want[1] = qMax(want[1], fm.horizontalAdvance(e.translation) + pad + meaningsChipWidth(fm, int(e.alternatives.size())));
         widen(2, e.bookTitle);
         widen(3, e.pageLabel);
     }
@@ -1806,12 +1972,26 @@ bool PracticeView::eventFilter(QObject* o, QEvent* e)
             }
         }
     }
-    // A click on the card's own space (its labels pass the click on to it): turned over, or back.
-    if (o == m_cardFrame && e->type() == QEvent::MouseButtonPress && static_cast<QMouseEvent*>(e)->button() == Qt::LeftButton &&
+    // A click on the card's own space, or on the page around it: turned over, or back.
+    if ((o == m_cardFrame || o == m_cardPage) && e->type() == QEvent::MouseButtonPress && static_cast<QMouseEvent*>(e)->button() == Qt::LeftButton &&
         page() == CardPage && m_card.id && !m_answer->isVisible()) {
-        if (!m_revealed) revealAnswer();
-        else turnBack();
+        turnCard();
         return true;
+    }
+    // A click on one of the card's texts does the same; a drag over it still selects some of it (a selectable text
+    // keeps the click, so the card never saw it: the owner's report, 2026-12-08, "after the card is flipped, I should
+    // be able to click on the background again and it flips the card back").
+    if (auto* label = qobject_cast<QLabel*>(o); label && m_cardLabels.contains(label)) {
+        auto* m = static_cast<QMouseEvent*>(e);
+        if (e->type() == QEvent::MouseButtonPress && m->button() == Qt::LeftButton) {
+            m_cardPress = m->globalPosition().toPoint();
+        } else if (e->type() == QEvent::MouseButtonDblClick) {
+            m_cardPress = QPoint(-100000, -100000);   // a double-click selects a word: its release turns nothing
+        } else if (e->type() == QEvent::MouseButtonRelease && m->button() == Qt::LeftButton) {
+            const bool click = (m->globalPosition().toPoint() - m_cardPress).manhattanLength() < QApplication::startDragDistance();
+            if (click && !label->hasSelectedText()) turnCard();
+        }
+        return QWidget::eventFilter(o, e);
     }
     if (m_list && o == m_list->viewport()) {
         // The other meanings' button in a Meaning cell: their list drops down under it (not a selection, not an edit).
@@ -1825,6 +2005,15 @@ bool PracticeView::eventFilter(QObject* o, QEvent* e)
                     std::unique_ptr<QMenu> menu(meaningsMenu(it, this));
                     const QRect button = meaningsButtonRect(row);
                     if (m_interactive) menu->exec(m_list->viewport()->mapToGlobal(QPoint(button.left(), button.bottom() + 2)));
+                }
+                return true;
+            }
+            // An empty Meaning cell's Find a Meaning…: Change Meaning (the row selected, as a click would).
+            if (QTreeWidgetItem* it = findMeaningAt(at)) {
+                if (e->type() == QEvent::MouseButtonPress) {
+                    m_list->clearSelection();
+                    m_list->setCurrentItem(it);
+                    openMeaningDialog(it);
                 }
                 return true;
             }
@@ -1873,6 +2062,11 @@ void PracticeView::keyPressEvent(QKeyEvent* e)
         }
         if (!m_revealed && (k == Qt::Key_Space || k == Qt::Key_Return || k == Qt::Key_Enter) && !m_answer->isVisible()) {
             revealAnswer();
+            return;
+        }
+        // The next card before the answer too, as its button beside Show Answer.
+        if (!m_revealed && k == Qt::Key_Right && !m_answer->hasFocus()) {
+            nextCard();
             return;
         }
         if (m_revealed && (k == Qt::Key_Space || k == Qt::Key_Return || k == Qt::Key_Enter || k == Qt::Key_Right)) {

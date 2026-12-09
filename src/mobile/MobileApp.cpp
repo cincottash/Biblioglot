@@ -32,6 +32,7 @@
 #include "core/translate/OfflineTranslator.h"
 #include "core/translate/SavedWords.h"
 #include "core/translate/LanguagePacks.h"
+#include "core/translate/MeaningLookups.h"
 #include "core/translate/TranslationService.h"
 #include "core/layout/PageTurn.h"
 #include "core/services/Dashboard.h"
@@ -416,6 +417,8 @@ MobileApp::MobileApp(const QString& dataFolder, QObject* parent) : QObject(paren
     applyTranslationSettings();
     // One answer per lookup, from the first engine that can give it (as on the desktop).
     connect(m_translator, &core::TranslationService::finished, this, &MobileApp::onTranslated);
+    // Find Missing Meanings counts the words with no meaning: again whenever the Word List changes.
+    connect(this, &MobileApp::wordsChanged, this, &MobileApp::findMeaningsChanged);
 
     m_saveTimer.setSingleShot(true);
     m_saveTimer.setInterval(1500);
@@ -2406,13 +2409,107 @@ void MobileApp::setWordStarred(int id, bool on)
 
 void MobileApp::setWordMeaning(int id, const QString& meaning)
 {
-    if (!m_words) return;
-    core::WordEntry w = m_words->word(id);
-    if (w.id == 0) return;
-    w.translation = meaning.trimmed();
-    m_words->update(w);
+    // Typed: shown from now on, the one before kept among the others (WordLog::setMeaning).
+    if (!m_words || !m_words->setMeaning(id, meaning)) return;
     emit wordsChanged();
     refreshPractice();
+}
+
+void MobileApp::askMeanings(int id)
+{
+    if (!m_words) return;
+    const core::WordEntry w = m_words->word(id);
+    if (!m_meaningChoices) {
+        m_meaningChoices = new core::MeaningChoices(m_translator, this);
+        connect(m_meaningChoices, &core::MeaningChoices::changed, this, &MobileApp::meaningChoicesChanged);
+    }
+    m_meaningsWord = w.id;
+    // Keep This Book Offline: the word's book's choice (Gemini isn't asked about it).
+    m_meaningChoices->ask(w, w.bookId && m_settings.offlineBooks.contains(QString::number(w.bookId)));
+}
+
+QVariantList MobileApp::meaningChoices() const
+{
+    QVariantList out;
+    if (!m_words || !m_meaningsWord) return out;
+    const core::WordEntry w = m_words->word(m_meaningsWord);
+    // The word's own meanings first: the one shown, then its others.
+    QStringList own;
+    if (!w.translation.trimmed().isEmpty()) own << w.translation.simplified();
+    for (const QString& a : w.alternatives)
+        if (!a.trimmed().isEmpty() && !own.contains(a.simplified())) own << a.simplified();
+    out << QVariantMap{{QStringLiteral("source"), QStringLiteral("saved")},
+                       {QStringLiteral("label"), tr("Your Word List")},
+                       {QStringLiteral("asking"), false},
+                       {QStringLiteral("meanings"), own},
+                       {QStringLiteral("shown"), w.translation.simplified()},
+                       {QStringLiteral("why"), own.isEmpty() ? tr("No meaning saved yet.") : QString()}};
+    const QList<core::MeaningSource> sources = m_meaningChoices ? m_meaningChoices->sources() : QList<core::MeaningSource>();
+    for (const core::MeaningSource& s : sources)
+        out << QVariantMap{{QStringLiteral("source"), s.engine},
+                           {QStringLiteral("label"), engineLabel(s.engine)},
+                           {QStringLiteral("asking"), s.asking},
+                           {QStringLiteral("meanings"), s.meanings},
+                           {QStringLiteral("why"), s.why}};
+    if (sources.isEmpty())
+        out << QVariantMap{{QStringLiteral("source"), QString()},
+                           {QStringLiteral("label"), tr("Translation Engines")},
+                           {QStringLiteral("asking"), false},
+                           {QStringLiteral("meanings"), QStringList()},
+                           {QStringLiteral("why"), tr("No translation engine is on (Settings).")}};
+    return out;
+}
+
+bool MobileApp::chooseMeaningFrom(int id, const QString& meaning, const QString& source)
+{
+    // An engine's meaning: its other meanings are kept with it, among the word's others.
+    QStringList more;
+    if (m_meaningChoices && id == m_meaningsWord && source != QLatin1String("saved"))
+        for (const core::MeaningSource& s : m_meaningChoices->sources())
+            if (s.engine == source) {
+                more = s.meanings;
+                more.removeAll(meaning.simplified());
+            }
+    if (!m_words || !m_words->setMeaning(id, meaning, more)) return false;
+    haptic(QStringLiteral("confirm"));
+    emit wordsChanged();
+    refreshPractice();
+    return true;
+}
+
+void MobileApp::findMissingMeanings()
+{
+    if (!m_words || !m_translator) return;
+    if (!m_finder) {
+        m_finder = new core::MeaningFinder(m_translator, m_words.get(), this);
+        m_finder->bookOffline = [this](int bookId) { return m_settings.offlineBooks.contains(QString::number(bookId)); };
+        connect(m_finder, &core::MeaningFinder::progress, this, &MobileApp::findMeaningsChanged);
+        connect(m_finder, &core::MeaningFinder::finished, this, [this] {
+            const int left = int(m_words->wordsWithoutMeaning().size());
+            m_foundText = left == 0 ? tr("Found a meaning for every word (%1).").arg(QLocale().toString(m_finder->filled()))
+                                    : tr("Found %1 of %2 meanings. For the others: tap the word, then Change Meaning….")
+                                          .arg(QLocale().toString(m_finder->filled()), QLocale().toString(m_finder->done()));
+            emit wordsChanged();
+            refreshPractice();
+        });
+    }
+    m_foundText.clear();
+    if (m_finder->start() == 0) emit findMeaningsChanged();
+}
+
+void MobileApp::stopFindingMeanings()
+{
+    if (m_finder) m_finder->stop();
+}
+
+QVariantMap MobileApp::findMeanings() const
+{
+    const bool running = m_finder && m_finder->running();
+    return {{QStringLiteral("missing"), m_words ? int(m_words->wordsWithoutMeaning().size()) : 0},
+            {QStringLiteral("running"), running},
+            {QStringLiteral("done"), m_finder ? m_finder->done() : 0},
+            {QStringLiteral("total"), m_finder ? m_finder->total() : 0},
+            {QStringLiteral("result"), m_foundText}};
 }
 
 namespace {
