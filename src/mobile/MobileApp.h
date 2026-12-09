@@ -521,6 +521,12 @@ public:
     Q_INVOKABLE void goToLatestBookmark();                // the bookmark added last, in any book
     Q_INVOKABLE bool hasBookmarks() const;
     Q_INVOKABLE void showWordInBook(int id);              // Show in Book: the word's place, its book opened if needed
+    // Every place the word was looked up or highlighted, the latest first: {where, sentence, here (its book is in the
+    // library), times}; and going to one of them (by its index in that list).
+    Q_INVOKABLE QVariantList wordPlaces(int id) const;
+    Q_INVOKABLE void showWordPlace(int id, int index);
+    // One of the word's other meanings ({alternatives} in words()) shown instead, kept over later lookups.
+    Q_INVOKABLE bool chooseWordMeaning(int id, const QString& meaning);
     int bookId() const { return m_bookId; }
     Q_INVOKABLE void rateCard(int rating);   // 1 Again, 2 Hard, 3 Good, 4 Easy
     Q_INVOKABLE void turnCard();             // a tap on the flashcard: turned over, and back

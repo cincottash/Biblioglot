@@ -2,6 +2,7 @@
 
 #include "Importer.h"
 #include "Library.h"
+#include "WordLog.h"
 
 #include <QCryptographicHash>
 #include <QDir>
@@ -482,7 +483,7 @@ QByteArray SyncEngine::exportState(QString* contentHash) const
     root[QStringLiteral("annotations")] = annotations;
 
     QJsonArray words;
-    if (q.exec(QStringLiteral("SELECT COALESCE(book_id, 0), language, word_key, sync_modified, %1 FROM words").arg(columns(kWordCols)))) {
+    if (q.exec(QStringLiteral("SELECT COALESCE(book_id, 0), language, word_key, sync_modified, %1, places FROM words").arg(columns(kWordCols)))) {
         while (q.next()) {
             QJsonObject o;
             o[QStringLiteral("book")] = hashOf.value(q.value(0).toInt());
@@ -490,6 +491,10 @@ QByteArray SyncEngine::exportState(QString* contentHash) const
             o[QStringLiteral("key")] = q.value(2).toString();
             o[QStringLiteral("m")] = q.value(3).toString();
             putColumns(o, q, kWordCols, 4);
+            // Every place it was looked up (WordLog::places): combined with the other devices' places whichever copy of
+            // the word is newer, so not one of kWordCols (an older app ignores it).
+            const QString places = q.value(4 + int(kWordCols.size())).toString();
+            if (!places.isEmpty() && places != QLatin1String("[]")) o[QStringLiteral("places")] = places;
             words.append(o);
         }
     }
@@ -998,6 +1003,25 @@ MergeResult SyncEngine::merge(const QByteArray& file)
         }
         if (action && !up.exec() && sqlError.isEmpty()) sqlError = up.lastError().text();
         count(action);
+        // Its places, combined with this device's (whichever copy of the word won), when the word is here.
+        const QString places = o.value(QStringLiteral("places")).toString();
+        if (!places.isEmpty()) {
+            QSqlQuery p(db);
+            p.prepare(QStringLiteral("SELECT id, places FROM words WHERE language=? AND word_key=?"));
+            p.addBindValue(lang);
+            p.addBindValue(k);
+            if (p.exec() && p.next()) {
+                const int wordId = p.value(0).toInt();
+                const QString mine = p.value(1).toString();
+                const QString both = WordLog::combinedPlaces(mine, places);
+                if (both != mine) {
+                    p.prepare(QStringLiteral("UPDATE words SET places=? WHERE id=?"));
+                    p.addBindValue(both);
+                    p.addBindValue(wordId);
+                    if (!p.exec() && sqlError.isEmpty()) sqlError = p.lastError().text();
+                }
+            }
+        }
     }
     for (const QJsonValue& v : obj("cards")) {
         const QJsonObject o = v.toObject();

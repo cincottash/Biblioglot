@@ -5,6 +5,7 @@
 
 #include "Annotations.h"
 #include "Highlighting.h"
+#include "Importer.h"
 #include "Library.h"
 #include "core/translate/Translation.h"
 
@@ -147,7 +148,7 @@ int WordLog::mark(const TranslationResult& meaning, const WordPlace& place, cons
     return save(meaning, place, now, false, lookedUp);
 }
 
-int WordLog::countLookup(const TranslationResult& r, const QString& language, const QDateTime& now)
+int WordLog::countLookup(const TranslationResult& r, const QString& language, const QDateTime& now, const WordPlace& place)
 {
     if (!isOpen() || r.text.trimmed().isEmpty() || isPassage(r.text)) return 0;
     const QString lang = language.isEmpty() ? QStringLiteral("und") : language;
@@ -167,7 +168,29 @@ int WordLog::countLookup(const TranslationResult& r, const QString& language, co
     u.prepare(QStringLiteral("UPDATE words SET lookups=lookups+1, last_seen=? WHERE id=?"));
     u.addBindValue(bindable(iso(now)));
     u.addBindValue(bindable(id));
-    return u.exec() ? id : 0;
+    if (!u.exec()) return 0;
+    if (place.bookId > 0 && place.spine >= 0) {
+        // Its latest place too, so Go to Word goes where it was looked up last, as the first of its Places (the
+        // sentence's English stays when the sentence is the same and the answer has none).
+        u.prepare(QStringLiteral("UPDATE words SET sentence_translation=CASE WHEN ?='' AND sentence=? THEN sentence_translation ELSE ? END, "
+                                 "sentence=?, book_id=?, book_title=?, spine=?, sel_start=?, sel_end=?, cfi=?, page_label=?, chapter=? WHERE id=?"));
+        u.addBindValue(bindable(r.inSentence));
+        u.addBindValue(bindable(place.sentence.simplified()));
+        u.addBindValue(bindable(r.inSentence));
+        u.addBindValue(bindable(place.sentence.simplified()));
+        u.addBindValue(bindable(place.bookId));
+        u.addBindValue(bindable(place.bookTitle));
+        u.addBindValue(bindable(place.spine));
+        u.addBindValue(bindable(place.start));
+        u.addBindValue(bindable(place.end));
+        u.addBindValue(bindable(place.cfi));
+        u.addBindValue(bindable(place.pageLabel));
+        u.addBindValue(bindable(place.chapter));
+        u.addBindValue(bindable(id));
+        u.exec();
+    }
+    addPlace(id, place, now);
+    return id;
 }
 
 namespace {
@@ -319,6 +342,17 @@ int WordLog::mergeSameWords()
             for (int i = 0; i < 7; ++i) u.addBindValue(dup);
             u.addBindValue(keep);
             u.exec();
+            // Its places too.
+            u.prepare(QStringLiteral("SELECT (SELECT places FROM words WHERE id=?), (SELECT places FROM words WHERE id=?)"));
+            u.addBindValue(keep);
+            u.addBindValue(dup);
+            if (u.exec() && u.next()) {
+                const QString both = combinedPlaces(u.value(0).toString(), u.value(1).toString());
+                u.prepare(QStringLiteral("UPDATE words SET places=? WHERE id=?"));
+                u.addBindValue(both);
+                u.addBindValue(keep);
+                u.exec();
+            }
             // Its cards: each direction's, the one practised more (with its history).
             QList<QPair<int, QPair<QString, int>>> cards;   // id, (direction, reps)
             u.prepare(QStringLiteral("SELECT id, direction, reps FROM cards WHERE word_id=?"));
@@ -517,6 +551,7 @@ int WordLog::save(const TranslationResult& r, const WordPlace& place, const QDat
         u.addBindValue(bindable(place.chapter));
         u.addBindValue(bindable(id));
         u.exec();
+        addPlace(id, place, now);
         if (!edited) {
             // The latest machine answer; a meaning changed by hand stays.
             QSqlQuery m(QSqlDatabase::database(m_connection));
@@ -575,6 +610,7 @@ int WordLog::save(const TranslationResult& r, const WordPlace& place, const QDat
     }
     const int id = q.lastInsertId().toInt();
     setMatchKey(id, language, match);
+    addPlace(id, place, now);
     return id;
 }
 
@@ -626,6 +662,24 @@ bool WordLog::fillMeaning(int wordId, const TranslationResult& r, bool countsAsL
         setMatchKey(wordId, w.language, matchKey(w.text, lemma, w.language));
     }
     return true;
+}
+
+bool WordLog::chooseMeaning(int wordId, const QString& meaning)
+{
+    if (!isOpen() || wordId <= 0) return false;
+    const WordEntry w = word(wordId);
+    const QString chosen = meaning.trimmed();
+    if (w.id == 0 || chosen.isEmpty() || chosen == w.translation || !w.alternatives.contains(chosen)) return false;
+    QStringList others;
+    if (!w.translation.trimmed().isEmpty()) others << w.translation;
+    for (const QString& a : w.alternatives)
+        if (a != chosen && !others.contains(a)) others << a;
+    QSqlQuery q(QSqlDatabase::database(m_connection));
+    q.prepare(QStringLiteral("UPDATE words SET translation=?, alternatives=?, edited=1 WHERE id=?"));
+    q.addBindValue(bindable(chosen));
+    q.addBindValue(bindable(QString::fromUtf8(QJsonDocument(QJsonArray::fromStringList(others)).toJson(QJsonDocument::Compact))));
+    q.addBindValue(bindable(wordId));
+    return q.exec() && q.numRowsAffected() > 0;
 }
 
 QList<WordEntry> WordLog::words(int bookId) const
@@ -727,14 +781,237 @@ QList<QPair<int, QString>> WordLog::booksWithWords() const
     return out;
 }
 
-QHash<int, QDateTime> WordLog::nextReviews() const
+namespace {
+
+// One place in a word's list: {book, title, spine, start, end, cfi, page, chapter, sentence, times, seen}. The same place:
+// the same book, chapter and start.
+QString placeKey(const QJsonObject& p)
 {
-    QHash<int, QDateTime> out;
-    if (!isOpen()) return out;
-    QSqlQuery q(QSqlDatabase::database(m_connection));
-    if (q.exec(QStringLiteral("SELECT word_id, MIN(due) FROM cards WHERE suspended=0 AND state<>0 GROUP BY word_id")))
-        while (q.next()) out.insert(q.value(0).toInt(), fromIso(q.value(1).toString()));
+    return p.value(QLatin1String("book")).toString() + QLatin1Char('|') + QString::number(p.value(QLatin1String("spine")).toInt()) +
+           QLatin1Char('|') + QString::number(p.value(QLatin1String("start")).toInt());
+}
+
+QJsonArray placesFrom(const QString& json)
+{
+    const QJsonDocument d = QJsonDocument::fromJson(json.toUtf8());
+    return d.isArray() ? d.array() : QJsonArray();
+}
+
+// The latest first, at most kMaxPlaces.
+QString placesJson(QList<QJsonObject> list)
+{
+    std::stable_sort(list.begin(), list.end(), [](const QJsonObject& a, const QJsonObject& b) {
+        return a.value(QLatin1String("seen")).toString() > b.value(QLatin1String("seen")).toString();
+    });
+    QJsonArray out;
+    for (const QJsonObject& p : std::as_const(list)) {
+        if (out.size() >= WordLog::kMaxPlaces) break;
+        out.append(p);
+    }
+    return QString::fromUtf8(QJsonDocument(out).toJson(QJsonDocument::Compact));
+}
+
+}  // namespace
+
+QString WordLog::combinedPlaces(const QString& a, const QString& b)
+{
+    QHash<QString, QJsonObject> byKey;
+    QStringList order;
+    for (const QString& json : {a, b})
+        for (const QJsonValue& v : placesFrom(json)) {
+            const QJsonObject p = v.toObject();
+            if (p.value(QLatin1String("book")).toString().isEmpty()) continue;
+            const QString k = placeKey(p);
+            if (!byKey.contains(k)) {
+                byKey.insert(k, p);
+                order << k;
+                continue;
+            }
+            // The same place on both: the later one's details, the larger count (never added up: the same lists meet
+            // again at every sync).
+            QJsonObject& kept = byKey[k];
+            const int times = qMax(kept.value(QLatin1String("times")).toInt(1), p.value(QLatin1String("times")).toInt(1));
+            if (p.value(QLatin1String("seen")).toString() > kept.value(QLatin1String("seen")).toString()) kept = p;
+            kept[QLatin1String("times")] = times;
+        }
+    QList<QJsonObject> list;
+    for (const QString& k : std::as_const(order)) list << byKey.value(k);
+    return placesJson(list);
+}
+
+void WordLog::addPlace(int wordId, const WordPlace& place, const QDateTime& now)
+{
+    if (wordId <= 0 || place.bookId <= 0 || place.spine < 0) return;
+    QSqlDatabase db = QSqlDatabase::database(m_connection);
+    QSqlQuery q(db);
+    q.prepare(QStringLiteral("SELECT content_hash, title, path FROM books WHERE id=?"));
+    q.addBindValue(place.bookId);
+    if (!q.exec() || !q.next()) return;
+    QString hash = q.value(0).toString();
+    const QString title = place.bookTitle.isEmpty() ? q.value(1).toString() : place.bookTitle;
+    if (hash.isEmpty()) {
+        // A book opened from its file, or added before books had fingerprints: its fingerprint now (as sync gets it,
+        // SyncEngine::fillMissingHashes), so the place names the same book on every device.
+        const QString path = q.value(2).toString();
+        if (path.startsWith(QLatin1String("sync:"))) return;
+        hash = QString::fromLatin1(fileHash(path));
+        if (hash.isEmpty()) return;
+        q.prepare(QStringLiteral("UPDATE books SET content_hash=? WHERE id=? AND content_hash=''"));
+        q.addBindValue(hash);
+        q.addBindValue(place.bookId);
+        q.exec();
+    }
+    q.prepare(QStringLiteral("SELECT places FROM words WHERE id=?"));
+    q.addBindValue(wordId);
+    if (!q.exec() || !q.next()) return;
+    QList<QJsonObject> list;
+    for (const QJsonValue& v : placesFrom(q.value(0).toString())) list << v.toObject();
+    QJsonObject here{{QStringLiteral("book"), hash},
+                     {QStringLiteral("title"), title},
+                     {QStringLiteral("spine"), place.spine},
+                     {QStringLiteral("start"), place.start},
+                     {QStringLiteral("end"), place.end},
+                     {QStringLiteral("cfi"), place.cfi},
+                     {QStringLiteral("page"), place.pageLabel},
+                     {QStringLiteral("chapter"), place.chapter},
+                     {QStringLiteral("sentence"), place.sentence.simplified()},
+                     {QStringLiteral("times"), 1},
+                     {QStringLiteral("seen"), iso(now)}};
+    const QString k = placeKey(here);
+    for (int i = 0; i < list.size(); ++i)
+        if (placeKey(list[i]) == k) {
+            here[QLatin1String("times")] = list[i].value(QLatin1String("times")).toInt(1) + 1;
+            if (here.value(QLatin1String("sentence")).toString().isEmpty()) here[QLatin1String("sentence")] = list[i].value(QLatin1String("sentence"));
+            list.removeAt(i);
+            break;
+        }
+    list.prepend(here);
+    q.prepare(QStringLiteral("UPDATE words SET places=? WHERE id=?"));
+    q.addBindValue(placesJson(list));
+    q.addBindValue(wordId);
+    q.exec();
+}
+
+QList<WordSeenAt> WordLog::places(int wordId) const
+{
+    QList<WordSeenAt> out;
+    if (!isOpen() || wordId <= 0) return out;
+    QSqlDatabase db = QSqlDatabase::database(m_connection);
+    QSqlQuery q(db);
+    q.prepare(QStringLiteral("SELECT places FROM words WHERE id=?"));
+    q.addBindValue(wordId);
+    if (!q.exec() || !q.next()) return out;
+    const QJsonArray list = placesFrom(q.value(0).toString());
+    QHash<QString, int> ids;   // this library's book for each hash
+    QSqlQuery b(db);
+    b.prepare(QStringLiteral("SELECT id FROM books WHERE content_hash=? LIMIT 1"));
+    for (const QJsonValue& v : list) {
+        const QJsonObject p = v.toObject();
+        WordSeenAt s;
+        s.bookHash = p.value(QLatin1String("book")).toString();
+        if (!ids.contains(s.bookHash)) {
+            b.addBindValue(s.bookHash);
+            ids.insert(s.bookHash, b.exec() && b.next() ? b.value(0).toInt() : 0);
+        }
+        s.bookId = ids.value(s.bookHash);
+        s.bookTitle = p.value(QLatin1String("title")).toString();
+        s.spine = p.value(QLatin1String("spine")).toInt(-1);
+        s.start = p.value(QLatin1String("start")).toInt();
+        s.end = p.value(QLatin1String("end")).toInt();
+        s.cfi = p.value(QLatin1String("cfi")).toString();
+        s.pageLabel = p.value(QLatin1String("page")).toString();
+        s.chapter = p.value(QLatin1String("chapter")).toString();
+        s.sentence = p.value(QLatin1String("sentence")).toString();
+        s.times = qMax(1, p.value(QLatin1String("times")).toInt(1));
+        s.seen = fromIso(p.value(QLatin1String("seen")).toString());
+        out << s;
+    }
     return out;
+}
+
+int WordLog::fillPlacesOnce()
+{
+    if (!isOpen()) return 0;
+    QSqlDatabase db = QSqlDatabase::database(m_connection);
+    QSqlQuery q(db);
+    const QString flag = QStringLiteral("word_places_filled");
+    if (q.exec(QStringLiteral("SELECT 1 FROM local_state WHERE key='%1'").arg(flag)) && q.next()) return -1;
+    // The words' matching keys first: the highlights are matched to the words by them.
+    mergeSameWords();
+    // The books of these words and highlights that have no fingerprint yet (opened from their file): theirs now, as
+    // sync gets them (SyncEngine::fillMissingHashes), so their places can be kept.
+    {
+        QList<QPair<int, QString>> todo;
+        if (q.exec(QStringLiteral("SELECT id, path FROM books WHERE content_hash='' AND path NOT LIKE 'sync:%' AND (id IN (SELECT book_id FROM words) "
+                                  "OR id IN (SELECT book_id FROM annotations))")))
+            while (q.next()) todo.append({q.value(0).toInt(), q.value(1).toString()});
+        for (const auto& [bookId, path] : todo) {
+            const QByteArray hash = fileHash(path);
+            if (hash.isEmpty()) continue;
+            q.prepare(QStringLiteral("UPDATE books SET content_hash=? WHERE id=?"));
+            q.addBindValue(QString::fromLatin1(hash));
+            q.addBindValue(bookId);
+            q.exec();
+        }
+    }
+    db.transaction();
+    // Not a change to send: as while a sync applies another device's records, the words' change times stay (else this
+    // device's older copies would win over newer edits made elsewhere). Undone with the transaction.
+    q.exec(QStringLiteral("UPDATE sync_state SET applying=1 WHERE id=1"));
+    QHash<int, QList<QJsonObject>> found;   // word id -> its places
+    // Each word's last place (the only one kept before).
+    if (q.exec(QStringLiteral("SELECT w.id, b.content_hash, COALESCE(NULLIF(w.book_title, ''), b.title), w.spine, w.sel_start, w.sel_end, w.cfi, "
+                              "w.page_label, w.chapter, w.sentence, w.last_seen FROM words w JOIN books b ON b.id=w.book_id "
+                              "WHERE (w.places='' OR w.places='[]') AND b.content_hash<>'' AND w.spine>=0")))
+        while (q.next())
+            found[q.value(0).toInt()] << QJsonObject{{QStringLiteral("book"), q.value(1).toString()},  {QStringLiteral("title"), q.value(2).toString()},
+                                                     {QStringLiteral("spine"), q.value(3).toInt()},     {QStringLiteral("start"), q.value(4).toInt()},
+                                                     {QStringLiteral("end"), q.value(5).toInt()},       {QStringLiteral("cfi"), q.value(6).toString()},
+                                                     {QStringLiteral("page"), q.value(7).toString()},   {QStringLiteral("chapter"), q.value(8).toString()},
+                                                     {QStringLiteral("sentence"), q.value(9).toString()}, {QStringLiteral("times"), 1},
+                                                     {QStringLiteral("seen"), q.value(10).toString()}};
+    // The places of its highlights (matched as lookupsFromHighlights matches them: "los tobillos" for "tobillo").
+    QHash<QString, int> wordOf;   // language + '|' + matching key -> word id
+    if (q.exec(QStringLiteral("SELECT w.id, w.language, n.norm FROM words w JOIN word_norms n ON n.word_id=w.id "
+                              "WHERE w.passage=0 AND (w.places='' OR w.places='[]')")))
+        while (q.next()) wordOf.insert(q.value(1).toString() + QLatin1Char('|') + q.value(2).toString(), q.value(0).toInt());
+    if (!wordOf.isEmpty() &&
+        q.exec(QStringLiteral("SELECT a.text, b.language, b.content_hash, b.title, a.spine, a.sel_start, a.sel_end, a.cfi, a.page_label, a.chapter, "
+                              "a.created FROM annotations a JOIN books b ON b.id=a.book_id WHERE a.kind=%1 AND b.content_hash<>''")
+                   .arg(int(Annotation::Highlight))))
+        while (q.next()) {
+            const QString text = vocabularyText(q.value(0).toString());
+            if (text.isEmpty()) continue;
+            const QString language = q.value(1).toString().section(QLatin1Char('-'), 0, 0).toLower();
+            const QString key = matchKey(text, QString(), language);
+            const int id = key.isEmpty() ? 0 : wordOf.value(language + QLatin1Char('|') + key);
+            if (!id) continue;
+            found[id] << QJsonObject{{QStringLiteral("book"), q.value(2).toString()}, {QStringLiteral("title"), q.value(3).toString()},
+                                     {QStringLiteral("spine"), q.value(4).toInt()},   {QStringLiteral("start"), q.value(5).toInt()},
+                                     {QStringLiteral("end"), q.value(6).toInt()},     {QStringLiteral("cfi"), q.value(7).toString()},
+                                     {QStringLiteral("page"), q.value(8).toString()}, {QStringLiteral("chapter"), q.value(9).toString()},
+                                     {QStringLiteral("sentence"), QString()},         {QStringLiteral("times"), 1},
+                                     {QStringLiteral("seen"), q.value(10).toString()}};
+        }
+    int filled = 0;
+    for (auto it = found.cbegin(); it != found.cend(); ++it) {
+        QJsonArray list;
+        for (const QJsonObject& p : it.value()) list.append(p);
+        const QString json = combinedPlaces(QString::fromUtf8(QJsonDocument(list).toJson(QJsonDocument::Compact)), QString());
+        QSqlQuery u(db);
+        u.prepare(QStringLiteral("UPDATE words SET places=? WHERE id=?"));
+        u.addBindValue(json);
+        u.addBindValue(it.key());
+        if (u.exec()) ++filled;
+    }
+    q.exec(QStringLiteral("UPDATE sync_state SET applying=0 WHERE id=1"));
+    QSqlQuery f(db);
+    f.prepare(QStringLiteral("INSERT OR REPLACE INTO local_state (key, value) VALUES (?, ?)"));
+    f.addBindValue(flag);
+    f.addBindValue(QDateTime::currentDateTimeUtc().toString(Qt::ISODate));
+    f.exec();
+    db.commit();
+    return filled;
 }
 
 QList<PracticeCard> WordLog::cardsFor(int wordId) const

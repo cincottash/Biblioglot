@@ -1506,8 +1506,11 @@ void ReaderView::onTranslated(int id, const core::TranslationResult& r, const QS
         m_words->record(r, wordPlace(m_lookupSpine, m_lookupStart, m_lookupEnd, m_lookupSentence));
         emit wordLogged();
     } else if (!r.isEmpty() && m_lookupKind == core::TranslationRequest::Kind::Lookup && m_words && m_bookId) {
-        // Not added to the Word List, but counted when the word is there (Looked Up; the owner's report, 2026-12-07).
-        if (m_words->countLookup(r, languageCode())) emit wordLogged();
+        // Not added to the Word List, but counted when the word is there (Looked Up; the owner's report, 2026-12-07),
+        // with its place.
+        if (m_words->countLookup(r, languageCode(), QDateTime::currentDateTimeUtc(),
+                                 wordPlace(m_lookupSpine, m_lookupStart, m_lookupEnd, m_lookupSentence)))
+            emit wordLogged();
     }
 }
 

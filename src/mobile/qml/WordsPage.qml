@@ -54,11 +54,23 @@ Page {
         objectName: "wordMenu"
         property int wordId: 0
         property string meaning: ""
+        property string headword: ""
+        property int lookups: 0
+        property var places: []
+        onAboutToShow: places = words.app.wordPlaces(wordId)
         MenuItem {
             objectName: "wordShowInBook"
             text: qsTr("Show in Book")
             // Back to the reader (its book, or the word's book once it opens).
             onTriggered: { words.app.showWordInBook(wordMenu.wordId); words.closeRequested() }
+        }
+        // Every place it was looked up or highlighted (the owner's request, 2026-12-08: "reveal all the locations"),
+        // as the desktop's right-click > Places.
+        MenuItem {
+            objectName: "wordPlaces"
+            text: qsTr("Places (%1)…").arg(wordMenu.places.length)
+            enabled: wordMenu.places.length > 0
+            onTriggered: placesSheet.open()
         }
         MenuItem {
             objectName: "wordChangeMeaning"
@@ -81,6 +93,68 @@ Page {
         standardButtons: Dialog.Cancel | Dialog.Save
         TextField { id: meaningField; width: parent.width; placeholderText: qsTr("Meaning") }
         onAccepted: words.app.setWordMeaning(wordMenu.wordId, meaningField.text)
+    }
+    // The word's places (wordMenu.places), the latest first: a tap goes there, in the reader.
+    Dialog {
+        id: placesSheet
+        objectName: "placesSheet"
+        anchors.centerIn: parent
+        width: parent.width - 32
+        modal: true
+        // The word, as the list behind the sheet is covered.
+        title: wordMenu.headword !== "" ? qsTr("Places: %1").arg(wordMenu.headword) : qsTr("Places")
+        standardButtons: Dialog.Close
+        // Looked up before every place was kept: those lookups' places are unknown.
+        readonly property int counted: wordMenu.places.reduce(function(sum, p) { return sum + p.times }, 0)
+        contentItem: ListView {
+            objectName: "placeList"
+            clip: true
+            implicitHeight: Math.min(contentHeight, words.height - 220)
+            model: wordMenu.places
+            delegate: ItemDelegate {
+                id: placeRow
+                required property var modelData
+                required property int index
+                objectName: "place" + index
+                width: ListView.view.width
+                enabled: modelData.here
+                contentItem: ColumnLayout {
+                    spacing: 2
+                    Label {
+                        Layout.fillWidth: true
+                        text: placeRow.modelData.where
+                        color: words.theme.fg
+                        font.weight: Font.DemiBold
+                        elide: Text.ElideRight
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        visible: text !== ""
+                        text: placeRow.modelData.here ? placeRow.modelData.sentence : qsTr("This book isn't in the library on this device.")
+                        color: words.theme.muted
+                        font.pixelSize: 13
+                        wrapMode: Text.Wrap
+                        maximumLineCount: 3
+                        elide: Text.ElideRight
+                    }
+                }
+                onClicked: {
+                    placesSheet.close()
+                    words.app.showWordPlace(wordMenu.wordId, placeRow.index)
+                    words.closeRequested()
+                }
+            }
+            footer: Label {
+                objectName: "placesEarlier"
+                width: ListView.view ? ListView.view.width : 0
+                visible: placesSheet.counted < wordMenu.lookups
+                height: visible ? implicitHeight + 16 : 0
+                topPadding: 12
+                text: qsTr("Earlier Lookups: No Place Kept")
+                color: words.theme.muted
+                font.pixelSize: 13
+            }
+        }
     }
     Component.onCompleted: app.refreshPractice()
     StackView.onRemoved: app.endPractice()
@@ -559,8 +633,7 @@ Page {
                                 {"key": "za", "label": qsTr("Z to A")}, {"key": "meaning", "label": qsTr("Meaning A to Z")},
                                 {"key": "meaning-za", "label": qsTr("Meaning Z to A")}, {"key": "book", "label": qsTr("Book Order")},
                                 {"key": "book-reverse", "label": qsTr("Book Order, Last First")}, {"key": "lookups", "label": qsTr("Most Looked Up")},
-                                {"key": "lookups-least", "label": qsTr("Least Looked Up")}, {"key": "starred", "label": qsTr("Starred First")},
-                                {"key": "review", "label": qsTr("Next Review")}, {"key": "review-latest", "label": qsTr("Next Review, Latest First")}]
+                                {"key": "lookups-least", "label": qsTr("Least Looked Up")}, {"key": "starred", "label": qsTr("Starred First")}]
                         Component.onCompleted: currentIndex = Math.max(0, indexOfValue(words.app.options.wordListSort))
                         onActivated: words.app.setOption("wordListSort", currentValue)
                     }
@@ -580,11 +653,18 @@ Page {
                 required property var modelData
                 width: ListView.view.width
                 height: col.implicitHeight + 24
+                property bool open: false   // its other meanings showing
                 Rectangle { anchors.fill: parent; color: rowTap.pressed ? Qt.rgba(0.5, 0.5, 0.5, 0.15) : "transparent" }
                 MouseArea {
                     id: rowTap
                     anchors.fill: parent
-                    onClicked: { wordMenu.wordId = entry.modelData.id; wordMenu.meaning = entry.modelData.translation; wordMenu.popup() }
+                    onClicked: {
+                        wordMenu.wordId = entry.modelData.id
+                        wordMenu.meaning = entry.modelData.translation
+                        wordMenu.headword = entry.modelData.headword
+                        wordMenu.lookups = entry.modelData.lookups
+                        wordMenu.popup()
+                    }
                 }
                 RowLayout {
                     x: 16
@@ -609,6 +689,64 @@ Page {
                             text: qsTr("No Meaning Yet")
                             font.pixelSize: 12
                             color: words.theme.muted
+                        }
+                        // Its other meanings (the owner's request, 2026-12-08, as the desktop's "+N ▾"): opened here; a
+                        // tap on one shows it instead (kept over later lookups).
+                        Rectangle {
+                            objectName: "meaningsButton"
+                            visible: entry.modelData.alternatives.length > 0
+                            Layout.topMargin: 2
+                            Layout.preferredHeight: 26
+                            Layout.preferredWidth: chipText.implicitWidth + 20
+                            radius: 6
+                            color: "transparent"
+                            border.color: words.theme.line
+                            Label {
+                                id: chipText
+                                anchors.centerIn: parent
+                                text: "+" + entry.modelData.alternatives.length + (entry.open ? " ▴" : " ▾")
+                                font.pixelSize: 13
+                                color: words.theme.muted
+                            }
+                            MouseArea {
+                                anchors.fill: parent
+                                anchors.margins: -8   // a finger's size
+                                onClicked: entry.open = !entry.open
+                            }
+                        }
+                        ColumnLayout {
+                            objectName: "otherMeanings"
+                            Layout.fillWidth: true
+                            visible: entry.open
+                            spacing: 0
+                            Repeater {
+                                model: entry.open ? entry.modelData.alternatives : []
+                                delegate: ItemDelegate {
+                                    id: other
+                                    required property string modelData
+                                    required property int index
+                                    objectName: "otherMeaning" + index
+                                    Layout.fillWidth: true
+                                    implicitHeight: 42
+                                    leftPadding: 4
+                                    contentItem: Label {
+                                        text: "· " + other.modelData
+                                        font.family: words.theme.serif
+                                        font.pixelSize: words.theme.body
+                                        color: words.theme.fg
+                                        elide: Text.ElideRight
+                                        verticalAlignment: Text.AlignVCenter
+                                    }
+                                    onClicked: words.app.chooseWordMeaning(entry.modelData.id, other.modelData)
+                                }
+                            }
+                            Label {
+                                Layout.fillWidth: true
+                                text: qsTr("Tap a meaning to show it instead.")
+                                wrapMode: Text.Wrap
+                                font.pixelSize: 12
+                                color: words.theme.muted
+                            }
                         }
                         Label {
                             Layout.fillWidth: true
