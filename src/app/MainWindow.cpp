@@ -1315,7 +1315,8 @@ void MainWindow::askAboutHeldDeletions()
 {
     // A sync held back a big deletion from another device: asked once per sync that finds it, never in tests.
     const QList<core::sync::HeldDeletions> held = m_sync ? m_sync->engine().heldDeletions() : QList<core::sync::HeldDeletions>{};
-    if (held.isEmpty() || !m_interactive || m_heldBox) return;
+    // Closing (the window already gone): asked at the next start instead, as after Decide Later.
+    if (held.isEmpty() || !m_interactive || m_heldBox || m_closing) return;
     m_heldBox = new QMessageBox(QMessageBox::Question, tr("Delete Them Here Too?"),
                                 SyncPanel::heldText(held) + QStringLiteral("\n\n") +
                                     tr("Delete them on this computer too, or keep them? Kept, they come back on that device. "
@@ -1357,10 +1358,22 @@ void MainWindow::onSynced(const core::sync::MergeResult& r)
 
 void MainWindow::closeEvent(QCloseEvent* e)
 {
+    // Closed again while the first close waits for the last sync: that one finishes the job and ends the app.
+    if (m_closing) {
+        e->ignore();
+        return;
+    }
+    m_closing = true;
     if (m_interactive) startupTrace("closing: book");
     m_reader->closeBook();
     if (m_interactive) startupTrace("closing: settings");
     saveSettingsNow();
+    // The window (and any window of its own left open) goes at once; the last sync below runs unseen. Shown while it ran
+    // (seconds on a slow line), the first click on X seemed to do nothing (the owner's report, 2026-12-09: "I have to
+    // click the X button twice to close the app"). Hidden here, Qt still waits for this handler, then quits.
+    for (QWidget* w : findChildren<QWidget*>())
+        if (w->isWindow() && w->isVisible()) w->hide();
+    hide();
     // The last place and notes go to the other devices before the app closes (12 seconds at most). A sync already under
     // way may have read the library before the last bookmark or page: the one queued after it carries them, so the wait
     // lasts until no sync runs (the owner's report, 2026-12-05: a bookmark made just before closing never left).
