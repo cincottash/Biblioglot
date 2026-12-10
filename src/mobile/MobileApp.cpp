@@ -212,21 +212,7 @@ void BookListModel::refresh()
             if (m_filter.startsWith(QLatin1String("collection:"))) return members.value(m_filter.mid(11).toInt()).contains(b.id);
             return true;
         };
-        QCollator collator;
-        collator.setCaseSensitivity(Qt::CaseInsensitive);
-        collator.setNumericMode(true);
-        auto recent = [](const core::LibraryBook& b) { return b.lastOpened.isValid() ? b.lastOpened : b.added; };
-        std::stable_sort(books.begin(), books.end(), [&](const core::LibraryBook& a, const core::LibraryBook& b) {
-            int c = 0;
-            if (m_sort == QLatin1String("title")) c = collator.compare(a.title, b.title);
-            else if (m_sort == QLatin1String("author")) c = collator.compare(a.author, b.author);
-            else if (m_sort == QLatin1String("language")) c = collator.compare(a.language, b.language);
-            else if (m_sort == QLatin1String("progress")) c = a.progress > b.progress ? -1 : a.progress < b.progress ? 1 : 0;
-            else if (m_sort == QLatin1String("added")) c = a.added > b.added ? -1 : a.added < b.added ? 1 : 0;
-            else c = recent(a) > recent(b) ? -1 : recent(a) < recent(b) ? 1 : 0;
-            if (m_reversed) c = -c;
-            return c != 0 ? c < 0 : collator.compare(a.title, b.title) < 0;
-        });
+        sortBooks(books);
         for (const core::LibraryBook& b : books)
             if (shown(b)) {
                 const bool onDrive = b.path.startsWith(QLatin1String("sync:"));
@@ -235,6 +221,40 @@ void BookListModel::refresh()
             }
     }
     endResetModel();
+}
+
+void BookListModel::sortBooks(QList<core::LibraryBook>& books) const
+{
+    QCollator collator;
+    collator.setCaseSensitivity(Qt::CaseInsensitive);
+    collator.setNumericMode(true);
+    auto recent = [](const core::LibraryBook& b) { return b.lastOpened.isValid() ? b.lastOpened : b.added; };
+    const bool custom = m_sort == QLatin1String("custom");
+    std::stable_sort(books.begin(), books.end(), [&](const core::LibraryBook& a, const core::LibraryBook& b) {
+        int c = 0;
+        if (m_sort == QLatin1String("title")) c = collator.compare(a.title, b.title);
+        else if (m_sort == QLatin1String("author")) c = collator.compare(a.author, b.author);
+        else if (m_sort == QLatin1String("language")) c = collator.compare(a.language, b.language);
+        else if (m_sort == QLatin1String("progress")) c = a.progress > b.progress ? -1 : a.progress < b.progress ? 1 : 0;
+        else if (m_sort == QLatin1String("added")) c = a.added > b.added ? -1 : a.added < b.added ? 1 : 0;
+        else if (custom) {
+            // Each book's place; books added since (not placed yet) first, the newest first.
+            const int ra = m_ranks.value(a.id, -1), rb = m_ranks.value(b.id, -1);
+            c = ra != rb ? (ra < rb ? -1 : 1) : a.added > b.added ? -1 : a.added < b.added ? 1 : 0;
+        } else c = recent(a) > recent(b) ? -1 : recent(a) < recent(b) ? 1 : 0;
+        if (m_reversed && !custom) c = -c;   // Custom has no other way round
+        return c != 0 ? c < 0 : collator.compare(a.title, b.title) < 0;
+    });
+}
+
+QList<int> BookListModel::allInOrder() const
+{
+    QList<int> out;
+    if (!m_library) return out;
+    QList<core::LibraryBook> books = m_library->books(m_showDrive && m_showDrive());
+    sortBooks(books);
+    for (const core::LibraryBook& b : books) out << b.id;
+    return out;
 }
 
 // ---------------------------------------------------------------- the app
@@ -263,6 +283,7 @@ MobileApp::MobileApp(const QString& dataFolder, QObject* parent) : QObject(paren
         setMessage(tr("The library can't be opened: %1").arg(err));
     }
     m_model = new BookListModel(m_library.get(), this);
+    m_model->setCustomRanks(m_settings.customRanks());
     m_model->setReversed(m_settings.librarySortReversed);
     m_model->setView(QStringLiteral("all"), QString(), m_settings.librarySort);
     if (m_library) m_words = std::make_unique<core::WordLog>(m_library.get());
@@ -997,14 +1018,44 @@ void MobileApp::setLibrarySearch(const QString& text)
 
 void MobileApp::setLibrarySort(const QString& key)
 {
-    static const QStringList keys{"recent", "title", "author", "language", "progress", "added"};
+    static const QStringList keys{"recent", "title", "author", "language", "progress", "added", "custom"};
     if (!keys.contains(key) || key == m_settings.librarySort) return;
+    // Custom chosen before any book was moved: it starts as the books show now, so nothing jumps.
+    if (key == QLatin1String("custom") && m_settings.libraryCustomOrder.isEmpty()) {
+        m_settings.setCustomOrder(m_model->allInOrder());
+        m_model->setCustomRanks(m_settings.customRanks());
+    }
     m_settings.librarySort = key;
     m_settings.librarySortReversed = false;   // another sort starts its own way round (A to Z, newest first)
     saveSettings();
     m_model->setReversed(false);
     m_model->setView(m_model->filter(), m_model->search(), key);
     emit libraryChanged();
+}
+
+void MobileApp::moveBook(int id, int anchor, bool after)
+{
+    if (id <= 0 || anchor <= 0 || id == anchor) return;
+    m_settings.setCustomOrder(Settings::moveBooks(m_model->allInOrder(), {id}, anchor, after));
+    m_model->setCustomRanks(m_settings.customRanks());
+    if (m_settings.librarySort != QLatin1String("custom")) setLibrarySort(QStringLiteral("custom"));   // saves
+    else saveSettings();
+    emit libraryChanged();
+}
+
+void MobileApp::resetLibraryOrder()
+{
+    m_settings.libraryCustomOrder.clear();
+    m_model->setCustomRanks({});
+    if (m_settings.librarySort == QLatin1String("custom")) setLibrarySort(QStringLiteral("recent"));   // saves
+    else saveSettings();
+    emit libraryChanged();
+}
+
+int MobileApp::lastShownBook() const
+{
+    const int n = m_model->rowCount();
+    return n > 0 ? m_model->data(m_model->index(n - 1), BookListModel::IdRole).toInt() : 0;
 }
 
 void MobileApp::setLibrarySortReversed(bool on)
@@ -1028,7 +1079,8 @@ QVariantList MobileApp::librarySorts() const
 {
     const QList<std::pair<QString, QString>> sorts{{QStringLiteral("recent"), tr("Recently Read")}, {QStringLiteral("title"), tr("Title")},
                                                    {QStringLiteral("author"), tr("Author")},        {QStringLiteral("language"), tr("Language")},
-                                                   {QStringLiteral("progress"), tr("Progress")},    {QStringLiteral("added"), tr("Date Added")}};
+                                                   {QStringLiteral("progress"), tr("Progress")},    {QStringLiteral("added"), tr("Date Added")},
+                                                   {QStringLiteral("custom"), tr("Custom")}};
     QVariantList out;
     for (const auto& [k, n] : sorts) out << QVariantMap{{QStringLiteral("key"), k}, {QStringLiteral("name"), n}};
     return out;

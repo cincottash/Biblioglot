@@ -391,6 +391,10 @@ Ctrl+Shift+T) opens the list. **Match Operating System** follows Windows' light 
   **+ New Collection**, then drag books onto it.
 - Search by title or author, sort, and switch between covers and a list. Ctrl+wheel over the covers (or Ctrl+= and
   Ctrl+-) makes them bigger or smaller; they re-flow to fit the window.
+- **Your own order:** drag a book (or several) between two others, in the covers or the list. A line shows where it
+  goes, and the sort becomes **Custom** with every other book where it was. Books added later come first. **Reset
+  Order**, beside the sort, puts them back in the default order (Recently Read). On the phone: hold a book ▸ **Move
+  Book**, then tap the book it goes in front of.
 - **Continue Reading** at the bottom reopens the last book where you left off.
 - A book whose file was moved shows **File Not Found**; right-click it to **Locate File…**.
 - Right-click a book for **Edit Details…** (its title and author, here and on your other devices; the file isn't

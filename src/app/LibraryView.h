@@ -65,8 +65,15 @@ public:
     void setFilter(const QString& key);
     QString filter() const { return m_filter; }
     void setSearch(const QString& text);
-    void setSort(const QString& key);                // recent, title, author, language, progress, added
+    void setSort(const QString& key);                // recent, title, author, language, progress, added, custom
     void setSortReversed(bool reversed);             // the other way round (Z to A, oldest first...)
+    // The Custom sort (the owner's request, 2026-12-09): books dragged in the covers or the list go in front of the book
+    // dropped on (after it, on its right or lower half), and the sort becomes Custom with every other book where it was.
+    // Reset Order (beside Sort while Custom shows) asks, forgets the order and goes back to Recently Read.
+    void moveBooks(const QList<int>& ids, int anchor, bool after);
+    bool resetOrder();                               // false when not done (answered No)
+    QPushButton* resetOrderButton() const { return m_resetOrder; }
+    QWidget* dropLine() const { return m_dropLine; }   // where a dragged book would go (tests)
     void setListMode(bool list);
     QList<int> visibleBookIds() const;               // in display order
     void openBookById(int id);
@@ -115,6 +122,17 @@ private:
     int bookIdAt(const QModelIndex& index) const;
     const core::LibraryBook* bookById(int id) const;
     void activate(const QModelIndex& index);
+    QList<int> allInOrder() const;   // every book's id (filter and search aside), in the sort chosen
+    void updateSortButtons();
+    // Dragging books over the covers or the list: where they would go (the book and which side), the line showing it.
+    bool dropPlace(class QAbstractItemView* view, const QPoint& at, int* anchor, bool* after, QRect* line) const;
+    bool handleDrag(class QAbstractItemView* view, QEvent* e);
+    void scrollWhileDragging();
+    QPushButton* m_resetOrder = nullptr;
+    QWidget* m_dropLine = nullptr;
+    class QTimer* m_dragScroll = nullptr;
+    class QAbstractItemView* m_dragView = nullptr;
+    QPoint m_dragAt;
 
     core::Library* m_library;
     Settings& m_settings;

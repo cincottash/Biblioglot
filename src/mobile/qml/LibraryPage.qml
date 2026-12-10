@@ -1,7 +1,7 @@
 // The library (as on the desktop): the books on this phone, as covers or a list; Search Title or Author; filters
 // (Reading, Finished, Not Started, a language, a collection); the order; Continue Reading. Add Book picks a book
 // (EPUB, Kindle, FB2, comics and more); tap a book to read it; press and hold for its menu (collections, Mark as
-// Finished, Locate File for one that is gone, Remove).
+// Finished, Move Book for the Custom order, Locate File for one that is gone, Remove).
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Dialogs
@@ -21,6 +21,10 @@ Page {
 
     // Android's Back on the library (Main.goBack): a title search typed is cleared first; then the app may close.
     function backInside() {
+        if (page.movingBookId > 0) {   // Move Book: Back cancels it
+            page.movingBookId = 0
+            return true
+        }
         if ((page.app.librarySearch || "").length > 0) {
             page.app.librarySearch = ""
             libSearch.focus = false
@@ -197,9 +201,61 @@ Page {
             // The sort the other way round, saying which way it is (as on the desktop).
             Button {
                 objectName: "librarySortOrder"
+                visible: page.app.librarySort !== "custom"
                 font.pixelSize: page.theme.small
                 text: page.app ? page.app.librarySortOrder : ""
                 onClicked: page.app.librarySortReversed = !page.app.librarySortReversed
+            }
+            // In its place while Custom shows: back to the default order (Recently Read), the order arranged forgotten.
+            Button {
+                objectName: "resetOrder"
+                visible: page.app.librarySort === "custom"
+                font.pixelSize: page.theme.small
+                text: qsTr("Reset Order")
+                onClicked: resetOrderDialog.open()
+            }
+        }
+
+        // Move Book (the book's menu): the next tap on a book puts the one moved in front of it.
+        Rectangle {
+            objectName: "moveBanner"
+            Layout.fillWidth: true
+            Layout.leftMargin: 12
+            Layout.rightMargin: 12
+            Layout.topMargin: 4
+            visible: page.movingBookId > 0
+            implicitHeight: moveRow.implicitHeight + 12
+            radius: 8
+            color: page.theme.surface
+            border.color: page.theme.accent
+            RowLayout {
+                id: moveRow
+                anchors.fill: parent
+                anchors.margins: 6
+                anchors.leftMargin: 12
+                spacing: 4
+                Label {
+                    objectName: "moveText"
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    text: qsTr("Tap a book: “%1” goes in front of it.").arg(page.movingBookTitle)
+                    font.pixelSize: page.theme.small
+                    color: page.theme.fg
+                }
+                Button {
+                    objectName: "moveToEnd"
+                    flat: true
+                    font.pixelSize: page.theme.small
+                    text: qsTr("To the End")
+                    onClicked: page.finishMove(page.app.lastShownBook(), true)
+                }
+                Button {
+                    objectName: "moveCancel"
+                    flat: true
+                    font.pixelSize: page.theme.small
+                    text: qsTr("Cancel")
+                    onClicked: page.movingBookId = 0
+                }
             }
         }
 
@@ -293,7 +349,7 @@ Page {
                         color: Qt.hsla((tile.title.length * 37 % 360) / 360, 0.35, page.theme.dark ? 0.3 : 0.7, 1)
                         border.color: page.theme.line
                         clip: true
-                        opacity: tile.missing ? 0.45 : tile.onDrive.length > 0 ? 0.6 : 1
+                        opacity: tile.missing || tile.bookId === page.movingBookId ? 0.45 : tile.onDrive.length > 0 ? 0.6 : 1
                         Image {
                             anchors.fill: parent
                             visible: tile.hasCover
@@ -333,7 +389,8 @@ Page {
                     }
                 }
                 TapHandler {
-                    onTapped: tile.missing ? page.showMenu(tile.bookId, tile.title) : page.app.openBook(tile.bookId)
+                    onTapped: page.movingBookId > 0 ? page.finishMove(tile.bookId, false)
+                              : tile.missing ? page.showMenu(tile.bookId, tile.title) : page.app.openBook(tile.bookId)
                     onLongPressed: page.showMenu(tile.bookId, tile.title)
                 }
             }
@@ -377,7 +434,7 @@ Page {
                         color: Qt.hsla((row.title.length * 37 % 360) / 360, 0.35, page.theme.dark ? 0.3 : 0.7, 1)
                         border.color: page.theme.line
                         clip: true
-                        opacity: row.missing ? 0.45 : row.onDrive.length > 0 ? 0.6 : 1
+                        opacity: row.missing || row.bookId === page.movingBookId ? 0.45 : row.onDrive.length > 0 ? 0.6 : 1
                         Image {
                             anchors.fill: parent
                             visible: row.hasCover
@@ -403,7 +460,8 @@ Page {
                     }
                 }
                 background: Rectangle { color: row.pressed ? Qt.rgba(0.5, 0.5, 0.5, 0.15) : "transparent" }
-                onClicked: row.missing ? page.showMenu(row.bookId, row.title) : page.app.openBook(row.bookId)
+                onClicked: page.movingBookId > 0 ? page.finishMove(row.bookId, false)
+                           : row.missing ? page.showMenu(row.bookId, row.title) : page.app.openBook(row.bookId)
                 onPressAndHold: page.showMenu(row.bookId, row.title)
             }
         }
@@ -468,7 +526,40 @@ Page {
             height: visible ? implicitHeight : 0
             onTriggered: unreadDialog.open()
         }
+        // Move Book (the Custom sort; the owner's request, 2026-12-09): then a tap on the book to put it in front of.
+        MenuItem {
+            objectName: "menuMove"
+            text: qsTr("Move Book")
+            onTriggered: {
+                page.movingBookTitle = page.menuBookTitle
+                page.movingBookId = page.menuBookId
+            }
+        }
         MenuItem { text: qsTr("Remove from Library"); onTriggered: removeDialog.open() }
+    }
+
+    // ---- Move Book and Reset Order (the Custom sort)
+    property int movingBookId: 0
+    property string movingBookTitle: ""
+    function finishMove(anchor, after) {
+        const id = movingBookId
+        movingBookId = 0
+        if (anchor > 0 && anchor !== id) page.app.moveBook(id, anchor, after)
+    }
+    Dialog {
+        id: resetOrderDialog
+        objectName: "resetOrderDialog"
+        anchors.centerIn: parent
+        width: page.width - 48
+        modal: true
+        title: qsTr("Reset Order")
+        standardButtons: Dialog.Cancel | Dialog.Ok
+        Label {
+            text: qsTr("Put the books back in the default order (Recently Read)? The order arranged is forgotten.")
+            wrapMode: Text.Wrap
+            width: page.width - 96
+        }
+        onAccepted: page.app.resetLibraryOrder()
     }
     Dialog {
         id: unreadDialog
