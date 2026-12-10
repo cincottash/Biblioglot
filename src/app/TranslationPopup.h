@@ -10,7 +10,10 @@
 #include "core/translate/LanguagePacks.h"
 #include "core/translate/Translation.h"
 
+#include <QElapsedTimer>
 #include <QFrame>
+
+#include <functional>
 
 class QLabel;
 class QPushButton;
@@ -25,7 +28,11 @@ public:
 
     // `anchor`: the selection's rectangle in the parent's coordinates. `language`: the book's language code.
     void showLoading(const QString& text, const QString& language, const QRect& anchor);
+    // "Asking Gemini…", then the seconds it has waited, and after a while that Google is slow (the owner's report,
+    // 2026-12-09: a busy model keeps a question about 35 s before answering; the pop-up has to show it's still on).
     void showAsking(const QString& provider);
+    QString askingText() const;   // what the line says now (tests)
+    void setAskingClockForTests(std::function<qint64()> elapsedMs) { m_askingClock = std::move(elapsedMs); }
     // With a definition in the book's language, for a book in another language: two sides, one all in the reader's
     // language (the meaning, other meanings, the note), one all in the book's (the definition). `dictionaryFirst`
     // (right-click > Dictionary) starts on the book's side, else the reader's. Flip turns it over; Copy, Flip and
@@ -78,6 +85,11 @@ private:
     QRect m_anchor;
     core::TranslationResult m_result;
     bool m_loading = false;
+    QString m_askingProvider;
+    QElapsedTimer m_askingSince;
+    class QTimer* m_askingTick = nullptr;
+    std::function<qint64()> m_askingClock;
+    void updateAsking();
     bool m_twoSides = false, m_bookSide = true;
     QPushButton* m_flip;
 

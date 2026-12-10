@@ -13,6 +13,7 @@
 #include <QLocale>
 #include <QPushButton>
 #include <QStyle>
+#include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
 
@@ -253,6 +254,8 @@ void TranslationPopup::showLoading(const QString& text, const QString& language,
         w->hide();
     m_canHighlight = false;   // the reader says again for these words
     m_twoSides = false;
+    m_askingProvider.clear();
+    if (m_askingTick) m_askingTick->stop();
     m_source->setText(QString());
     m_source->hide();
     place();
@@ -261,7 +264,32 @@ void TranslationPopup::showLoading(const QString& text, const QString& language,
 void TranslationPopup::showAsking(const QString& provider)
 {
     if (!m_loading || !isVisible()) return;   // closed meanwhile (page turned, Esc): stays closed
-    m_source->setText(tr("Asking %1…").arg(provider));
+    m_askingProvider = provider;
+    if (!m_askingTick) {
+        m_askingTick = new QTimer(this);
+        m_askingTick->setInterval(1000);
+        connect(m_askingTick, &QTimer::timeout, this, &TranslationPopup::updateAsking);
+    }
+    m_askingSince.start();
+    m_askingTick->start();
+    updateAsking();
+}
+
+QString TranslationPopup::askingText() const { return m_loading ? m_source->text() : QString(); }
+
+void TranslationPopup::updateAsking()
+{
+    if (!m_loading || !isVisible() || m_askingProvider.isEmpty()) {
+        if (m_askingTick) m_askingTick->stop();
+        return;
+    }
+    const qint64 secs = (m_askingClock ? m_askingClock() : m_askingSince.elapsed()) / 1000;
+    QString text = secs < 3 ? tr("Asking %1…").arg(m_askingProvider) : tr("Asking %1… %2 s").arg(m_askingProvider).arg(secs);
+    // Google keeps a question to a busy model a while before answering it: still on, not stuck.
+    if (secs >= 10 && m_askingProvider == QLatin1String("Gemini"))
+        text += QLatin1Char('\n') + tr("Google is busy right now: an answer can take up to a minute.");
+    if (text == m_source->text() && m_source->isVisible()) return;
+    m_source->setText(text);
     m_source->show();
     place();
 }

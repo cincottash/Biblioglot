@@ -274,9 +274,12 @@ void GeminiProvider::translate(const TranslationRequest& request, Done done)
 
 QString GeminiProvider::fallbackModel() const
 {
-    // Another generation of Flash-Lite ("gemini-flash-lite-latest" is the newest one, as "gemini-3.5-flash-lite").
-    return m_model == QLatin1String("gemini-3.1-flash-lite") ? QStringLiteral("gemini-flash-lite-latest")
-                                                             : QStringLiteral("gemini-3.1-flash-lite");
+    // A model with its own room at Google: Flash beside Flash-Lite, Flash-Lite beside the others. Not the older
+    // Flash-Lite: on 2026-12-09 gemini-3.1-flash-lite held a question over 40 s while gemini-3.5-flash-lite (the newest,
+    // as "gemini-flash-lite-latest") answered in 1 s; gemini-2.5-flash-lite is no longer offered to new keys.
+    if (m_model == QLatin1String("gemini-3.5-flash-lite") || m_model == QLatin1String("gemini-flash-lite-latest"))
+        return QStringLiteral("gemini-3.5-flash");
+    return QStringLiteral("gemini-3.5-flash-lite");
 }
 
 QString GeminiProvider::nextModel(const Tries& tries, const QString& after) const
@@ -297,7 +300,8 @@ void GeminiProvider::send(const TranslationRequest& request, Done done, std::sha
     QNetworkRequest req(url);
     req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
     req.setRawHeader("x-goog-api-key", m_key.toUtf8());
-    req.setTransferTimeout(25000);
+    // Longer than Google's queue (about 35 s when a model is busy): a question that waits keeps its place.
+    req.setTransferTimeout(kTransferTimeoutMs);
 
     QJsonObject gen{{QStringLiteral("responseMimeType"), QStringLiteral("application/json")}, {QStringLiteral("maxOutputTokens"), paragraphs ? 8192 : 2048}};
     if (!tries->simple) {
@@ -313,7 +317,12 @@ void GeminiProvider::send(const TranslationRequest& request, Done done, std::sha
     };
     const QByteArray payload = QJsonDocument(body).toJson(QJsonDocument::Compact);
     ++m_busy;
-    QNetworkReply* reply = m_net->post(req, payload);
+    // Every try after the first on a connection of its own: one that died under the first (sent on, nothing back)
+    // holds only that try, and a try asked alongside isn't stuck behind it.
+    QNetworkAccessManager* net = m_net;
+    if (tries->count > 1) net = new QNetworkAccessManager(this);
+    QNetworkReply* reply = net->post(req, payload);
+    if (net != m_net) connect(reply, &QObject::destroyed, net, &QObject::deleteLater);
     tries->running << model;
     tries->replies << reply;
     // What happened on the way, for the problems file when it fails: how much of the question went out, whether an
@@ -328,9 +337,11 @@ void GeminiProvider::send(const TranslationRequest& request, Done done, std::sha
     trace->took.start();
     connect(reply, &QNetworkReply::uploadProgress, this, [trace](qint64 sent, qint64) { trace->sent = std::max(trace->sent, sent); });
     connect(reply, &QNetworkReply::metaDataChanged, this, [trace] { trace->answerBegun = true; });
-    // Room for another try: tries and time left.
-    auto room = [tries, paragraphs] {
-        return tries->count < kMaxTries && tries->since.elapsed() < (paragraphs ? kRetryWithinParagraphsMs : kRetryWithinMs);
+    // Room for another try: tries and time left (an explanation waits longer: it's asked for, and nothing else answers it).
+    const bool explain = request.kind == TranslationRequest::Kind::Explain;
+    auto room = [tries, paragraphs, explain] {
+        const qint64 within = paragraphs ? kRetryWithinParagraphsMs : explain ? kRetryWithinExplainMs : kRetryWithinMs;
+        return tries->count < kMaxTries && tries->since.elapsed() < within;
     };
     if (!paragraphs) {
         // No answer yet after a few seconds: the other model asked alongside, the first answer taken (a page of
@@ -343,11 +354,16 @@ void GeminiProvider::send(const TranslationRequest& request, Done done, std::sha
             ++tries->count;
             send(request, done, tries, other);
         });
-        // A try Google holds without beginning an answer: given up on and asked again.
-        QTimer::singleShot(s_stallMs, reply, [reply, trace] {
-            if (trace->answerBegun || !reply->isRunning()) return;
+        // A try Google holds without beginning an answer, alone on its way: another alongside. The held one keeps its
+        // place: given up on, a question waits in Google's queue again from the start (2026-12-09).
+        QTimer::singleShot(s_stallMs, reply, [this, reply, trace, request, done, tries, model, room] {
+            if (trace->answerBegun || !reply->isRunning() || tries->over) return;
             trace->stalled = true;
-            reply->abort();
+            if (tries->running.size() + tries->pending > 1 || !room()) return;
+            const QString other = nextModel(*tries, model);
+            tries->what << QStringLiteral("%1: no answer begun within %2 s, %3 asked too").arg(model).arg(s_stallMs / 1000.0, 0, 'g', 3).arg(other);
+            ++tries->count;
+            send(request, done, tries, other);
         });
     }
     connect(reply, &QNetworkReply::finished, this, [this, reply, request, done, tries, trace, model, room] {
@@ -390,13 +406,12 @@ void GeminiProvider::send(const TranslationRequest& request, Done done, std::sha
         };
         auto summary = [&] { return QStringLiteral("%1 tries in %2 s: %3").arg(tries->count).arg(tries->since.elapsed() / 1000.0, 0, 'f', 1).arg(tries->what.join(QStringLiteral("; "))); };
         if (status == 0 && isConnectionError(reply->error())) {
-            if (trace->stalled) tries->busy = true;
-            const QString what = trace->stalled ? QStringLiteral("no answer begun within %1 s").arg(s_stallMs / 1000.0, 0, 'g', 3)
-                                                : QStringLiteral("%1 after %2 s; question sent: %3 of %4 bytes; %5")
-                                                      .arg(reply->errorString(), secs)
-                                                      .arg(trace->sent)
-                                                      .arg(trace->size)
-                                                      .arg(trace->answerBegun ? QStringLiteral("answer begun") : QStringLiteral("no answer begun"));
+            if (trace->stalled) tries->busy = true;   // held a long while, then dropped: Google was busy
+            const QString what = QStringLiteral("%1 after %2 s; question sent: %3 of %4 bytes; %5")
+                                     .arg(reply->errorString(), secs)
+                                     .arg(trace->sent)
+                                     .arg(trace->size)
+                                     .arg(trace->answerBegun ? QStringLiteral("answer begun") : QStringLiteral("no answer begun"));
             // A host not found won't come back (no internet).
             if (reply->error() != QNetworkReply::HostNotFoundError) {
                 if (again(what, true)) return;
