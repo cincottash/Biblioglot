@@ -248,6 +248,9 @@ QString HelpPanel::html() const
               .arg(link(QStringLiteral("word-list"), tr("Open the Word List"))),
           tr("<b>Decks:</b> select words in the Word List (Ctrl+Click for several), then <b>Decks ▾</b>: practice only "
              "them now, or keep them in a deck, then chosen in <b>Words From</b>."),
+          tr("<b>Redefine in Context…</b> (under the Word List): each word's meaning in every sentence it was read in, from "
+             "Gemini Flash; new meanings are added. Try 20 Words first: nothing is changed."),
+          tr("<b>Cards:</b> click the card to turn it, left of it for the card before, right of it for the next."),
           tr("<b>Statistics:</b> %1: time read, days in a row, words and reviews.").arg(link(QStringLiteral("statistics"), tr("Open Statistics")))});
 
     section("library");

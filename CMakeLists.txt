@@ -117,6 +117,7 @@ add_library(freereader_core STATIC
     src/core/layout/Fonts.cpp
     src/core/layout/Hyphenator.cpp
     src/core/layout/Flow.cpp
+    src/core/layout/Sentence.cpp
     src/core/layout/Layout.cpp
     src/core/layout/PageRenderer.cpp
     src/core/position/Position.cpp
@@ -153,6 +154,7 @@ add_library(freereader_core STATIC
     src/core/translate/OfflineTranslator.cpp
     src/core/translate/SavedWords.cpp
     src/core/translate/MeaningLookups.cpp
+    src/core/translate/ContextMeanings.cpp
     src/core/translate/LanguagePacks.cpp
 )
 target_include_directories(freereader_core PUBLIC src)

@@ -104,11 +104,10 @@ public:
     class QMenu* meaningsMenuForRow(int row);
     QRect meaningsButtonRect(int row) const { return chipRect(row, 1); }
     int meaningsShownRow() const { return m_meaningsShownRow; }
-    // The same button in the Book and Page cells (the owner's request, 2026-12-10): the other books and places the
-    // word was looked up in, one chosen opens its book there. The caller owns the menus (tests). A button's place in a
-    // row's cell (column 1 Meaning, 2 Book, 3 Page; empty when that cell has none), and the column of the one last
-    // clicked (its row: meaningsShownRow).
-    class QMenu* booksMenuForRow(int row);
+    // The same button in the Page cell (the owner's request, 2026-12-10): every place the word was looked up in, in
+    // every book, one chosen opens its book there (the Book cell had one too, for a while that day: "book dropdown
+    // doesnt need to be there"). The caller owns the menu (tests). A button's place in a row's cell (column 1 Meaning,
+    // 3 Page; empty when that cell has none), and the column of the one last clicked (its row: meaningsShownRow).
     class QMenu* placesMenuForRow(int row);
     QRect chipRect(int row, int column) const;
     int chipShownColumn() const { return m_chipShownColumn; }
@@ -132,6 +131,11 @@ public:
     int shownDeck() const;                     // the deck the Word List shows (0: none)
     void showDeckInList(int deckId);
     QList<int> chosenWords() const { return m_chosenWords; }
+    // A click on the flashcard page (the owner's request, 2026-12-10): left of the card the card before, right of it the
+    // next one, on the card (the middle) turned over. Where a point of the card page falls.
+    enum class CardZone { Previous, Turn, Next };
+    CardZone cardZoneAt(const QPoint& inPage) const;
+    QWidget* cardPage() const { return m_cardPage; }   // tests: where a click lands
     void setDeckNameForTests(const QString& name) { m_testDeckName = name; }
     // Change Meaning (right-click, the meanings' list, a double-click on the meaning, or Find a Meaning in an empty
     // Meaning cell; the owner's request, 2026-12-08): type a meaning or take one an engine gives (MeaningDialog.h).
@@ -188,6 +192,7 @@ public:
     QString directionLabel(const QString& direction) const;
 
 signals:
+    void contextRequested();      // Redefine in Context… (the main window's ContextDialog)
     void backRequested();
     void besideBookRequested();   // the full window's Show Beside the Book
     void showInBookRequested(int bookId, const QString& cfi, int spine, int start, int end);
@@ -267,7 +272,6 @@ private:
     int m_wheel = 0;
     class QMenu* wordMenu(QTreeWidgetItem* it);
     class QMenu* meaningsMenu(QTreeWidgetItem* it, QWidget* parent);
-    class QMenu* booksMenu(QTreeWidgetItem* it, QWidget* parent);
     class QMenu* placesMenu(QTreeWidgetItem* it, QWidget* parent, bool tickShown);
     QTreeWidgetItem* chipAt(const QPoint& at, int* column) const;   // a Meaning, Book or Page cell's "+N ▾" button
     QTreeWidgetItem* findMeaningAt(const QPoint& at) const;   // an empty Meaning cell (its Find a Meaning…)
@@ -276,6 +280,7 @@ private:
     QList<class QPushButton*> m_listButtons;           // under the Word List, in their order
     class QHBoxLayout* m_buttonRows[2] = {};
     void placeListButtons();                           // one line, or (beside the book) two
+    void cardClicked(const QPoint& global);            // see cardZoneAt
     QString askDeckName(const QString& title, const QString& current);
     int newDeck(const QString& title);         // asked for a name; 0: cancelled
     void refreshDeckChoices();
@@ -336,10 +341,10 @@ private:
     QCheckBox* m_dir[4];
     QCheckBox* m_passages;
     QCheckBox* m_starred;
-    QCheckBox* m_highlights;
-    QCheckBox* m_lookups = nullptr;   // looked-up words join the word log too
-    QCheckBox* m_typed;
-    QCheckBox* m_sentenceFront;
+    // How (the owner's request, 2026-12-10: "this menu is really confusing and I think it has too many options"): two
+    // short choices beside Order instead of two long check boxes. What joins the Word List is in Settings now.
+    QComboBox* m_answerBy;      // "turn" the card over, or "type" the answer
+    QComboBox* m_cardFront;     // "word" alone, or the word in its "sentence"
     QComboBox* m_order;
     QPushButton* m_start;
     QLabel* m_startHint;

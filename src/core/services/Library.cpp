@@ -17,7 +17,7 @@ namespace core {
 
 namespace {
 
-constexpr int kSchemaVersion = 20;
+constexpr int kSchemaVersion = 21;
 
 QString nowIso() { return QDateTime::currentDateTimeUtc().toString(Qt::ISODate); }
 
@@ -301,6 +301,14 @@ bool Library::open(const QString& databaseFile, QString* error)
     if (version < 20) {
         // Decks synced (the owner's request, 2026-12-10: "yes decks should sync"): by name, and their words by key.
         if (!sync::installDeckSync(db, error)) return false;
+    }
+    if (version < 21) {
+        // Redefine in Context (ContextMeanings): a word whose own sentence was asked, with the model and day. May be
+        // NULL (from a device that doesn't know it): not asked.
+        bool has = false;
+        if (q.exec(QStringLiteral("PRAGMA table_info(words)")))
+            while (q.next()) has = has || q.value(1).toString() == QLatin1String("context_checked");
+        if (!has && !run("ALTER TABLE words ADD COLUMN context_checked TEXT")) return false;
     }
     if (version < kSchemaVersion) {
         q.exec(QStringLiteral("PRAGMA user_version=%1").arg(kSchemaVersion));

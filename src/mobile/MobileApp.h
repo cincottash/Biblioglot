@@ -36,6 +36,7 @@ class QTextToSpeech;
 namespace core {
 class BookEngine;
 class BookFiles;
+class ContextMeanings;
 struct LibraryBook;
 class DictionaryDownload;
 class GeminiProvider;
@@ -194,6 +195,7 @@ class MobileApp : public QObject {
     Q_PROPERTY(QVariantList meaningChoices READ meaningChoices NOTIFY meaningChoicesChanged)
     // Find Missing Meanings: {missing (words with no meaning), running, done, total, result (the last run's)}.
     Q_PROPERTY(QVariantMap findMeanings READ findMeanings NOTIFY findMeaningsChanged)
+    Q_PROPERTY(QVariantMap contextPass READ contextPass NOTIFY contextPassChanged)
     // Practice: {active, direction, front, frontDetail, frontSentence, frontIsLong, back, backDetail, backSentence,
     // source, needsMeaning, revealed, progress, intervals [again, hard, good, easy], done, summary, dueNow, newAvailable}.
     Q_PROPERTY(QVariantMap practice READ practice NOTIFY practiceChanged)
@@ -539,6 +541,13 @@ public:
     Q_INVOKABLE void findMissingMeanings();
     Q_INVOKABLE void stopFindingMeanings();
     QVariantMap findMeanings() const;
+    // Redefine in Context (core::ContextMeanings, as on the desktop: the owner's request, 2026-12-10): {running, status,
+    // done, total (words), left, sentences (what countContextPass found)}. A run copies the library first and keeps an
+    // undo list in the app's folder.
+    QVariantMap contextPass() const;
+    Q_INVOKABLE void countContextPass();
+    Q_INVOKABLE bool startContextPass();
+    Q_INVOKABLE void stopContextPass();
     // Practice (flashcards, the same cards and schedule as the desktop)
     QVariantMap practice() const;
     Q_INVOKABLE void refreshPractice();   // the counts on the start screen
@@ -672,6 +681,7 @@ signals:
     void wordsChanged();
     void meaningChoicesChanged();
     void findMeaningsChanged();
+    void contextPassChanged();
     void practiceChanged();   // the reader goes there (contents, notebook, search)
     void optionsChanged();
     void statsLayoutChanged();   // the dashboard's cards: shown, hidden, moved, restyled
@@ -725,6 +735,9 @@ private:
     Settings m_settings;
     std::unique_ptr<core::Library> m_library;
     std::unique_ptr<core::WordLog> m_words;
+    core::ContextMeanings* m_context = nullptr;         // Redefine in Context
+    int m_contextLeft = -1, m_contextSentences = 0;     // what is left (-1: not counted)
+    void ensureContextPass();
     BookListModel* m_model = nullptr;
     core::BookEngine* m_engine;
     core::Importer* m_importer;

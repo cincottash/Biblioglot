@@ -7,6 +7,7 @@
 
 #include "core/format/Book.h"
 #include "core/layout/Flow.h"
+#include "core/layout/Sentence.h"
 #include "core/position/Position.h"
 
 #include <QCoreApplication>
@@ -36,22 +37,7 @@ KindleResult applyKindlePlan(const KindlePlan& plan, const KindleOptions& option
     auto chapterTitleAt = [&](const Position& p) { return t.chapterTitle ? t.chapterTitle(p) : QString(); };
     auto pageLabelAt = [&](const Position& p) { return t.index ? t.index->pageLabel(p) : QString(); };
     // The sentence around a place, for the Word List.
-    auto sentenceAt = [&](const layout::ChapterFlow& flow, int start, int end) -> QString {
-        for (const layout::Block& b : flow.blocks) {
-            if (b.kind != layout::Block::Text || start < b.start || start >= b.start + b.length) continue;
-            QTextBoundaryFinder f(QTextBoundaryFinder::Sentence, b.text);
-            f.setPosition(start - b.start);
-            int s = f.isAtBoundary() ? start - b.start : int(f.toPreviousBoundary());
-            if (s < 0) s = 0;
-            f.setPosition(qMin(int(b.text.size()), qMax(end - b.start, s + 1)));
-            int e = f.isAtBoundary() ? f.position() : int(f.toNextBoundary());
-            if (e < 0) e = int(b.text.size());
-            QString sentence = QString(b.text.mid(s, e - s)).simplified();
-            if (sentence.size() > 600) sentence = sentence.left(600) + QStringLiteral("…");
-            return sentence;
-        }
-        return {};
-    };
+    using layout::sentenceAt;
     auto isShort = [](QString text) {
         text = text.simplified();
         while (!text.isEmpty() && !text.front().isLetterOrNumber()) text.remove(0, 1);

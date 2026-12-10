@@ -87,6 +87,19 @@ Page {
                       ? qsTr("Tap a word to select it; press and hold, then drag, for several words. Tap where there are no words for the menu.")
                       : qsTr("Press and hold a word to select it (drag for several). A tap shows the menu.")
             }
+            // What joins the Word List (on the Practice screen before 2026-12-10, as on the desktop: now in Settings).
+            Switch {
+                objectName: "practiceHighlights"
+                text: qsTr("Add Highlighted Words to the Word List")
+                checked: settings.app.options.practiceHighlights === true
+                onToggled: settings.app.setOption("practiceHighlights", checked)
+            }
+            Switch {
+                objectName: "practiceLookups"
+                text: qsTr("Add Looked-Up Words to the Word List")
+                checked: settings.app.options.practiceLookups === true
+                onToggled: settings.app.setOption("practiceLookups", checked)
+            }
             // The theme: one line with the current one, folded by default; a tap opens every theme (the owner's
             // request, 2026-11-27: the whole list was in the way of the settings below it).
             ItemDelegate {

@@ -34,6 +34,7 @@
 #include "core/translate/SavedWords.h"
 #include "core/translate/LanguagePacks.h"
 #include "core/translate/MeaningLookups.h"
+#include "core/translate/ContextMeanings.h"
 #include "core/translate/TranslationService.h"
 #include "core/layout/PageTurn.h"
 #include "core/services/Dashboard.h"
@@ -2558,6 +2559,67 @@ bool MobileApp::chooseMeaningFrom(int id, const QString& meaning, const QString&
     emit wordsChanged();
     refreshPractice();
     return true;
+}
+
+// ---------------------------------------------------------------- Redefine in Context (as on the desktop)
+
+void MobileApp::ensureContextPass()
+{
+    if (m_context || !m_words) return;
+    m_context = new core::ContextMeanings(m_words.get(), m_library.get(), this);
+    connect(m_context, &core::ContextMeanings::progress, this, [this] {
+        emit contextPassChanged();
+        if (!m_context->isTrial()) emit wordsChanged();
+    });
+    connect(m_context, &core::ContextMeanings::finished, this, [this] {
+        m_contextLeft = -1;   // counted again when asked
+        emit contextPassChanged();
+        emit wordsChanged();
+        refreshPractice();
+    });
+}
+
+QVariantMap MobileApp::contextPass() const
+{
+    QVariantMap m{{QStringLiteral("running"), m_context && m_context->isRunning()},
+                  {QStringLiteral("left"), m_contextLeft},
+                  {QStringLiteral("sentences"), m_contextSentences}};
+    if (m_context) {
+        m.insert(QStringLiteral("status"), m_context->status());
+        m.insert(QStringLiteral("done"), m_context->doneWords());
+        m.insert(QStringLiteral("total"), m_context->totalWords());
+    }
+    return m;
+}
+
+void MobileApp::countContextPass()
+{
+    ensureContextPass();
+    if (!m_context || m_context->isRunning()) return;
+    const QList<core::ContextMeanings::Word> left = m_context->collect();
+    m_contextLeft = int(left.size());
+    m_contextSentences = 0;
+    for (const auto& w : left) m_contextSentences += int(w.sentences.size());
+    emit contextPassChanged();
+}
+
+bool MobileApp::startContextPass()
+{
+    ensureContextPass();
+    if (!m_context || m_context->isRunning()) return false;
+    m_context->setKey(core::secrets::read(kGeminiKey));
+    const QString stamp = QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss"));
+    m_context->setUndoFile(QDir(m_folder).filePath(QStringLiteral("context-undo-%1.jsonl").arg(stamp)));
+    m_context->setBackupFile(QDir(m_folder).filePath(QStringLiteral("library-before-context-%1.sqlite").arg(stamp)));
+    const bool ok = m_context->start();
+    emit contextPassChanged();
+    return ok;
+}
+
+void MobileApp::stopContextPass()
+{
+    if (m_context) m_context->stop();
+    emit contextPassChanged();
 }
 
 void MobileApp::findMissingMeanings()

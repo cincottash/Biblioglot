@@ -44,6 +44,9 @@ struct WordEntry {
     // book above (bookTitle, pageLabel: not always the latest place, 2026-12-10). The Word List's Book and Page show
     // "+N ▾" for the others (the owner's request, 2026-12-10).
     int placeCount = 0, otherPlaces = 0, otherBooks = 0;
+    // Its own sentence redefined in context (ContextMeanings): the model and the day ("gemini-3.5-flash 2026-12-10");
+    // empty: not yet.
+    QString contextChecked;
     // Whether one of its places (WordSeenAt) is the place above.
     bool isShownPlace(const WordSeenAt& p) const;
 
@@ -67,6 +70,26 @@ struct WordSeenAt {
     int spine = -1, start = 0, end = 0;
     int times = 1;             // looked up or highlighted here this many times
     QDateTime seen;            // the last time
+    // What the word means in this place's sentence, its part of speech there and the sentence in the reader's language
+    // (Redefine in Context: ContextMeanings); `contextChecked` the model and day ("gemini-3.5-flash 2026-12-10"),
+    // empty when it wasn't asked yet.
+    QString meaning, partOfSpeech, sentenceTranslation, contextChecked;
+};
+
+// What Redefine in Context changes in one word (WordLog::applyContext).
+struct ContextUpdate {
+    QString translation;              // the meaning shown; empty: unchanged
+    QStringList alternatives;         // its other meanings, in order
+    QString partOfSpeech;             // empty: unchanged
+    QString sentenceTranslation;      // its own sentence in the reader's language; empty: unchanged
+    QString checked;                  // its own sentence asked: the model and day; empty: unchanged
+    struct Place {
+        QString book;                 // its book's fingerprint, spine and start: which of the word's places
+        int spine = -1, start = 0;
+        QString sentence;             // read from the book when the place had none; empty: unchanged
+        QString meaning, partOfSpeech, sentenceTranslation, checked;
+    };
+    QList<Place> places;
 };
 
 // A deck of words (WordLog::decks).
@@ -118,8 +141,16 @@ public:
     QList<WordSeenAt> places(int wordId) const;
     static constexpr int kMaxPlaces = 200;
     // Two lists of places as one (sync, and two entries of one word merged): one place each, the later time and the
-    // larger count of the two; the latest first. Either may be empty or not JSON.
+    // larger count of the two; the latest first. Either may be empty or not JSON. A place's sentence and what Redefine
+    // in Context found there come from either copy that has them.
     static QString combinedPlaces(const QString& a, const QString& b);
+    // Redefine in Context's result for one word, written at once (its meanings, its own sentence's translation, and
+    // each place asked). `undoFile`: the word as it was goes there first (one JSON line), for undoContext. Marked as a
+    // choice (edited): a later lookup doesn't replace it.
+    bool applyContext(int wordId, const ContextUpdate& u, const QString& undoFile = QString());
+    // Puts back every word an undo file has, as it was before (its meanings, part of speech, sentence translation,
+    // places). Returns how many.
+    int undoContext(const QString& undoFile);
     // Once on each device: the words saved before places were kept get their last place and the places of their
     // highlights. Returns how many words got places; -1 when done before.
     int fillPlacesOnce();

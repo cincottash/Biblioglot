@@ -51,7 +51,7 @@ const QStringList kAnnotationCols{"kind", "spine", "sel_start", "sel_end", "cfi"
 const QStringList kWordCols{"text", "lemma", "passage", "translation", "alternatives", "part_of_speech", "definition",
                             "sentence", "sentence_translation", "note", "user_note", "edited", "starred", "book_title",
                             "spine", "sel_start", "sel_end", "cfi", "page_label", "chapter", "lookups", "added",
-                            "last_seen", "meaning_language"};
+                            "last_seen", "meaning_language", "context_checked"};
 const QStringList kCardCols{"state", "step", "due", "stability", "difficulty", "reps", "lapses", "last_review", "suspended"};
 const QStringList kReviewCols{"rating", "state", "reviewed", "elapsed_days"};
 const QStringList kTranslationCols{"provider", "json", "created"};

@@ -32,6 +32,7 @@ class StatisticsView;
 namespace core {
 class BookEngine;
 class BookFiles;
+class ContextMeanings;
 class Library;
 class GeminiProvider;
 class LmStudioProvider;
@@ -158,6 +159,10 @@ public:
     core::OfflineTranslator* offlineTranslator() const { return m_offline; }
     core::SavedWords* savedWords() const { return m_savedWords; }
     SettingsDialog* settingsDialog() const;
+    // Redefine in Context (the Word List's button): its window, and the run (kept while the window is closed).
+    void showContextDialog();
+    class ContextDialog* contextDialog() const { return m_contextDialog; }
+    core::ContextMeanings* contextPass() const { return m_context; }
     // File > Import Kindle Highlights…: ile empty asks for one. The dialog stays open with the result.
     void importKindle(const QString& file = QString());
     class KindleImportDialog* kindleDialog() const;
@@ -203,6 +208,8 @@ private:
     Settings& m_settings;
     core::Library* m_library;
     bool m_interactive;
+    core::ContextMeanings* m_context = nullptr;
+    class ContextDialog* m_contextDialog = nullptr;
     Theme m_theme = Theme::midnight();
     core::BookEngine* m_engine;
     QStackedWidget* m_stack;

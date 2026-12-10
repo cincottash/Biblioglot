@@ -341,6 +341,28 @@ Page {
             }
         }
     }
+    // Redefine in Context: what is left, asked before a run.
+    Dialog {
+        id: contextAsk
+        objectName: "contextAsk"
+        anchors.centerIn: parent
+        width: parent.width - 32
+        modal: true
+        title: qsTr("Redefine in Context")
+        readonly property var c: words.app ? words.app.contextPass : ({})
+        standardButtons: (c.left || 0) > 0 ? Dialog.Cancel | Dialog.Ok : Dialog.Close
+        contentItem: Label {
+            objectName: "contextAskText"
+            wrapMode: Text.Wrap
+            color: words.theme.fg
+            text: (contextAsk.c.left || 0) <= 0
+                  ? qsTr("Every word is defined in context already.")
+                  : qsTr("%1, %2: each sentence goes to Gemini Flash, which says what the word means in it. A meaning a word doesn't have yet is added to its meanings. A copy of the library is kept first.")
+                        .arg(contextAsk.c.left === 1 ? qsTr("1 word") : qsTr("%1 words").arg(contextAsk.c.left))
+                        .arg(contextAsk.c.sentences === 1 ? qsTr("1 sentence") : qsTr("%1 sentences").arg(contextAsk.c.sentences || 0))
+        }
+        onAccepted: words.app.startContextPass()
+    }
     // Add to Deck: the decks, with how many words each has, and New Deck… (named, then the words go in).
     Dialog {
         id: deckPicker
@@ -678,11 +700,11 @@ Page {
                     MouseArea { anchors.fill: parent; anchors.margins: -8; onClicked: deckName.ask("save", 0, "") }
                 }
                 Repeater {
-                    // The four kinds of card; at least one stays on.
+                    // The kinds of card; at least one stays on. Sentence With a Gap isn't offered any more (the owner's
+                    // request, 2026-12-10, as on the desktop); a choice saved before goes at the next change here.
                     model: [{"key": "recognize", "label": qsTr("Book Language → %1").arg(words.app.alongsideText.title || "")},
                             {"key": "recall", "label": qsTr("%1 → Book Language").arg(words.app.alongsideText.title || "")},
-                            {"key": "definition", "label": qsTr("Definition → Word")},
-                            {"key": "cloze", "label": qsTr("Sentence With a Gap → Word")}]
+                            {"key": "definition", "label": qsTr("Definition → Word")}]
                     delegate: CheckBox {
                         id: dir
                         required property var modelData
@@ -691,7 +713,7 @@ Page {
                         text: modelData.label
                         checked: (words.app.options.practiceDirections || []).indexOf(modelData.key) >= 0
                         onToggled: {
-                            let d = (words.app.options.practiceDirections || []).filter(k => k !== modelData.key)
+                            let d = (words.app.options.practiceDirections || []).filter(k => k !== modelData.key && k !== "cloze")
                             if (checked) d.push(modelData.key)
                             words.app.setOption("practiceDirections", d)
                         }
@@ -705,11 +727,34 @@ Page {
                 }
                 Option { objectName: "practicePassages"; key: "practicePassages"; text: qsTr("Include Passages (Longer Selections)") }
                 Option { objectName: "practiceStarred"; key: "practiceStarredOnly"; text: qsTr("Starred Words Only") }
-                Option { objectName: "practiceHighlights"; key: "practiceHighlights"; text: qsTr("Add Highlighted Words to the Word Log") }
-                Option { objectName: "practiceLookups"; key: "practiceLookups"; text: qsTr("Add Looked-Up Words to the Word Log") }
+                // How: two short choices (the owner's request, 2026-12-10: "this menu is really confusing"; what joins the
+                // Word List is in Settings now).
                 Section { text: qsTr("HOW") }
-                Option { objectName: "practiceTyped"; key: "practiceTyped"; text: qsTr("Type the Answer (Instead of Flipping the Card)") }
-                Option { objectName: "practiceSentenceFront"; key: "practiceSentenceFront"; text: qsTr("Show the Sentence on the Front") }
+                GridLayout {
+                    Layout.fillWidth: true
+                    columns: 2
+                    columnSpacing: 10
+                    Label { text: qsTr("Answer"); color: words.theme.fg }
+                    ComboBox {
+                        objectName: "practiceAnswer"
+                        Layout.fillWidth: true
+                        textRole: "label"
+                        valueRole: "key"
+                        model: [{"key": false, "label": qsTr("Turn the Card")}, {"key": true, "label": qsTr("Type It")}]
+                        currentIndex: words.app.options.practiceTyped === true ? 1 : 0
+                        onActivated: words.app.setOption("practiceTyped", currentValue)
+                    }
+                    Label { text: qsTr("Card Front"); color: words.theme.fg }
+                    ComboBox {
+                        objectName: "practiceFront"
+                        Layout.fillWidth: true
+                        textRole: "label"
+                        valueRole: "key"
+                        model: [{"key": false, "label": qsTr("The Word Alone")}, {"key": true, "label": qsTr("The Word in Its Sentence")}]
+                        currentIndex: words.app.options.practiceSentenceFront === true ? 1 : 0
+                        onActivated: words.app.setOption("practiceSentenceFront", currentValue)
+                    }
+                }
                 // The card turning over and the next card coming, as the page turns are set (as on the desktop).
                 Section { text: qsTr("ANIMATIONS") }
                 Label { text: qsTr("Turning a Card"); color: words.theme.fg }
@@ -936,7 +981,17 @@ Page {
                     }
                 }
                     }
-                    TapHandler { onTapped: words.flipCard() }
+                    // A tap in the middle turns the card over; on the left fifth, the card before; on the right fifth, the
+                    // next one (the owner's request, 2026-12-10, as on the desktop).
+                    TapHandler {
+                        objectName: "cardTap"
+                        onTapped: (eventPoint, button) => {
+                            const x = eventPoint.position.x
+                            if (x < cardArea.width / 5) { if (words.p.first !== true) words.goCard(false) }
+                            else if (x > cardArea.width - cardArea.width / 5) words.goCard(true)
+                            else words.flipCard()
+                        }
+                    }
                     // The card turning (animateCard): over the card, its pictures before and after.
                     CardTurn {
                         id: turnLayer
@@ -1020,21 +1075,20 @@ Page {
                         onClicked: words.goCard(true)
                     }
                 }
-                // Practice Menu (the session kept: Continue Practice comes back here) and End Session.
+                // Practice Menu (the session kept: Continue Practice comes back here) and End Session: buttons as the
+                // card's own (the owner's request, 2026-12-10).
                 RowLayout {
                     Layout.alignment: Qt.AlignHCenter
-                    spacing: 4
+                    spacing: 12
                     Button {
                         objectName: "practiceMenu"
-                        flat: true
-                        font.pixelSize: words.theme.small
+                        highlighted: true
                         text: qsTr("Practice Menu")
                         onClicked: words.app.showPracticeMenu()
                     }
                     Button {
                         objectName: "endSession"
-                        flat: true
-                        font.pixelSize: words.theme.small
+                        highlighted: true
                         text: qsTr("End Session")
                         onClicked: words.app.endPractice()
                     }
@@ -1044,7 +1098,7 @@ Page {
                     Layout.fillWidth: true
                     horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.Wrap
-                    text: qsTr("Tap to turn over · Swipe left for the next card, right for the one before")
+                    text: qsTr("Tap the middle to turn over · Tap the left or right side, or swipe, for the card before or the next")
                     font.pixelSize: words.theme.small
                     color: words.theme.muted
                 }
@@ -1182,6 +1236,36 @@ Page {
                             flat: true
                             text: findRow.running ? qsTr("Stop") : qsTr("Find Missing Meanings")
                             onClicked: findRow.running ? words.app.stopFindingMeanings() : words.app.findMissingMeanings()
+                        }
+                    }
+                }
+                // Redefine in Context (as on the desktop): every word's meaning in each sentence it was read in, from
+                // Gemini Flash; while it runs, how far it got and Stop.
+                RowLayout {
+                    id: contextRow
+                    objectName: "contextRow"
+                    Layout.fillWidth: true
+                    readonly property var c: words.app ? words.app.contextPass : ({})
+                    readonly property bool running: c.running === true
+                    Label {
+                        objectName: "contextStatus"
+                        Layout.fillWidth: true
+                        text: contextRow.running ? qsTr("Defining in context: %1 of %2 words").arg(contextRow.c.done || 0).arg(contextRow.c.total || 0)
+                                                 : (contextRow.c.status || "")
+                        visible: text !== ""
+                        wrapMode: Text.Wrap
+                        font.pixelSize: 13
+                        color: words.theme.muted
+                    }
+                    Item { Layout.fillWidth: true; visible: !(contextRow.running || (contextRow.c.status || "") !== "") }
+                    Button {
+                        objectName: "contextStart"
+                        flat: true
+                        text: contextRow.running ? qsTr("Stop") : qsTr("Redefine in Context…")
+                        onClicked: {
+                            if (contextRow.running) { words.app.stopContextPass(); return }
+                            words.app.countContextPass()
+                            contextAsk.open()
                         }
                     }
                 }
