@@ -102,8 +102,16 @@ public:
     // ticked; another chosen becomes the one shown. The caller owns it (tests). The button's place in a row's cell
     // (empty when the word has no other meanings), and the row whose button was last clicked (-1: none).
     class QMenu* meaningsMenuForRow(int row);
-    QRect meaningsButtonRect(int row) const;
+    QRect meaningsButtonRect(int row) const { return chipRect(row, 1); }
     int meaningsShownRow() const { return m_meaningsShownRow; }
+    // The same button in the Book and Page cells (the owner's request, 2026-12-10): the other books and places the
+    // word was looked up in, one chosen opens its book there. The caller owns the menus (tests). A button's place in a
+    // row's cell (column 1 Meaning, 2 Book, 3 Page; empty when that cell has none), and the column of the one last
+    // clicked (its row: meaningsShownRow).
+    class QMenu* booksMenuForRow(int row);
+    class QMenu* placesMenuForRow(int row);
+    QRect chipRect(int row, int column) const;
+    int chipShownColumn() const { return m_chipShownColumn; }
     // Change Meaning (right-click, the meanings' list, a double-click on the meaning, or Find a Meaning in an empty
     // Meaning cell; the owner's request, 2026-12-08): type a meaning or take one an engine gives (MeaningDialog.h).
     // Returns the dialog, open (tests answer it); null when the row has no word.
@@ -238,9 +246,11 @@ private:
     int m_wheel = 0;
     class QMenu* wordMenu(QTreeWidgetItem* it);
     class QMenu* meaningsMenu(QTreeWidgetItem* it, QWidget* parent);
-    QTreeWidgetItem* meaningsButtonAt(const QPoint& at) const;
+    class QMenu* booksMenu(QTreeWidgetItem* it, QWidget* parent);
+    class QMenu* placesMenu(QTreeWidgetItem* it, QWidget* parent, bool tickShown);
+    QTreeWidgetItem* chipAt(const QPoint& at, int* column) const;   // a Meaning, Book or Page cell's "+N ▾" button
     QTreeWidgetItem* findMeaningAt(const QPoint& at) const;   // an empty Meaning cell (its Find a Meaning…)
-    int m_meaningsShownRow = -1;
+    int m_meaningsShownRow = -1, m_chipShownColumn = -1;
     class MeaningDialog* openMeaningDialog(QTreeWidgetItem* it);
     QPointer<class MeaningDialog> m_meaningDialog;
     core::MeaningFinder* m_finder = nullptr;

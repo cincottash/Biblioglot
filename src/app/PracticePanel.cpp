@@ -2,69 +2,13 @@
 
 #include "Icons.h"
 #include "PracticeView.h"
+#include "ResizeGrips.h"
 
 #include <QHBoxLayout>
-#include <QContextMenuEvent>
 #include <QLabel>
 #include <QMenu>
-#include <QMouseEvent>
 #include <QToolButton>
 #include <QVBoxLayout>
-
-#include <functional>
-
-// The panel's left edge: dragged left, the panel grows; right, it shrinks (the owner's request, 2026-11-25). While
-// it is dragged (`moving`) the panel follows the mouse and the book's text is laid out again as it goes, one layout
-// at a time; on release (`done`) the width is kept.
-class PanelGrip : public QWidget {
-public:
-    PanelGrip(QWidget* panel, std::function<void(int)> moving, std::function<void(int)> done, std::function<void()> reset)
-        : QWidget(panel), m_panel(panel), m_moving(std::move(moving)), m_done(std::move(done)), m_reset(std::move(reset))
-    {
-        setCursor(Qt::SizeHorCursor);
-        setToolTip(PracticePanel::tr("Drag to make the panel wider or narrower; double-click for its usual width"));
-        setProperty("testId", "practicePanelGrip");
-    }
-
-protected:
-    // Double-click: back to the usual width (the owner's request, 2026-11-28).
-    void mouseDoubleClickEvent(QMouseEvent* e) override
-    {
-        if (e->button() != Qt::LeftButton) return;
-        m_dragging = false;
-        m_reset();
-    }
-    void contextMenuEvent(QContextMenuEvent* e) override { static_cast<PracticePanel*>(m_panel)->showWidthMenu(e->globalPos()); }
-    void mousePressEvent(QMouseEvent* e) override
-    {
-        if (e->button() != Qt::LeftButton) return;
-        m_startX = e->globalPosition().x();
-        m_startWidth = m_panel->width();
-        m_dragging = true;
-    }
-    void mouseMoveEvent(QMouseEvent* e) override
-    {
-        if (m_dragging) m_moving(widthAt(e->globalPosition().x()));
-    }
-    void mouseReleaseEvent(QMouseEvent* e) override
-    {
-        if (!m_dragging) return;
-        m_dragging = false;
-        m_done(widthAt(e->globalPosition().x()));
-    }
-
-public:
-    bool onLeft = false;   // the panel on the page's left: its right edge is dragged (right: wider)
-
-private:
-    int widthAt(qreal x) const { return m_startWidth + int(onLeft ? x - m_startX : m_startX - x); }
-    QWidget* m_panel;
-    std::function<void(int)> m_moving, m_done;
-    std::function<void()> m_reset;
-    qreal m_startX = 0;
-    int m_startWidth = 0;
-    bool m_dragging = false;
-};
 
 namespace {
 
@@ -111,8 +55,13 @@ PracticePanel::PracticePanel(QWidget* parent) : QFrame(parent)
     lay->addLayout(top);
     connect(m_full, &QToolButton::clicked, this, &PracticePanel::fullWindowRequested);
     connect(m_close, &QToolButton::clicked, this, &PracticePanel::closeRequested);
-    m_grip = new PanelGrip(this, [this](int width) { emit widthDragging(width); }, [this](int width) { emit widthDragged(width); },
-                           [this] { emit resetWidthRequested(); });
+    // Its edge beside the page: dragged left, the panel grows; right, it shrinks (the owner's request, 2026-11-25).
+    auto* edge = new PanelEdge(this, "practicePanelGrip", tr("Drag to make the panel wider or narrower; double-click for its usual width"));
+    edge->moving = [this](int width) { emit widthDragging(width); };
+    edge->done = [this](int width) { emit widthDragged(width); };
+    edge->reset = [this] { emit resetWidthRequested(); };
+    edge->menu = [this](const QPoint& at) { showWidthMenu(at); };
+    m_grip = edge;
 }
 
 QMenu* PracticePanel::widthMenu()
@@ -130,7 +79,7 @@ QMenu* PracticePanel::widthMenu()
 void PracticePanel::setOnLeft(bool on)
 {
     m_onLeft = on;
-    static_cast<PanelGrip*>(m_grip)->onLeft = on;
+    static_cast<PanelEdge*>(m_grip)->setOnLeft(on);
     m_side->setToolTip(on ? tr("Move to the Right") : tr("Move to the Left"));
     setTheme(m_theme);   // the line on the page's side, and the button's icon
     placeGrip();
@@ -138,9 +87,7 @@ void PracticePanel::setOnLeft(bool on)
 
 void PracticePanel::placeGrip()
 {
-    // At the edge facing the page.
-    m_grip->setGeometry(m_onLeft ? width() - 6 : 0, 0, 6, height());
-    m_grip->raise();
+    static_cast<PanelEdge*>(m_grip)->place();   // at the edge facing the page
 }
 
 void PracticePanel::showWidthMenu(const QPoint& globalPos)

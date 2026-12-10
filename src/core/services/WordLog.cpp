@@ -13,6 +13,7 @@
 #include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QJsonObject>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QSet>
@@ -62,7 +63,8 @@ QString keyFor(const QString& text, const QString& lemma, bool passage)
 const char* kWordColumns =
     "SELECT w.id, w.language, w.text, w.lemma, w.passage, w.translation, w.alternatives, w.part_of_speech, w.definition, "
     "w.sentence, w.sentence_translation, w.note, w.user_note, w.edited, w.starred, COALESCE(w.book_id, 0), w.book_title, "
-    "w.spine, w.sel_start, w.sel_end, w.cfi, w.page_label, w.chapter, w.lookups, w.added, w.last_seen, w.meaning_language FROM words w ";
+    "w.spine, w.sel_start, w.sel_end, w.cfi, w.page_label, w.chapter, w.lookups, w.added, w.last_seen, w.meaning_language, "
+    "w.places FROM words w ";
 
 WordEntry readWord(const QSqlQuery& q)
 {
@@ -94,6 +96,23 @@ WordEntry readWord(const QSqlQuery& q)
     e.added = fromIso(q.value(24).toString());
     e.lastSeen = fromIso(q.value(25).toString());
     e.meaningLanguage = q.value(26).toString();
+    // Its places: counted only (the list itself is read when it is asked for, WordLog::places), without the place and
+    // the book the row shows.
+    const QString places = q.value(27).toString();
+    if (places.size() > 2) {
+        QSet<QString> otherBooks;
+        bool shownFound = false;
+        const QJsonArray list = QJsonDocument::fromJson(places.toUtf8()).array();
+        for (const QJsonValue& v : list) {
+            const QJsonObject p = v.toObject();
+            const QString title = p.value(QLatin1String("title")).toString();
+            if (title != e.bookTitle) otherBooks.insert(p.value(QLatin1String("book")).toString());
+            else if (p.value(QLatin1String("spine")).toInt(-1) == e.spine && p.value(QLatin1String("start")).toInt() == e.start) shownFound = true;
+        }
+        e.placeCount = int(list.size());
+        e.otherPlaces = e.placeCount - (shownFound ? 1 : 0);
+        e.otherBooks = int(otherBooks.size());
+    }
     return e;
 }
 
@@ -924,6 +943,12 @@ void WordLog::addPlace(int wordId, const WordPlace& place, const QDateTime& now)
     q.addBindValue(placesJson(list));
     q.addBindValue(wordId);
     q.exec();
+}
+
+bool WordEntry::isShownPlace(const WordSeenAt& p) const
+{
+    // As readWord counts it: the same book (by title, as the row has no hash) and the same place in it.
+    return p.bookTitle == bookTitle && p.spine == spine && p.start == start;
 }
 
 QList<WordSeenAt> WordLog::places(int wordId) const

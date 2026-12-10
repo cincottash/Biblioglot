@@ -2358,7 +2358,10 @@ QVariantList MobileApp::words() const
                            {QStringLiteral("starred"), w.starred},
                            {QStringLiteral("lookups"), w.lookups},
                            {QStringLiteral("alternatives"), w.alternatives},
-                           {QStringLiteral("needsMeaning"), w.translation.isEmpty()}};
+                           {QStringLiteral("needsMeaning"), w.translation.isEmpty()},
+                           // The other places (and books) it was looked up in: "+N ▾" after its book and page.
+                           {QStringLiteral("otherPlaces"), w.otherPlaces},
+                           {QStringLiteral("otherBooks"), w.otherBooks}};
     }
     return out;
 }
@@ -2405,6 +2408,8 @@ QVariantList MobileApp::wordPlaces(int id) const
     // desktop's right-click > Places).
     QVariantList out;
     if (!m_words) return out;
+    const core::WordEntry w = m_words->word(id);
+    int index = 0;
     for (const core::WordSeenAt& p : m_words->places(id)) {
         QStringList where;
         if (!p.pageLabel.isEmpty()) where << tr("Page %1").arg(p.pageLabel);
@@ -2414,7 +2419,9 @@ QVariantList MobileApp::wordPlaces(int id) const
         out << QVariantMap{{QStringLiteral("where"), where.join(QStringLiteral(" · "))},
                            {QStringLiteral("sentence"), p.sentence.simplified()},
                            {QStringLiteral("here"), p.bookId != 0},
-                           {QStringLiteral("times"), p.times}};
+                           {QStringLiteral("times"), p.times},
+                           {QStringLiteral("index"), index++},             // for showWordPlace
+                           {QStringLiteral("shown"), w.isShownPlace(p)}};  // the place the list shows for the word
     }
     return out;
 }
@@ -2510,7 +2517,24 @@ QVariantList MobileApp::meaningChoices() const
                            {QStringLiteral("asking"), false},
                            {QStringLiteral("meanings"), QStringList()},
                            {QStringLiteral("why"), tr("No translation engine is on (Settings).")}};
+    // Each list folded or not as it was left (toggleMeaningGroup).
+    for (QVariant& v : out) {
+        QVariantMap m = v.toMap();
+        m.insert(QStringLiteral("folded"), m_settings.meaningGroupsFolded.contains(m.value(QStringLiteral("source")).toString()));
+        v = m;
+    }
     return out;
+}
+
+void MobileApp::toggleMeaningGroup(const QString& source)
+{
+    // Change Meaning's lists fold and unfold (the owner's request, 2026-12-10: "I should be able to collapse these
+    // lists"), kept as on the desktop.
+    QStringList& folded = m_settings.meaningGroupsFolded;
+    if (folded.contains(source)) folded.removeAll(source);
+    else folded << source;
+    saveSettings();
+    emit meaningChoicesChanged();
 }
 
 bool MobileApp::chooseMeaningFrom(int id, const QString& meaning, const QString& source)

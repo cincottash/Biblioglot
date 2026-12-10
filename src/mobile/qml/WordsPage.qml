@@ -185,17 +185,27 @@ Page {
                     required property int index
                     width: ListView.view.width
                     spacing: 0
-                    Label {
+                    // The list's name: a tap folds or unfolds it (the owner's request, 2026-12-10); folded, it says
+                    // how many meanings it holds.
+                    ItemDelegate {
+                        objectName: "meaningGroup" + group.index
                         Layout.fillWidth: true
-                        topPadding: group.index > 0 ? 12 : 0
-                        bottomPadding: 2
-                        text: group.modelData.asking ? qsTr("%1 · Asking…").arg(group.modelData.label) : group.modelData.label
-                        font.weight: Font.DemiBold
-                        color: words.theme.fg
-                        elide: Text.ElideRight
+                        topPadding: group.index > 0 ? 12 : 4
+                        bottomPadding: 4
+                        leftPadding: 0
+                        contentItem: Label {
+                            readonly property string name: group.modelData.asking ? qsTr("%1 · Asking…").arg(group.modelData.label) : group.modelData.label
+                            text: (group.modelData.folded ? "▸ " : "▾ ")
+                                  + (group.modelData.folded && group.modelData.meanings.length > 0
+                                     ? qsTr("%1 (%2)").arg(name).arg(group.modelData.meanings.length) : name)
+                            font.weight: Font.DemiBold
+                            color: words.theme.fg
+                            elide: Text.ElideRight
+                        }
+                        onClicked: words.app.toggleMeaningGroup(group.modelData.source)
                     }
                     Repeater {
-                        model: group.modelData.meanings
+                        model: group.modelData.folded ? [] : group.modelData.meanings
                         delegate: ItemDelegate {
                             id: choice
                             required property string modelData
@@ -222,7 +232,7 @@ Page {
                     Label {
                         Layout.fillWidth: true
                         leftPadding: 12
-                        visible: group.modelData.asking || (group.modelData.meanings.length === 0 && group.modelData.why !== "")
+                        visible: !group.modelData.folded && (group.modelData.asking || (group.modelData.meanings.length === 0 && group.modelData.why !== ""))
                         text: group.modelData.asking ? qsTr("Asking…") : group.modelData.why
                         wrapMode: Text.Wrap
                         font.italic: true
@@ -990,6 +1000,8 @@ Page {
                 width: ListView.view.width
                 height: col.implicitHeight + 24
                 property bool open: false   // its other meanings showing
+                property bool placesOpen: false   // its other places showing
+                property var places: []           // read when they are opened (wordPlaces)
                 Rectangle { anchors.fill: parent; color: rowTap.pressed ? Qt.rgba(0.5, 0.5, 0.5, 0.15) : "transparent" }
                 MouseArea {
                     id: rowTap
@@ -1104,13 +1116,95 @@ Page {
                             font.pixelSize: words.theme.small
                             color: words.theme.muted
                         }
-                        Label {
+                        RowLayout {
                             Layout.fillWidth: true
-                            text: entry.modelData.book + (entry.modelData.page ? " · " + qsTr("p. %1").arg(entry.modelData.page) : "")
-                            wrapMode: Text.Wrap
-                            maximumLineCount: 2
-                            font.pixelSize: 12
-                            color: words.theme.muted
+                            spacing: 8
+                            Label {
+                                Layout.fillWidth: true
+                                text: entry.modelData.book + (entry.modelData.page ? " · " + qsTr("p. %1").arg(entry.modelData.page) : "")
+                                wrapMode: Text.Wrap
+                                maximumLineCount: 2
+                                font.pixelSize: 12
+                                color: words.theme.muted
+                            }
+                            // The other places (and books) it was looked up in (the owner's request, 2026-12-10, as the
+                            // desktop's "+N ▾" in its Book and Page cells): opened here; a tap on one opens its book there.
+                            Rectangle {
+                                objectName: "placesButton"
+                                visible: entry.modelData.otherPlaces > 0
+                                Layout.alignment: Qt.AlignTop
+                                Layout.preferredHeight: 26
+                                Layout.preferredWidth: placesChip.implicitWidth + 20
+                                radius: 6
+                                color: "transparent"
+                                border.color: words.theme.line
+                                Label {
+                                    id: placesChip
+                                    anchors.centerIn: parent
+                                    text: "+" + entry.modelData.otherPlaces + (entry.placesOpen ? " ▴" : " ▾")
+                                    font.pixelSize: 13
+                                    color: words.theme.muted
+                                }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    anchors.margins: -8   // a finger's size
+                                    onClicked: {
+                                        if (!entry.placesOpen) entry.places = words.app.wordPlaces(entry.modelData.id)
+                                        entry.placesOpen = !entry.placesOpen
+                                    }
+                                }
+                            }
+                        }
+                        ColumnLayout {
+                            objectName: "otherPlaces"
+                            Layout.fillWidth: true
+                            visible: entry.placesOpen
+                            spacing: 0
+                            Repeater {
+                                // Without the one shown above.
+                                model: entry.placesOpen ? entry.places.filter(function(p) { return !p.shown }) : []
+                                delegate: ItemDelegate {
+                                    id: otherPlace
+                                    required property var modelData
+                                    required property int index
+                                    objectName: "otherPlace" + index
+                                    Layout.fillWidth: true
+                                    implicitHeight: 48
+                                    leftPadding: 4
+                                    enabled: modelData.here
+                                    contentItem: ColumnLayout {
+                                        spacing: 0
+                                        Label {
+                                            Layout.fillWidth: true
+                                            text: "· " + otherPlace.modelData.where
+                                            font.pixelSize: 13
+                                            color: otherPlace.modelData.here ? words.theme.fg : words.theme.muted
+                                            elide: Text.ElideRight
+                                        }
+                                        Label {
+                                            Layout.fillWidth: true
+                                            leftPadding: 10
+                                            visible: text !== ""
+                                            text: otherPlace.modelData.here ? otherPlace.modelData.sentence : qsTr("This book isn't in the library on this device.")
+                                            font.pixelSize: 12
+                                            font.italic: otherPlace.modelData.here
+                                            color: words.theme.muted
+                                            elide: Text.ElideRight
+                                        }
+                                    }
+                                    onClicked: {
+                                        words.app.showWordPlace(entry.modelData.id, otherPlace.modelData.index)
+                                        words.closeRequested()
+                                    }
+                                }
+                            }
+                            Label {
+                                Layout.fillWidth: true
+                                text: qsTr("Tap a place to open the book there.")
+                                wrapMode: Text.Wrap
+                                font.pixelSize: 12
+                                color: words.theme.muted
+                            }
                         }
                     }
                     IconButton {

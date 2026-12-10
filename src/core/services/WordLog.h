@@ -21,6 +21,8 @@ namespace core {
 class Library;
 struct TranslationResult;
 
+struct WordSeenAt;
+
 struct WordEntry {
     int id = 0;
     QString language;          // "es"
@@ -37,6 +39,12 @@ struct WordEntry {
     int spine = -1, start = 0, end = 0;
     int lookups = 1;
     QDateTime added, lastSeen;
+    // Every place it was looked up or highlighted (WordLog::places): how many, and how many besides the place and the
+    // book above (bookTitle, pageLabel: not always the latest place, 2026-12-10). The Word List's Book and Page show
+    // "+N ▾" for the others (the owner's request, 2026-12-10).
+    int placeCount = 0, otherPlaces = 0, otherBooks = 0;
+    // Whether one of its places (WordSeenAt) is the place above.
+    bool isShownPlace(const WordSeenAt& p) const;
 
     QString headword() const { return lemma.isEmpty() ? text : lemma; }
 };

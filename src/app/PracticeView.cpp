@@ -63,8 +63,10 @@ const char* kDirections[4] = {"recognize", "recall", "definition", "cloze"};
 
 // The Word List's other meanings (the owner's request, 2026-12-08: "the ability to show multiple meanings in the
 // wordlist page, some sort of dropdown to see alternate meanings"): a small "+2 ▾" button at the right of the Meaning
-// cell, opening the word's meanings to choose from.
-constexpr int kMeaningsRole = Qt::UserRole + 1;   // how many other meanings the row's word has
+// cell, opening the word's meanings to choose from. The same button in the Book and Page cells opens the other books
+// and places the word was looked up in (the owner's request, 2026-12-10: "I can have highlighted the word in multiple
+// books and in multiple locations, currently I can only go to the most recent lookup location").
+constexpr int kChipRole = Qt::UserRole + 1;   // how many more the cell has: other meanings, other books, other places
 // The word has no meaning yet: its cell offers to find one (Change Meaning), in the link color (the owner's report,
 // 2026-12-08: "some of the meanings in my word list are still empty").
 constexpr int kNoMeaningRole = Qt::UserRole + 2;
@@ -79,8 +81,8 @@ QRect meaningsChipRect(const QRect& cell, const QFontMetrics& fm, int count)
     return QRect(cell.right() - w - 3, cell.center().y() - h / 2 + 1, w, h);
 }
 
-// The Meaning cell: its text, ended before the button when the word has other meanings.
-class MeaningDelegate : public QStyledItemDelegate {
+// The Meaning, Book and Page cells: the text, ended before the button when the word has other meanings, books or places.
+class ChipDelegate : public QStyledItemDelegate {
 public:
     using QStyledItemDelegate::QStyledItemDelegate;
     void paint(QPainter* p, const QStyleOptionViewItem& option, const QModelIndex& index) const override
@@ -103,7 +105,7 @@ public:
             p->restore();
             return;
         }
-        const int count = index.data(kMeaningsRole).toInt();
+        const int count = index.data(kChipRole).toInt();
         if (count <= 0) {
             QStyledItemDelegate::paint(p, option, index);
             return;
@@ -1308,7 +1310,8 @@ QWidget* PracticeView::buildList()
     // to the word in the book: before, any cell opened an editor, which looked broken there (2026-11-25).
     m_list->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_list->setContextMenuPolicy(Qt::CustomContextMenu);
-    m_list->setItemDelegateForColumn(1, new MeaningDelegate(m_list));   // the other meanings' button (eventFilter)
+    // The other meanings', books' and places' buttons (eventFilter).
+    for (int c = 1; c <= 3; ++c) m_list->setItemDelegateForColumn(c, new ChipDelegate(m_list));
     lay->addWidget(m_list, 1);
     // Pages, as many words on each as the list has room for, instead of a scroll bar easy to miss (the owner's
     // request, 2026-11-25: "there should be multiple pages ... if it doesn't fit all in one page").
@@ -1512,34 +1515,12 @@ QMenu* PracticeView::wordMenu(QTreeWidgetItem* it)
     if (!go->isEnabled()) go->setToolTip(tr("This word wasn't looked up in a book of the library (or its book was removed)."));
     // Every place it was looked up or highlighted, the latest first (the owner's request, 2026-12-08: "reveal all the
     // locations, right now it only goes to the most recent location").
-    const QList<core::WordSeenAt> places = m_log->places(w.id);
-    QMenu* where = menu->addMenu(tr("Places (%1)").arg(places.size()));
+    QMenu* where = placesMenu(it, menu, false);
+    const int placeCount = int(where->property("places").toInt());
+    where->setTitle(tr("Places (%1)").arg(placeCount));
     where->menuAction()->setProperty("testId", "wordPlaces");
-    where->setEnabled(!places.isEmpty());
-    where->setToolTipsVisible(true);
-    int counted = 0;
-    for (const core::WordSeenAt& p : places) {
-        counted += p.times;
-        QStringList parts;
-        if (!p.pageLabel.isEmpty()) parts << tr("Page %1").arg(p.pageLabel);
-        else if (!p.chapter.isEmpty()) parts << p.chapter;
-        parts << p.bookTitle;
-        if (p.times > 1) parts << tr("%1 Times").arg(p.times);
-        const QString sentence = p.sentence.simplified();
-        if (!sentence.isEmpty()) parts << QStringLiteral("«%1»").arg(sentence.size() > 48 ? sentence.left(46).trimmed() + QStringLiteral("…") : sentence);
-        QAction* a = where->addAction(parts.join(QStringLiteral(" · ")));
-        a->setProperty("testId", "wordPlace");
-        a->setEnabled(p.bookId != 0);
-        a->setToolTip(p.bookId ? sentence : tr("This book isn't in the library on this device."));
-        connect(a, &QAction::triggered, this, [this, p] { emit showInBookRequested(p.bookId, p.cfi, p.spine, p.start, p.end); });
-    }
-    if (!places.isEmpty() && counted < w.lookups) {
-        // Looked up before every place was kept: those lookups' places are unknown.
-        where->addSeparator();
-        QAction* note = where->addAction(tr("Earlier Lookups: No Place Kept"));
-        note->setProperty("testId", "wordPlacesEarlier");
-        note->setEnabled(false);
-    }
+    where->setEnabled(placeCount > 0);
+    menu->addMenu(where);
     // Its meanings to choose from, as its Meaning cell's button gives them.
     QMenu* meanings = meaningsMenu(it, menu);
     const int meaningCount = int(meanings->actions().size()) - 2;   // without the separator and Change Meaning…
@@ -1590,20 +1571,109 @@ QMenu* PracticeView::meaningsMenuForRow(int row)
     return it ? meaningsMenu(it, this) : nullptr;
 }
 
-QRect PracticeView::meaningsButtonRect(int row) const
+QMenu* PracticeView::booksMenuForRow(int row)
 {
     QTreeWidgetItem* it = m_list->topLevelItem(row);
-    const int count = it ? it->data(1, kMeaningsRole).toInt() : 0;
-    if (count <= 0) return {};
-    return meaningsChipRect(m_list->visualItemRect(it).intersected(m_list->visualRect(m_list->indexFromItem(it, 1))), QFontMetrics(m_list->font()), count);
+    return it ? booksMenu(it, this) : nullptr;
 }
 
-QTreeWidgetItem* PracticeView::meaningsButtonAt(const QPoint& at) const
+QMenu* PracticeView::placesMenuForRow(int row)
+{
+    QTreeWidgetItem* it = m_list->topLevelItem(row);
+    return it ? placesMenu(it, this, true) : nullptr;
+}
+
+QRect PracticeView::chipRect(int row, int column) const
+{
+    QTreeWidgetItem* it = m_list->topLevelItem(row);
+    const int count = it && column >= 1 && column <= 3 ? it->data(column, kChipRole).toInt() : 0;
+    if (count <= 0) return {};
+    return meaningsChipRect(m_list->visualItemRect(it).intersected(m_list->visualRect(m_list->indexFromItem(it, column))), QFontMetrics(m_list->font()), count);
+}
+
+QTreeWidgetItem* PracticeView::chipAt(const QPoint& at, int* column) const
 {
     const QModelIndex index = m_list->indexAt(at);
-    if (!index.isValid() || index.column() != 1 || index.data(kMeaningsRole).toInt() <= 0) return nullptr;
+    if (!index.isValid() || index.column() < 1 || index.column() > 3 || index.data(kChipRole).toInt() <= 0) return nullptr;
     QTreeWidgetItem* it = m_list->itemFromIndex(index);
-    return meaningsButtonRect(m_list->indexOfTopLevelItem(it)).contains(at) ? it : nullptr;
+    if (!chipRect(m_list->indexOfTopLevelItem(it), index.column()).contains(at)) return nullptr;
+    if (column) *column = index.column();
+    return it;
+}
+
+QMenu* PracticeView::placesMenu(QTreeWidgetItem* it, QWidget* parent, bool tickShown)
+{
+    // Every place the word was looked up or highlighted, the latest first (the owner's request, 2026-12-08: "reveal
+    // all the locations, right now it only goes to the most recent location"); one chosen opens its book there. From
+    // the Page cell's button (`tickShown`: the place the row shows ticked) and right-click > Places. How many: the
+    // menu's "places" property.
+    auto* menu = new QMenu(parent);
+    menu->setToolTipsVisible(true);
+    const core::WordEntry w = m_log->word(it->data(0, Qt::UserRole).toInt());
+    const QList<core::WordSeenAt> places = m_log->places(w.id);
+    menu->setProperty("places", int(places.size()));
+    int counted = 0;
+    for (const core::WordSeenAt& p : places) {
+        counted += p.times;
+        QStringList parts;
+        if (!p.pageLabel.isEmpty()) parts << tr("Page %1").arg(p.pageLabel);
+        else if (!p.chapter.isEmpty()) parts << p.chapter;
+        parts << p.bookTitle;
+        if (p.times > 1) parts << tr("%1 Times").arg(p.times);
+        const QString sentence = p.sentence.simplified();
+        if (!sentence.isEmpty()) parts << QStringLiteral("«%1»").arg(sentence.size() > 48 ? sentence.left(46).trimmed() + QStringLiteral("…") : sentence);
+        QAction* a = menu->addAction(parts.join(QStringLiteral(" · ")));
+        a->setProperty("testId", "wordPlace");
+        a->setEnabled(p.bookId != 0);
+        a->setToolTip(p.bookId ? sentence : tr("This book isn't in the library on this device."));
+        if (tickShown) {
+            a->setCheckable(true);
+            a->setChecked(w.isShownPlace(p));   // the one the row shows (not always the latest)
+        }
+        connect(a, &QAction::triggered, this, [this, p] { emit showInBookRequested(p.bookId, p.cfi, p.spine, p.start, p.end); });
+    }
+    if (!places.isEmpty() && counted < w.lookups) {
+        // Looked up before every place was kept: those lookups' places are unknown.
+        menu->addSeparator();
+        QAction* note = menu->addAction(tr("Earlier Lookups: No Place Kept"));
+        note->setProperty("testId", "wordPlacesEarlier");
+        note->setEnabled(false);
+    }
+    return menu;
+}
+
+QMenu* PracticeView::booksMenu(QTreeWidgetItem* it, QWidget* parent)
+{
+    // Every book the word was looked up or highlighted in, the latest first, with how many places in each (the Book
+    // cell's button); one chosen opens it at the word's latest place in it. The book the row shows is ticked.
+    auto* menu = new QMenu(parent);
+    menu->setToolTipsVisible(true);
+    const core::WordEntry w = m_log->word(it->data(0, Qt::UserRole).toInt());
+    QStringList order;                                // by hash, the latest first
+    QHash<QString, core::WordSeenAt> latest;          // each book's latest place
+    QHash<QString, int> counts;
+    for (const core::WordSeenAt& p : m_log->places(w.id)) {
+        if (!latest.contains(p.bookHash)) {
+            order << p.bookHash;
+            latest.insert(p.bookHash, p);
+        }
+        ++counts[p.bookHash];
+    }
+    for (int i = 0; i < order.size(); ++i) {
+        const core::WordSeenAt& p = latest[order[i]];
+        const int n = counts.value(order[i]);
+        QString text = p.bookTitle.isEmpty() ? tr("Untitled") : p.bookTitle;
+        if (n > 1) text += QStringLiteral(" · ") + tr("%1 Places").arg(n);
+        else if (!p.pageLabel.isEmpty()) text += QStringLiteral(" · ") + tr("Page %1").arg(p.pageLabel);
+        QAction* a = menu->addAction(text);
+        a->setProperty("testId", "wordBook");
+        a->setCheckable(true);
+        a->setChecked(p.bookTitle == w.bookTitle);   // the book the row shows
+        a->setEnabled(p.bookId != 0);
+        a->setToolTip(p.bookId ? tr("Opens the book where the word was last looked up in it.") : tr("This book isn't in the library on this device."));
+        connect(a, &QAction::triggered, this, [this, p] { emit showInBookRequested(p.bookId, p.cfi, p.spine, p.start, p.end); });
+    }
+    return menu;
 }
 
 QMenu* PracticeView::meaningsMenu(QTreeWidgetItem* it, QWidget* parent)
@@ -1660,6 +1730,13 @@ MeaningDialog* PracticeView::openMeaningDialog(QTreeWidgetItem* it)
     d->setAttribute(Qt::WA_DeleteOnClose);
     if (!m_interactive) d->setAttribute(Qt::WA_DontShowOnScreen);   // tests: never on the screen
     m_meaningDialog = d;
+    // Its lists folded as they were left last time.
+    d->setFoldedGroups(m_settings.meaningGroupsFolded);
+    connect(d, &MeaningDialog::foldedGroupsChanged, this, [this](const QStringList& keys) {
+        if (m_settings.meaningGroupsFolded == keys) return;
+        m_settings.meaningGroupsFolded = keys;
+        emit settingsChanged();
+    });
     connect(d, &MeaningDialog::meaningChosen, this, [this](int id, const QString& meaning, const QStringList& more) {
         m_keepCurrent = id;
         if (m_log->setMeaning(id, meaning, more)) fillList();
@@ -1728,7 +1805,16 @@ void PracticeView::showDictionary(QTreeWidgetItem* it)
         connect(m_dictCard, &DictionaryPopup::fullDefinitionRequested, this, [this](const QUrl& url) {
             if (m_interactive) QDesktopServices::openUrl(url);
         });
+        // Its size dragged at its edges or corner: the same as the reader's card, kept (the owner's request, 2026-12-10).
+        connect(m_dictCard, &DictionaryPopup::sizeChosen, this, [this](const QSize& s) {
+            const int width = s.isEmpty() ? 0 : s.width(), height = s.isEmpty() ? 0 : s.height();
+            if (m_settings.dictionaryCardWidth == width && m_settings.dictionaryCardHeight == height) return;
+            m_settings.dictionaryCardWidth = width;
+            m_settings.dictionaryCardHeight = height;
+            emit settingsChanged();
+        });
     }
+    m_dictCard->setChosenSize(QSize(m_settings.dictionaryCardWidth, m_settings.dictionaryCardHeight));
     const QString text = w.headword();
     const QString book = w.language.isEmpty() ? QStringLiteral("es") : w.language;
     const QString mine = core::languages::readerLanguage();
@@ -1936,11 +2022,22 @@ void PracticeView::buildListRows(int first, int count)
         auto* it = new QTreeWidgetItem(m_list, {wordLabel(w), w.translation, w.bookTitle, w.pageLabel, QLocale().toString(w.lookups)});
         it->setData(0, Qt::UserRole, w.id);
         it->setToolTip(0, w.text == w.headword() ? w.sentence : tr("As read: %1\n%2").arg(w.text, w.sentence));
-        // Its other meanings: the button in the cell (MeaningDelegate), and all of them when the mouse rests on it. No
+        // Its other meanings: the button in the cell (ChipDelegate), and all of them when the mouse rests on it. No
         // meaning yet: the cell offers to find one.
         const bool none = w.translation.trimmed().isEmpty();
         it->setData(1, kNoMeaningRole, none);
-        it->setData(1, kMeaningsRole, none ? 0 : int(w.alternatives.size()));
+        it->setData(1, kChipRole, none ? 0 : int(w.alternatives.size()));
+        // The other books and places it was looked up in: the same button in the Book and Page cells.
+        it->setData(2, kChipRole, w.otherBooks);
+        it->setData(3, kChipRole, w.otherPlaces);
+        if (w.otherBooks > 0)
+            it->setToolTip(2, tr("Also looked up in %1. Click +%2 to go to the word in another book.")
+                                  .arg(::count(w.otherBooks, tr("other book"), tr("other books")))
+                                  .arg(w.otherBooks));
+        if (w.otherPlaces > 0)
+            it->setToolTip(3, tr("Looked up in %1. Click +%2 to go to another.")
+                                  .arg(::count(w.placeCount, tr("place"), tr("places")))
+                                  .arg(w.otherPlaces));
         it->setToolTip(1, none                     ? tr("No meaning yet: click to type one or choose one from the dictionaries and engines.")
                           : w.alternatives.isEmpty() ? tr("Double-click to change the meaning.")
                                                      : tr("Also: %1\nClick +%2 to choose another meaning; double-click to change it.")
@@ -2159,7 +2256,16 @@ void PracticeView::fitListColumns()
         } else {
             // Too narrow for that beside the book: word, (meaning), book, page and looked up at small fixed widths, so
             // all five fit a narrow panel (narrower still, the list scrolls sideways).
-            const QList<int> n{96, 0, 88, 40, 54};
+            QList<int> n{96, 0, 88, 40, 54};
+            // Room for the other books' and places' buttons, when a word has them (a page number beside one).
+            const QFontMetrics fm(m_list->font());
+            int books = 0, places = 0;
+            for (const core::WordEntry& e : std::as_const(m_listEntries)) {
+                books = qMax(books, e.otherBooks);
+                places = qMax(places, e.otherPlaces);
+            }
+            if (books > 0) n[2] += meaningsChipWidth(fm, books) - 16;
+            if (places > 0) n[3] += meaningsChipWidth(fm, places);
             int others = 0;
             for (int c = 0; c < m_list->columnCount(); ++c)
                 if (c != 1) {
@@ -2217,6 +2323,9 @@ QList<int> PracticeView::naturalColumnWidths() const
         if (!e.alternatives.isEmpty() && !e.translation.trimmed().isEmpty()) want[1] = qMax(want[1], fm.horizontalAdvance(e.translation) + pad + meaningsChipWidth(fm, int(e.alternatives.size())));
         widen(2, e.bookTitle);
         widen(3, e.pageLabel);
+        // The other books' and places' buttons after them.
+        if (e.otherBooks > 0) want[2] = qMax(want[2], fm.horizontalAdvance(e.bookTitle) + pad + meaningsChipWidth(fm, e.otherBooks));
+        if (e.otherPlaces > 0) want[3] = qMax(want[3], fm.horizontalAdvance(e.pageLabel) + pad + meaningsChipWidth(fm, e.otherPlaces));
     }
     widen(4, QStringLiteral("9999"));
     const QList<int> most{260, 420, 260};   // word, meaning, book: longer ones end in "…"
@@ -2319,16 +2428,19 @@ bool PracticeView::eventFilter(QObject* o, QEvent* e)
         return QWidget::eventFilter(o, e);
     }
     if (m_list && o == m_list->viewport()) {
-        // The other meanings' button in a Meaning cell: their list drops down under it (not a selection, not an edit).
+        // The "+N ▾" button in a Meaning, Book or Page cell: the other meanings, books or places drop down under it (not a
+        // selection, not an edit).
         if ((e->type() == QEvent::MouseButtonPress || e->type() == QEvent::MouseButtonDblClick) &&
             static_cast<QMouseEvent*>(e)->button() == Qt::LeftButton) {
             const QPoint at = static_cast<QMouseEvent*>(e)->position().toPoint();
-            if (QTreeWidgetItem* it = meaningsButtonAt(at)) {
+            int column = -1;
+            if (QTreeWidgetItem* it = chipAt(at, &column)) {
                 if (e->type() == QEvent::MouseButtonPress) {
                     const int row = m_list->indexOfTopLevelItem(it);
                     m_meaningsShownRow = row;
-                    std::unique_ptr<QMenu> menu(meaningsMenu(it, this));
-                    const QRect button = meaningsButtonRect(row);
+                    m_chipShownColumn = column;
+                    std::unique_ptr<QMenu> menu(column == 1 ? meaningsMenu(it, this) : column == 2 ? booksMenu(it, this) : placesMenu(it, this, true));
+                    const QRect button = chipRect(row, column);
                     if (m_interactive) menu->exec(m_list->viewport()->mapToGlobal(QPoint(button.left(), button.bottom() + 2)));
                 }
                 return true;

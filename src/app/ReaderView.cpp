@@ -12,6 +12,7 @@
 #include "PracticeView.h"
 
 #include <QCryptographicHash>
+#include "ResizeGrips.h"
 #include "SearchPanel.h"
 #include "TranslationPopup.h"
 #include "DictionaryPopup.h"
@@ -229,23 +230,32 @@ ReaderView::ReaderView(core::BookEngine* engine, core::Library* library, Setting
     body->setContentsMargins(0, 0, 0, 0);
     body->setSpacing(0);
     m_toc = new TocPanel;
-    m_toc->setFixedWidth(320);
+    m_toc->setProperty("testId", "contentsPanel");
+    m_toc->setFixedWidth(qBound(kPanelLeast, m_settings.contentsWidth, 1600));
     m_toc->hide();
     body->addWidget(m_toc);
     m_search = new SearchPanel;
-    m_search->setFixedWidth(320);
+    m_search->setProperty("testId", "searchPanel");
+    m_search->setFixedWidth(qBound(kPanelLeast, m_settings.searchWidth, 1600));
     m_search->hide();
     body->addWidget(m_search);
     m_pages = new PageView(engine);
     body->addWidget(m_pages, 1);
     m_notebook = new NotebookPanel;
-    m_notebook->setFixedWidth(340);
+    m_notebook->setProperty("testId", "notebookPanel");
+    m_notebook->setFixedWidth(qBound(kPanelLeast, m_settings.notebookWidth, 1600));
     m_notebook->hide();
     body->addWidget(m_notebook);
     m_bilingual = new BilingualPanel;
-    m_bilingual->setFixedWidth(380);
+    m_bilingual->setFixedWidth(qBound(kPanelLeast, m_settings.bilingualWidth, 1600));
     m_bilingual->hide();
     body->addWidget(m_bilingual);
+    // Their edges beside the page are dragged to make them wider or narrower, as Practice's (the owner's request,
+    // 2026-12-10: "I want to be able to resize the translation box and other UI elements like that").
+    addPanelEdge(m_toc, &Settings::contentsWidth, true, "contentsPanelGrip");
+    addPanelEdge(m_search, &Settings::searchWidth, true, "searchPanelGrip");
+    addPanelEdge(m_notebook, &Settings::notebookWidth, false, "notebookPanelGrip");
+    addPanelEdge(m_bilingual, &Settings::bilingualWidth, false, "bilingualPanelGrip");
     m_practicePanel = new PracticePanel;
     m_practicePanel->setFixedWidth(qBound(360, m_settings.practiceWidth, 1600));
     // Its left edge is dragged to make it wider or narrower (the owner's request, 2026-11-25): at least 360 px, and
@@ -254,9 +264,8 @@ ReaderView::ReaderView(core::BookEngine* engine, core::Library* library, Setting
     // setHoldLayout); a guide line with the panel changing only on release didn't look like resizing, and text kept
     // as it was stopped following once the page was narrower than its column (the owner's reports, 2026-11-25/26).
     auto clampWidth = [this](int wanted) {
-        const int left = m_toc->isVisible() || m_search->isVisible() ? 320 : 0;
         const int least = m_practicePanel->narrowest();
-        return qBound(least, wanted, qMax(least, width() - left - 360));
+        return qBound(least, wanted, qMax(least, width() - otherPanelsWidth(m_practicePanel) - 360));
     };
     connect(m_practicePanel, &PracticePanel::widthDragging, this, [this, clampWidth](int wanted) {
         m_pages->setHoldLayout(true);
@@ -335,6 +344,22 @@ ReaderView::ReaderView(core::BookEngine* engine, core::Library* library, Setting
     });
     connect(m_translate, &TranslationPopup::speakRequested, this, &ReaderView::speak);
     m_dictCard = new DictionaryPopup(m_pages);
+    // The pop-ups' size, dragged at their edges or corner, kept for the next ones (the owner's request, 2026-12-10).
+    auto keepSize = [this](int Settings::*w, int Settings::*h) {
+        return [this, w, h](const QSize& s) {
+            const int width = s.isEmpty() ? 0 : s.width(), height = s.isEmpty() ? 0 : s.height();
+            if (m_settings.*w == width && m_settings.*h == height) return;
+            m_settings.*w = width;
+            m_settings.*h = height;
+            emit appearanceChanged();   // the settings file needs saving
+        };
+    };
+    m_translate->setChosenSize(QSize(m_settings.translationPopupWidth, m_settings.translationPopupHeight));
+    m_dictCard->setChosenSize(QSize(m_settings.dictionaryCardWidth, m_settings.dictionaryCardHeight));
+    m_note->setChosenSize(QSize(m_settings.notePopupWidth, m_settings.notePopupHeight));
+    connect(m_translate, &TranslationPopup::sizeChosen, this, keepSize(&Settings::translationPopupWidth, &Settings::translationPopupHeight));
+    connect(m_dictCard, &DictionaryPopup::sizeChosen, this, keepSize(&Settings::dictionaryCardWidth, &Settings::dictionaryCardHeight));
+    connect(m_note, &NotePopup::sizeChosen, this, keepSize(&Settings::notePopupWidth, &Settings::notePopupHeight));
     connect(m_dictCard, &DictionaryPopup::translateRequested, this, [this] { translateSelection(false); });
     connect(m_translate, &TranslationPopup::askGeminiRequested, this, &ReaderView::askGemini);
     connect(m_dictCard, &DictionaryPopup::askGeminiRequested, this, &ReaderView::askGemini);
@@ -579,6 +604,7 @@ void ReaderView::setTheme(const Theme& t)
     m_practicePanel->setTheme(t);
     setFullScreenIcon(window() && window()->isFullScreen());
     m_pages->setTheme(t);
+    m_note->setTheme(t);
     m_translate->setTheme(t);
     m_dictCard->setTheme(t);
     m_footer->setTheme(t);
@@ -762,13 +788,17 @@ void ReaderView::makeRoom(bool right, int width)
     // Both at once in a narrow window made the window wider than the screen (2026-11-24).
     const int page = 360;
     if (right) {
-        if ((m_toc->isVisible() || m_search->isVisible()) && 320 + width + page > this->width()) {
+        const int left = m_toc->isVisible() ? m_toc->width() : m_search->isVisible() ? m_search->width() : 0;
+        if (left && left + width + page > this->width()) {
             if (m_search->isVisible()) closeSearch();
             if (m_toc->isVisible()) setContentsVisible(false);
         }
         return;
     }
-    const int other = m_notebook->isVisible() ? 340 : m_bilingual->isVisible() ? 380 : m_practicePanel->isVisible() ? m_practicePanel->width() : 0;
+    const int other = m_notebook->isVisible()       ? m_notebook->width()
+                      : m_bilingual->isVisible()    ? m_bilingual->width()
+                      : m_practicePanel->isVisible() ? m_practicePanel->width()
+                                                     : 0;
     if (other && width + other + page > this->width()) {
         if (m_notebook->isVisible()) setNotebookVisible(false);
         if (m_bilingual->isVisible()) setBilingualVisible(false);
@@ -779,7 +809,10 @@ void ReaderView::makeRoom(bool right, int width)
 void ReaderView::setContentsVisible(bool on)
 {
     if (on && m_search->isVisible()) closeSearch();
-    if (on) makeRoom(false, 320);
+    if (on) {
+        makeRoom(false, m_toc->width());
+        m_toc->setFixedWidth(clampPanelWidth(m_toc, m_settings.contentsWidth));   // as wide as fits now
+    }
     m_toc->setVisible(on);
     QSignalBlocker block(m_tocButton);
     m_tocButton->setChecked(on);
@@ -1327,6 +1360,7 @@ void ReaderView::showDictionary()
     m_lookupStart = m_pages->selectionStart();
     m_lookupEnd = m_pages->selectionEnd();
     m_dictCard->setTheme(m_theme);
+    m_dictCard->setChosenSize(QSize(m_settings.dictionaryCardWidth, m_settings.dictionaryCardHeight));   // Practice's card may have changed it
     m_dictCard->setTranslateLink(true);
     m_dictCard->setAskGemini(false);
     forgetGeminiAnswer();
@@ -1392,6 +1426,7 @@ void ReaderView::showWordCard(const core::TranslationResult& r)
     m_translate->showResult(r, m_dictionaryFirst);
     m_translate->hide();
     m_dictCard->setTheme(m_theme);
+    m_dictCard->setChosenSize(QSize(m_settings.dictionaryCardWidth, m_settings.dictionaryCardHeight));   // Practice's card may have changed it
     m_dictCard->setTranslateLink(false);   // this is the translation
     m_dictCard->setGeminiButton(m_geminiMode, m_firstAnswer.result.provider);
     m_dictCard->setSpeech(text, book);
@@ -2206,7 +2241,10 @@ void ReaderView::setNotebookVisible(bool on)
     if (on && m_bilingual->isVisible()) setBilingualVisible(false);
     if (on && m_practicePanel->isVisible()) setPracticeVisible(false);
     if (on) emit rightPanelOpened();   // the window's Getting Started guide makes room
-    if (on) makeRoom(true, 340);
+    if (on) {
+        makeRoom(true, m_notebook->width());
+        m_notebook->setFixedWidth(clampPanelWidth(m_notebook, m_settings.notebookWidth));   // as wide as fits now
+    }
     m_notebook->setVisible(on);
     const QSignalBlocker b(m_notebookButton);
     m_notebookButton->setChecked(on);
@@ -2224,7 +2262,10 @@ void ReaderView::setBilingualVisible(bool on)
     if (on && m_notebook->isVisible()) setNotebookVisible(false);
     if (on && m_practicePanel->isVisible()) setPracticeVisible(false);
     if (on) emit rightPanelOpened();
-    if (on) makeRoom(true, 380);
+    if (on) {
+        makeRoom(true, m_bilingual->width());
+        m_bilingual->setFixedWidth(clampPanelWidth(m_bilingual, m_settings.bilingualWidth));   // as wide as fits now
+    }
     m_bilingual->setVisible(on);
     if (m_settings.showBilingual != on) {
         m_settings.showBilingual = on;
@@ -2252,6 +2293,65 @@ void ReaderView::setInteractive(bool on)
     m_practicePanel->setInteractive(on);
 }
 
+int ReaderView::otherPanelsWidth(const QWidget* except) const
+{
+    // The room the other panels beside the page take now.
+    int w = 0;
+    for (const QWidget* p : {static_cast<const QWidget*>(m_toc), static_cast<const QWidget*>(m_search), static_cast<const QWidget*>(m_notebook),
+                             static_cast<const QWidget*>(m_bilingual), static_cast<const QWidget*>(m_practicePanel)})
+        if (p != except && p->isVisible()) w += p->width();
+    return w;
+}
+
+int ReaderView::clampPanelWidth(QWidget* panel, int wanted) const
+{
+    // As wide as its contents need at least (kPanelLeast px or more), and the page keeps at least 360 px beside it and
+    // the other panels.
+    const int least = qMax(kPanelLeast, panel->layout() ? panel->layout()->minimumSize().width() : 0);
+    return qBound(least, wanted, qMax(least, width() - otherPanelsWidth(panel) - 360));
+}
+
+void ReaderView::addPanelEdge(QWidget* panel, int Settings::*kept, bool onLeft, const char* testId)
+{
+    // The panel follows the mouse, and the book's text with it, one layout at a time (as Practice's: see above); the
+    // width is kept on release. Double-click, or right-click > Reset Panel Width: its usual width.
+    auto* edge = new PanelEdge(panel, testId, tr("Drag to make the panel wider or narrower; double-click for its usual width"));
+    edge->setOnLeft(onLeft);
+    edge->moving = [this, panel](int wanted) {
+        m_pages->setHoldLayout(true);
+        panel->setFixedWidth(clampPanelWidth(panel, wanted));
+        if (layout()) layout()->activate();
+    };
+    edge->done = [this, panel, kept](int wanted) {
+        const int w = clampPanelWidth(panel, wanted);
+        panel->setFixedWidth(w);
+        if (layout()) layout()->activate();   // the page gets its final size now, before the hold ends
+        m_pages->setHoldLayout(false);
+        if (m_settings.*kept == w) return;
+        m_settings.*kept = w;
+        emit appearanceChanged();   // the settings file needs saving
+    };
+    edge->reset = [this, panel, kept] { resetPanelWidth(panel, kept); };
+    edge->menu = [this, panel, kept](const QPoint& at) {
+        auto* menu = new QMenu(this);
+        menu->setAttribute(Qt::WA_DeleteOnClose);
+        QAction* reset = menu->addAction(tr("Reset Panel Width"), this, [this, panel, kept] { resetPanelWidth(panel, kept); });
+        reset->setProperty("testId", "panelResetWidth");
+        if (m_interactive) menu->popup(at);
+        else menu->deleteLater();
+    };
+}
+
+void ReaderView::resetPanelWidth(QWidget* panel, int Settings::*kept)
+{
+    const int usual = Settings().*kept;
+    const bool changed = m_settings.*kept != usual;
+    m_settings.*kept = usual;
+    panel->setFixedWidth(clampPanelWidth(panel, usual));
+    if (layout()) layout()->activate();
+    if (changed) emit appearanceChanged();   // the settings file needs saving
+}
+
 void ReaderView::resetPracticeWidth()
 {
     const int usual = Settings().practiceWidth;
@@ -2259,9 +2359,8 @@ void ReaderView::resetPracticeWidth()
     m_settings.practiceWidth = usual;
     if (!m_practiceMaximized) {
         // As wide as usual, or as wide as fits beside the page (and the contents or search panel, when open).
-        const int left = m_toc->isVisible() || m_search->isVisible() ? 320 : 0;
         const int least = m_practicePanel->narrowest();
-        m_practicePanel->setFixedWidth(qBound(least, usual, qMax(least, width() - left - 360)));
+        m_practicePanel->setFixedWidth(qBound(least, usual, qMax(least, width() - otherPanelsWidth(m_practicePanel) - 360)));
         if (layout()) layout()->activate();
     }
     if (changed) emit appearanceChanged();   // the settings file needs saving
@@ -2466,7 +2565,8 @@ void ReaderView::openSearch(const QString& query)
         const QSignalBlocker b(m_tocButton);
         m_tocButton->setChecked(false);
     }
-    makeRoom(false, 320);
+    makeRoom(false, m_search->width());
+    m_search->setFixedWidth(clampPanelWidth(m_search, m_settings.searchWidth));   // as wide as fits now
     m_search->show();
     {
         const QSignalBlocker b(m_searchButton);

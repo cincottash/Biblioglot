@@ -532,6 +532,8 @@ public:
     // meanings (meaningChoices); one chosen is saved with its engine's other meanings (`source`: its source there).
     Q_INVOKABLE void askMeanings(int id);
     QVariantList meaningChoices() const;
+    // One of those lists folded or unfolded ({folded} in meaningChoices), kept in the settings.
+    Q_INVOKABLE void toggleMeaningGroup(const QString& source);
     Q_INVOKABLE bool chooseMeaningFrom(int id, const QString& meaning, const QString& source);
     // Find Missing Meanings: each word with no meaning looked up as a lookup would be (findMeanings says how far).
     Q_INVOKABLE void findMissingMeanings();

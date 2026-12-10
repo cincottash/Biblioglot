@@ -322,6 +322,12 @@ public:
 private:
     QString paragraphKey(const QString& text) const;
     void makeRoom(bool right, int width);   // closes the other side's panel when both won't fit beside the page
+    // The panels beside the page, their widths dragged at their inner edge and kept (`kept`: its setting).
+    static constexpr int kPanelLeast = 220;
+    int otherPanelsWidth(const QWidget* except) const;
+    int clampPanelWidth(QWidget* panel, int wanted) const;
+    void addPanelEdge(QWidget* panel, int Settings::*kept, bool onLeft, const char* testId);
+    void resetPanelWidth(QWidget* panel, int Settings::*kept);
     void onBilingualTranslated(int id, const core::TranslationResult& r, const QString& why);
     BilingualPanel* m_bilingual = nullptr;
     QTimer m_bilingualTimer;

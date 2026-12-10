@@ -21,6 +21,20 @@ struct Settings {
     // Practice on the page's left instead of its right (the owner's request, 2026-12-07); on the phone, on a wide
     // screen on the left, upright above the book.
     bool practiceOnLeft = false;
+    // The other panels beside the page, also dragged at their inner edge (the owner's request, 2026-12-10: "I want to
+    // be able to resize the translation box and other UI elements like that").
+    int contentsWidth = 320;
+    int searchWidth = 320;
+    int notebookWidth = 340;
+    int bilingualWidth = 380;
+    // The pop-ups' size, dragged at their edges or corner: the width they take, and the height they take at most (a
+    // shorter answer: shorter); 0: as before, fitted to the answer.
+    int translationPopupWidth = 0, translationPopupHeight = 0;
+    int dictionaryCardWidth = 0, dictionaryCardHeight = 0;
+    int notePopupWidth = 0, notePopupHeight = 0;
+    // Change Meaning's lists folded, by their source ("saved", an engine's name), on both apps (the owner's request,
+    // 2026-12-10: "I should be able to collapse these lists").
+    QStringList meaningGroupsFolded;
 
     // Reading
     Appearance look;                  // All Books; languages and books can override it (library database)
