@@ -17,10 +17,54 @@ Page {
     readonly property var p: app ? app.practice : ({})
 
     function startPractice() { tab = 0; app.startPractice() }
-    // Android's Back inside this screen first (Main.goBack): a practice session ends before the screen closes.
+    // Android's Back inside this screen first (Main.goBack): from a card to the practice menu, the session kept (the
+    // owner's request, 2026-12-09); from there the screen closes, and the session waits for the next time.
     function backInside() {
-        if (words.p.active === true) { app.endPractice(); return true }
+        if (words.tab === 0 && words.p.active === true && words.p.atMenu !== true) { app.showPracticeMenu(); return true }
         return false
+    }
+
+    // ---- The card's animations (Practice > Animations, as on the desktop): a picture of the card before, the change
+    // made under it, a picture after, then drawn turning from one to the other (CardTurn: the page turns' styles).
+    function animateCard(style, ms, direction, change) {
+        turnAnim.stop()
+        turnLayer.visible = false
+        if (style === "none" || !cardArea.visible || cardArea.width < 1) { change(); return }
+        face.grabToImage(function(before) {
+            turnLayer.from = before.image
+            turnLayer.to = before.image
+            turnLayer.style = style
+            turnLayer.direction = direction
+            turnLayer.motion = words.app.options.cardMotion || "smooth"
+            turnLayer.progress = 0
+            turnLayer.visible = true   // the card as it was, while it changes under it
+            change()
+            if (words.p.active !== true) { turnLayer.visible = false; return }   // past the last card
+            face.grabToImage(function(after) {
+                turnLayer.to = after.image
+                turnAnim.duration = ms
+                turnAnim.start()
+            })
+        })
+    }
+    // Turned over (a tap, or the answer typed), and back.
+    function flipCard() {
+        const back = words.p.revealed === true
+        animateCard(words.app.options.cardFlip || "none", words.app.options.cardFlipMs || 400, back ? -1 : 1, function() { words.app.turnCard() })
+    }
+    // Type the Answer: checked, the card turning over to the answer.
+    function checkAnswer() {
+        const typed = answer.text
+        answer.text = ""
+        animateCard(words.app.options.cardFlip || "none", words.app.options.cardFlipMs || 400, 1, function() { words.app.checkTyped(typed) })
+    }
+    // Previous Card and Next Card: the chosen animation (a swipe keeps the card following the finger).
+    function goCard(forward) {
+        if (!forward && words.p.first === true) {   // nothing before the first card
+            words.app.swipeCard(false)
+            return
+        }
+        animateCard(words.app.options.cardNext || "none", words.app.options.cardNextMs || 300, forward ? 1 : -1, function() { words.app.swipeCard(forward) })
     }
 
     component Section: Label {
@@ -379,7 +423,7 @@ Page {
         Item {
             // The start: how many cards, Start, and the desktop's practice options below it.
             Flickable {
-                visible: !words.p.active
+                visible: words.p.active !== true || words.p.atMenu === true
                 anchors.fill: parent
                 contentHeight: start.implicitHeight + 48
                 clip: true
@@ -419,11 +463,20 @@ Page {
                         onActivated: words.app.practiceOrder = currentValue
                     }
                 }
+                // Continue Practice: the session left with Practice Menu (or Back), at the same card.
+                Button {
+                    objectName: "continuePractice"
+                    Layout.alignment: Qt.AlignHCenter
+                    visible: words.p.atMenu === true
+                    text: qsTr("Continue Practice")
+                    highlighted: true
+                    onClicked: words.app.continuePractice()
+                }
                 Button {
                     objectName: "startPractice"
                     Layout.alignment: Qt.AlignHCenter
                     text: qsTr("Start Practice")
-                    highlighted: true
+                    highlighted: words.p.atMenu !== true
                     enabled: (words.p.cards || 0) > 0
                     onClicked: words.app.startPractice()
                 }
@@ -486,12 +539,79 @@ Page {
                 Section { text: qsTr("HOW") }
                 Option { objectName: "practiceTyped"; key: "practiceTyped"; text: qsTr("Type the Answer (Instead of Flipping the Card)") }
                 Option { objectName: "practiceSentenceFront"; key: "practiceSentenceFront"; text: qsTr("Show the Sentence on the Front") }
+                // The card turning over and the next card coming, as the page turns are set (as on the desktop).
+                Section { text: qsTr("ANIMATIONS") }
+                Label { text: qsTr("Turning a Card"); color: words.theme.fg }
+                ComboBox {
+                    objectName: "cardFlipStyle"
+                    Layout.fillWidth: true
+                    textRole: "name"
+                    valueRole: "key"
+                    model: words.app ? words.app.pageTurnStyles() : []
+                    currentIndex: Math.max(0, indexOfValue(words.app.options.cardFlip || "card"))
+                    onActivated: words.app.setOption("cardFlip", currentValue)
+                }
+                Label {
+                    visible: (words.app.options.cardFlip || "card") !== "none"
+                    text: qsTr("Duration: %1 s").arg(Number((flipMs.pressed ? flipMs.value : (words.app.options.cardFlipMs || 400)) / 1000).toLocaleString(Qt.locale(), 'f', 2))
+                    color: words.theme.muted
+                    font.pixelSize: words.theme.small
+                }
+                Slider {
+                    id: flipMs
+                    objectName: "cardFlipMs"
+                    Layout.fillWidth: true
+                    visible: (words.app.options.cardFlip || "card") !== "none"
+                    from: 100; to: 1000; stepSize: 50; snapMode: Slider.SnapAlways
+                    value: words.app.options.cardFlipMs || 400
+                    onPressedChanged: if (!pressed) words.app.setOption("cardFlipMs", value)
+                }
+                Label { text: qsTr("Next Card"); color: words.theme.fg }
+                ComboBox {
+                    objectName: "cardNextStyle"
+                    Layout.fillWidth: true
+                    textRole: "name"
+                    valueRole: "key"
+                    model: words.app ? words.app.pageTurnStyles() : []
+                    currentIndex: Math.max(0, indexOfValue(words.app.options.cardNext || "slide"))
+                    onActivated: words.app.setOption("cardNext", currentValue)
+                }
+                Label {
+                    visible: (words.app.options.cardNext || "slide") !== "none"
+                    text: qsTr("Duration: %1 s").arg(Number((nextMs.pressed ? nextMs.value : (words.app.options.cardNextMs || 300)) / 1000).toLocaleString(Qt.locale(), 'f', 2))
+                    color: words.theme.muted
+                    font.pixelSize: words.theme.small
+                }
+                Slider {
+                    id: nextMs
+                    objectName: "cardNextMs"
+                    Layout.fillWidth: true
+                    visible: (words.app.options.cardNext || "slide") !== "none"
+                    from: 100; to: 1000; stepSize: 50; snapMode: Slider.SnapAlways
+                    value: words.app.options.cardNextMs || 300
+                    onPressedChanged: if (!pressed) words.app.setOption("cardNextMs", value)
+                }
+                Label {
+                    visible: (words.app.options.cardFlip || "card") !== "none" || (words.app.options.cardNext || "slide") !== "none"
+                    text: qsTr("Motion")
+                    color: words.theme.fg
+                }
+                ComboBox {
+                    objectName: "cardMotion"
+                    Layout.fillWidth: true
+                    visible: (words.app.options.cardFlip || "card") !== "none" || (words.app.options.cardNext || "slide") !== "none"
+                    textRole: "name"
+                    valueRole: "key"
+                    model: words.app ? words.app.pageTurnMotions() : []
+                    currentIndex: Math.max(0, indexOfValue(words.app.options.cardMotion || "smooth"))
+                    onActivated: words.app.setOption("cardMotion", currentValue)
+                }
             }
             }
 
             // A card.
             ColumnLayout {
-                visible: words.p.active === true
+                visible: words.p.active === true && words.p.atMenu !== true
                 anchors.fill: parent
                 anchors.margins: 20
                 spacing: 10
@@ -524,6 +644,12 @@ Page {
                         if (right && words.p.first === true) {
                             words.app.swipeCard(false)
                             springBack.start()
+                            return
+                        }
+                        // Next Card's animation None: the card changes at once, nothing flies away.
+                        if ((words.app.options.cardNext || "slide") === "none") {
+                            cardArea.dx = 0
+                            words.app.swipeCard(!right)
                             return
                         }
                         away.right = right
@@ -639,7 +765,26 @@ Page {
                     }
                 }
                     }
-                    TapHandler { onTapped: words.app.turnCard() }
+                    TapHandler { onTapped: words.flipCard() }
+                    // The card turning (animateCard): over the card, its pictures before and after.
+                    CardTurn {
+                        id: turnLayer
+                        objectName: "cardTurn"
+                        anchors.fill: parent
+                        visible: false
+                        z: 5
+                        background: words.theme.bg
+                        line: words.theme.line
+                        dark: words.theme.dark === true
+                    }
+                    NumberAnimation {
+                        id: turnAnim
+                        target: turnLayer
+                        property: "progress"
+                        from: 0
+                        to: 1
+                        onFinished: turnLayer.visible = false
+                    }
                     DragHandler {
                         id: drag
                         target: null
@@ -671,13 +816,13 @@ Page {
                         Layout.fillWidth: true
                         placeholderText: qsTr("Type the Answer")
                         inputMethodHints: Qt.ImhNoPredictiveText
-                        onAccepted: { words.app.checkTyped(text); text = "" }
+                        onAccepted: words.checkAnswer()
                     }
                     Button {
                         objectName: "checkAnswer"
                         text: qsTr("Check")
                         highlighted: true
-                        onClicked: { words.app.checkTyped(answer.text); answer.text = "" }
+                        onClicked: words.checkAnswer()
                     }
                 }
                 // Previous Card and Next Card, on both sides of the card (the owner's requests, 2026-12-08, as on the
@@ -693,7 +838,7 @@ Page {
                         highlighted: true
                         enabled: words.p.first !== true
                         Layout.preferredWidth: Math.max(implicitWidth, nextButton.implicitWidth)
-                        onClicked: cardArea.swipe(true)
+                        onClicked: words.goCard(false)
                     }
                     Button {
                         id: nextButton
@@ -701,7 +846,26 @@ Page {
                         text: qsTr("Next Card")
                         highlighted: true
                         Layout.preferredWidth: Math.max(implicitWidth, previousButton.implicitWidth)
-                        onClicked: cardArea.swipe(false)
+                        onClicked: words.goCard(true)
+                    }
+                }
+                // Practice Menu (the session kept: Continue Practice comes back here) and End Session.
+                RowLayout {
+                    Layout.alignment: Qt.AlignHCenter
+                    spacing: 4
+                    Button {
+                        objectName: "practiceMenu"
+                        flat: true
+                        font.pixelSize: words.theme.small
+                        text: qsTr("Practice Menu")
+                        onClicked: words.app.showPracticeMenu()
+                    }
+                    Button {
+                        objectName: "endSession"
+                        flat: true
+                        font.pixelSize: words.theme.small
+                        text: qsTr("End Session")
+                        onClicked: words.app.endPractice()
                     }
                 }
                 Label {

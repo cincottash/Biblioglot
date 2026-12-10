@@ -45,6 +45,7 @@ void fields(Settings& s, F&& f)
     f("stats_locked", s.statsLocked);
     f("library_sort", s.librarySort);
     f("library_sort_reversed", s.librarySortReversed);
+    f("library_custom_order", s.libraryCustomOrder);
     f("library_zoom_pct", s.libraryZoomPct);
     f("page_turn", s.pageTurn);
     f("page_turn_ms", s.pageTurnMs);
@@ -87,6 +88,11 @@ void fields(Settings& s, F&& f)
     f("practice_lookups", s.practiceLookups);
     f("practice_new_per_day", s.practiceNewPerDay);
     f("practice_order", s.practiceOrder);
+    f("card_flip", s.cardFlip);
+    f("card_flip_ms", s.cardFlipMs);
+    f("card_next", s.cardNext);
+    f("card_next_ms", s.cardNextMs);
+    f("card_motion", s.cardMotion);
     f("word_list_sort", s.wordListSort);
     f("word_list_columns", s.wordListColumns);
     f("word_list_columns_wide", s.wordListColumnsWide);
@@ -131,6 +137,34 @@ QString Settings::librarySortOrderName(const QString& sort, bool reversed)
     return reversed ? QCoreApplication::translate("Settings", "Oldest") : QCoreApplication::translate("Settings", "Newest");
 }
 
+QHash<int, int> Settings::customRanks() const
+{
+    QHash<int, int> out;
+    for (const QString& s : libraryCustomOrder)
+        if (const int id = s.toInt(); id > 0 && !out.contains(id)) out.insert(id, int(out.size()));
+    return out;
+}
+
+QList<int> Settings::moveBooks(QList<int> all, const QList<int>& moving, int anchor, bool after)
+{
+    if (moving.isEmpty() || moving.contains(anchor)) return all;
+    QList<int> taken;   // in the order shown, whatever order they were picked in
+    for (int id : std::as_const(all))
+        if (moving.contains(id)) taken << id;
+    all.removeIf([&moving](int id) { return moving.contains(id); });
+    qsizetype at = all.indexOf(anchor);
+    if (at < 0) at = all.size();
+    else if (after) ++at;
+    for (int id : std::as_const(taken)) all.insert(at++, id);
+    return all;
+}
+
+void Settings::setCustomOrder(const QList<int>& ids)
+{
+    libraryCustomOrder.clear();
+    for (int id : ids) libraryCustomOrder << QString::number(id);
+}
+
 QStringList Settings::translationOrderKeys()
 {
     // The offline sentence translator is the desktop's only (the phone leaves it out).
@@ -166,11 +200,17 @@ bool Settings::load(const QString& path)
     if (!core::languages::readerLanguages().contains(readerLanguage)) readerLanguage = QStringLiteral("en");
     speechRatePct = qBound(-100, speechRatePct, 100);
     speechVolumePct = qBound(0, speechVolumePct, 100);
-    if (!QStringList{"none", "slide", "cover", "fade", "curl", "uncover", "flip", "card"}.contains(pageTurn)) pageTurn = QStringLiteral("none");
+    const QStringList styles{"none", "slide", "cover", "fade", "curl", "uncover", "flip", "card"};
+    if (!styles.contains(pageTurn)) pageTurn = QStringLiteral("none");
     // The keys of PageView::motions().
-    if (!QStringList{"smooth", "even", "gentle", "soft", "quick", "snappy", "rounded", "speeding", "ease", "strong", "overshoot", "windup",
-                     "springy", "bounce"}.contains(pageTurnMotion))
-        pageTurnMotion = QStringLiteral("smooth");
+    const QStringList motions{"smooth", "even", "gentle", "soft", "quick", "snappy", "rounded", "speeding", "ease", "strong", "overshoot", "windup",
+                              "springy", "bounce"};
+    if (!motions.contains(pageTurnMotion)) pageTurnMotion = QStringLiteral("smooth");
+    if (!styles.contains(cardFlip)) cardFlip = QStringLiteral("card");
+    if (!styles.contains(cardNext)) cardNext = QStringLiteral("slide");
+    if (!motions.contains(cardMotion)) cardMotion = QStringLiteral("smooth");
+    cardFlipMs = qBound(100, cardFlipMs, 1000);
+    cardNextMs = qBound(100, cardNextMs, 1000);
     {
         QStringList keep;
         for (const QString& d : practiceDirections)

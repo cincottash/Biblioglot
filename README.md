@@ -192,6 +192,11 @@ Each section below has a short summary; click **More…** under it for the detai
   you choose: Random, Alphabetical, Newest First, Oldest First, or Book Order. Click anywhere on a card or around it
   (or press Space) to turn it, and again to turn it back; **Next Card** (→) and **Previous Card** (←), beside **Show
   Answer**, go through them. Nothing is rated.
+- The card turns over, and the next card comes in, with an animation you choose under **Animations** on the practice
+  page: the same styles as the page turns (Card Flip, Slide, Page Curl and more, or None), how long each takes, and
+  their **Motion**.
+- Your place is kept: go to the Word List, back to the book or the library, and Practice shows the same card again.
+  **Practice Menu** goes back to the practice page with **Continue Practice**; on the phone, Back does the same.
 - Choose the directions: Spanish → English, English → Spanish, Definition → Word, or the book's sentence with a
   gap. Turn the card, or type the answer (missing accents are accepted but pointed out).
 
@@ -391,6 +396,10 @@ Ctrl+Shift+T) opens the list. **Match Operating System** follows Windows' light 
   **+ New Collection**, then drag books onto it.
 - Search by title or author, sort, and switch between covers and a list. Ctrl+wheel over the covers (or Ctrl+= and
   Ctrl+-) makes them bigger or smaller; they re-flow to fit the window.
+- **Your own order:** drag a book (or several) between two others, in the covers or the list. A line shows where it
+  goes, and the sort becomes **Custom** with every other book where it was. Books added later come first. **Reset
+  Order**, beside the sort, puts them back in the default order (Recently Read). On the phone: hold a book ▸ **Move
+  Book**, then tap the book it goes in front of.
 - **Continue Reading** at the bottom reopens the last book where you left off.
 - A book whose file was moved shows **File Not Found**; right-click it to **Locate File…**.
 - Right-click a book for **Edit Details…** (its title and author, here and on your other devices; the file isn't

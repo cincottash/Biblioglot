@@ -5,6 +5,8 @@
 #include "Appearance.h"
 
 #include <QByteArray>
+#include <QHash>
+#include <QList>
 #include <QString>
 #include <QStringList>
 
@@ -46,6 +48,16 @@ struct Settings {
     int statsRangeDays = 30;
     bool statsLocked = false;
 
+    // Flashcard animations (Practice > Animations, on the phone too; the owner's request, 2026-12-09: "animations when
+    // flipping practice cards over to the other side, as well as when flipping to the next card, with options to change
+    // the animation style and speed, or turn them off, just like for the page turns"): a page-turn style for each
+    // ("none": off), how long each takes (100..1000 ms), and one Motion for both.
+    QString cardFlip = QStringLiteral("card");
+    int cardFlipMs = 400;
+    QString cardNext = QStringLiteral("slide");
+    int cardNextMs = 300;
+    QString cardMotion = QStringLiteral("smooth");
+
     // Library
     bool libraryList = false;         // list view instead of covers
     QString librarySort = QStringLiteral("recent");
@@ -54,6 +66,15 @@ struct Settings {
     bool librarySortReversed = false;
     // What the button says for a sort and direction ("A to Z", "Newest First", "Most Read First"...).
     static QString librarySortOrderName(const QString& sort, bool reversed);
+    // The Custom sort ("custom"; the owner's request, 2026-12-09: books dragged into place, and Reset Order): the
+    // library's book ids in the order arranged, kept on each device. Books not in it (added since) come first, newest
+    // first. Empty until a book is first moved or Custom chosen; Reset Order empties it again.
+    QStringList libraryCustomOrder;
+    QHash<int, int> customRanks() const;   // book id -> its place in libraryCustomOrder
+    // `all` (every book's id, in the order shown) with `moving` taken out and put in front of `anchor`, or after it when
+    // `after`; at the end when `anchor` isn't there. Unchanged when `anchor` is one of `moving`.
+    static QList<int> moveBooks(QList<int> all, const QList<int>& moving, int anchor, bool after);
+    void setCustomOrder(const QList<int>& ids);
     int libraryZoomPct = 100;         // cover size (Ctrl+wheel in the library), 50..250
 
     // Translation (API keys are never here: they go to the system's credential store)

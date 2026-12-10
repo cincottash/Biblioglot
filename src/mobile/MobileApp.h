@@ -66,7 +66,7 @@ struct MergeResult;
 
 // The library's books as the library screen shows them (the desktop's rules): the filter (all, reading,
 // finished, notstarted, lang:es, collection:3), a search of titles and authors (case and accents ignored), and the
-// order (recent, title, author, language, progress, added).
+// order (recent, title, author, language, progress, added, custom).
 class BookListModel : public QAbstractListModel {
     Q_OBJECT
 public:
@@ -82,6 +82,9 @@ public:
     QString search() const { return m_search; }
     QString sort() const { return m_sort; }
     void setReversed(bool on) { if (on != m_reversed) { m_reversed = on; refresh(); } }   // Z to A, oldest first...
+    // The Custom sort: each book's place (Settings::customRanks); books not placed first, the newest first.
+    void setCustomRanks(const QHash<int, int>& ranks) { m_ranks = ranks; refresh(); }
+    QList<int> allInOrder() const;   // every book's id (filter and search aside), in the order chosen
     // Sync's book files: books only on Google Drive are listed too while `show` says so, with `label` ("On Google
     // Drive · 12 MB", "Downloading… 40%") where the others show their progress.
     void setDriveBooks(std::function<bool()> show, std::function<QString(const core::LibraryBook&)> label)
@@ -95,8 +98,10 @@ private:
     core::Library* m_library;
     QString m_filter = QStringLiteral("all"), m_search, m_sort = QStringLiteral("recent");
     bool m_reversed = false;
+    QHash<int, int> m_ranks;
     std::function<bool()> m_showDrive;
     std::function<QString(const core::LibraryBook&)> m_driveLabel;
+    void sortBooks(QList<core::LibraryBook>& books) const;
     struct Row {
         int id = 0;
         QString title, author, language, page, pageCount;
@@ -314,6 +319,12 @@ public:
     QVariantMap continueReading() const;
     int shownBookCount() const;
     Q_INVOKABLE QVariantList librarySorts() const;   // {key, name}
+    // The Custom sort (as on the desktop; the owner's request, 2026-12-09): the book's menu > Move Book, then a tap on the
+    // book to put it in front of (or To the End: after `anchor`, the last book shown). The sort becomes Custom with
+    // every other book where it was. Reset Order: back to Recently Read, the order arranged forgotten.
+    Q_INVOKABLE void moveBook(int id, int anchor, bool after);
+    Q_INVOKABLE void resetLibraryOrder();
+    Q_INVOKABLE int lastShownBook() const;   // the id of the last book shown (To the End), 0 when none
     Q_INVOKABLE QString createCollection(const QString& name, int bookId = 0);   // empty when made, else why not
     Q_INVOKABLE QString renameCollection(int id, const QString& name);
     Q_INVOKABLE void deleteCollection(int id);          // the books stay
@@ -551,6 +562,11 @@ public:
     Q_INVOKABLE bool swipeCard(bool forward);
     Q_INVOKABLE void starCard();             // the star on the card (the word in the Word List)
     Q_INVOKABLE void endPractice();
+    // Practice Menu (as on the desktop; the owner's request, 2026-12-09): the start screen, the session kept
+    // (practice.atMenu); Continue Practice goes back to its card. Back on a card does the same. Leaving the Words
+    // screen keeps the session too: it shows again at the card (or the menu) it was left at.
+    Q_INVOKABLE void showPracticeMenu();
+    Q_INVOKABLE void continuePractice();
     QString practiceOrder() const { return m_settings.practiceOrder; }
     void setPracticeOrder(const QString& order);
     Q_INVOKABLE void openLink(const QString& url);
@@ -713,6 +729,7 @@ private:
     QString m_searchSummary;
     std::unique_ptr<core::practice::Session> m_session;
     bool m_revealed = false;
+    bool m_practiceAtMenu = false;
     QString m_practiceSummary;
     core::TranslationService* m_translator;
     core::MeaningChoices* m_meaningChoices = nullptr;   // Change Meaning's answers, for m_meaningsWord

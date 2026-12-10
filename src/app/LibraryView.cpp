@@ -18,6 +18,8 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDir>
+#include <QDrag>
+#include <QScrollBar>
 #include <QFormLayout>
 #include <QDragEnterEvent>
 #include <QFileDialog>
@@ -108,6 +110,40 @@ public:
         return md;
     }
     Qt::ItemFlags flags(const QModelIndex& i) const override { return QStandardItemModel::flags(i) | Qt::ItemIsDragEnabled; }
+};
+
+// The selected books dragged out of the covers or the list: their ids, a picture of the one under the pointer, and a
+// move (the arrow, not a copy's "+"). Unlike QAbstractItemView::startDrag, nothing is ever removed after the drop.
+void startBookDrag(QAbstractItemView* view)
+{
+    QModelIndexList picked;
+    for (const QModelIndex& i : view->selectionModel()->selectedIndexes())
+        if (i.column() == 0) picked << i;
+    if (picked.isEmpty()) return;
+    QMimeData* data = view->model()->mimeData(picked);
+    if (!data) return;
+    auto* drag = new QDrag(view);
+    drag->setMimeData(data);
+    const QModelIndex shown = view->currentIndex().isValid() && picked.contains(view->currentIndex().siblingAtColumn(0)) ? view->currentIndex() : picked.first();
+    QRect r = view->visualRect(shown.siblingAtColumn(0));
+    if (qobject_cast<QTreeView*>(view)) r = QRect(0, r.top(), qMin(view->viewport()->width(), 420), r.height());   // a list row
+    if (r.isValid()) {
+        QPixmap pm = view->viewport()->grab(r);
+        if (pm.width() > 220) pm = pm.scaledToWidth(220, Qt::SmoothTransformation);
+        drag->setPixmap(pm);
+        drag->setHotSpot(QPoint(pm.width() / 2, qMin(pm.height() / 2, 40)));
+    }
+    drag->exec(Qt::MoveAction | Qt::CopyAction, Qt::MoveAction);
+}
+
+class BookGridView : public QListView {
+protected:
+    void startDrag(Qt::DropActions) override { startBookDrag(this); }
+};
+
+class BookListView : public QTreeView {
+protected:
+    void startDrag(Qt::DropActions) override { startBookDrag(this); }
 };
 
 // The side panel; collections accept books dropped on them.
@@ -211,6 +247,7 @@ public:
     QString search;   // folded
     QString sortKey = QStringLiteral("recent");
     bool reversed = false;   // the sort the other way round (Z to A, oldest first...)
+    QHash<int, int> customRanks;   // the Custom sort: book id -> its place (Settings::customRanks)
     const QHash<int, QSet<int>>* members = nullptr;
     QCollator collator;
 
@@ -220,6 +257,7 @@ public:
         collator.setNumericMode(true);
     }
     void refilter() { invalidateFilter(); }
+    bool before(const QModelIndex& a, const QModelIndex& b) const { return lessThan(a, b); }
 
 protected:
     bool filterAcceptsRow(int row, const QModelIndex& parent) const override
@@ -246,8 +284,13 @@ protected:
         else if (sortKey == QLatin1String("language")) c = text(RoleLang);
         else if (sortKey == QLatin1String("progress")) c = a.data(RoleProgress).toDouble() > b.data(RoleProgress).toDouble() ? -1 : a.data(RoleProgress).toDouble() < b.data(RoleProgress).toDouble() ? 1 : 0;
         else if (sortKey == QLatin1String("added")) c = a.data(RoleAdded).toLongLong() > b.data(RoleAdded).toLongLong() ? -1 : a.data(RoleAdded).toLongLong() < b.data(RoleAdded).toLongLong() ? 1 : 0;
-        else c = a.data(RoleRecent).toLongLong() > b.data(RoleRecent).toLongLong() ? -1 : a.data(RoleRecent).toLongLong() < b.data(RoleRecent).toLongLong() ? 1 : 0;
-        if (reversed) c = -c;
+        else if (sortKey == QLatin1String("custom")) {
+            // Each book's place; books added since (not placed yet) first, the newest first.
+            const int ra = customRanks.value(a.data(RoleId).toInt(), -1), rb = customRanks.value(b.data(RoleId).toInt(), -1);
+            const qint64 aa = a.data(RoleAdded).toLongLong(), ba = b.data(RoleAdded).toLongLong();
+            c = ra != rb ? (ra < rb ? -1 : 1) : aa > ba ? -1 : aa < ba ? 1 : 0;
+        } else c = a.data(RoleRecent).toLongLong() > b.data(RoleRecent).toLongLong() ? -1 : a.data(RoleRecent).toLongLong() < b.data(RoleRecent).toLongLong() ? 1 : 0;
+        if (reversed && sortKey != QLatin1String("custom")) c = -c;   // Custom has no other way round
         return c != 0 ? c < 0 : byTitle < 0;
     }
 };
@@ -514,14 +557,22 @@ LibraryView::LibraryView(core::Library* library, Settings& settings, QWidget* pa
     m_sort = new QComboBox;
     m_sort->setProperty("testId", "sort");
     const struct { const char* key; QString text; } sorts[] = {{"recent", tr("Recently Read")}, {"title", tr("Title")}, {"author", tr("Author")},
-                                                               {"language", tr("Language")}, {"progress", tr("Progress")}, {"added", tr("Date Added")}};
+                                                               {"language", tr("Language")}, {"progress", tr("Progress")}, {"added", tr("Date Added")},
+                                                               {"custom", tr("Custom")}};
     for (const auto& s : sorts) m_sort->addItem(s.text, QString::fromLatin1(s.key));
+    m_sort->setItemData(m_sort->count() - 1, tr("The order arranged by dragging books into place"), Qt::ToolTipRole);
     top->addWidget(m_sort);
     // The sort the other way round, saying which way it is ("A to Z", "Newest First"; the owner's request, 2026-12-07).
     m_sortOrder = new QPushButton;
     m_sortOrder->setProperty("testId", "sortOrder");
     m_sortOrder->setToolTip(tr("Sort the Other Way Round"));
     top->addWidget(m_sortOrder);
+    // In its place while Custom shows: back to the default order (Recently Read), the arranged order forgotten.
+    m_resetOrder = new QPushButton(tr("Reset Order"));
+    m_resetOrder->setProperty("testId", "resetOrder");
+    m_resetOrder->setToolTip(tr("Back to the Default Order (Recently Read)"));
+    m_resetOrder->hide();
+    top->addWidget(m_resetOrder);
     m_gridButton = new QToolButton;
     m_listButton = new QToolButton;
     for (QToolButton* b : {m_gridButton, m_listButton}) {
@@ -553,7 +604,7 @@ LibraryView::LibraryView(core::Library* library, Settings& settings, QWidget* pa
     m_proxy->members = &m_members;
 
     m_views = new QStackedWidget;
-    m_grid = new QListView;
+    m_grid = new BookGridView;
     m_grid->setViewMode(QListView::IconMode);
     m_grid->setResizeMode(QListView::Adjust);
     m_grid->setMovement(QListView::Static);
@@ -565,8 +616,12 @@ LibraryView::LibraryView(core::Library* library, Settings& settings, QWidget* pa
     m_grid->setItemDelegate(m_coverDelegate);
     m_grid->viewport()->installEventFilter(this);
     static_cast<CoverDelegate*>(m_coverDelegate)->scale = m_settings.libraryZoomPct / 100.0;
+    // Books dragged from here go to a collection on the left, or to another place among the books (the Custom sort:
+    // the drops are handled in eventFilter, never by the view or the model).
     m_grid->setDragEnabled(true);
-    m_grid->setDragDropMode(QAbstractItemView::DragOnly);
+    m_grid->setDragDropMode(QAbstractItemView::DragDrop);
+    m_grid->setDropIndicatorShown(false);
+    m_grid->viewport()->setAcceptDrops(true);
     m_grid->setSelectionMode(QAbstractItemView::ExtendedSelection);
     m_grid->setContextMenuPolicy(Qt::CustomContextMenu);
     // The pointing hand over a book only; the arrow over the space between and after them (the owner's report,
@@ -574,14 +629,17 @@ LibraryView::LibraryView(core::Library* library, Settings& settings, QWidget* pa
     m_grid->setMouseTracking(true);
     m_grid->viewport()->setMouseTracking(true);
     m_grid->setProperty("testId", "grid");
-    m_list = new QTreeView;
+    m_list = new BookListView;
     m_list->setModel(m_proxy);
     m_list->setRootIsDecorated(false);
     m_list->setUniformRowHeights(true);
     m_list->setAlternatingRowColors(false);
     m_list->setSelectionMode(QAbstractItemView::ExtendedSelection);
     m_list->setDragEnabled(true);
-    m_list->setDragDropMode(QAbstractItemView::DragOnly);
+    m_list->setDragDropMode(QAbstractItemView::DragDrop);
+    m_list->setDropIndicatorShown(false);
+    m_list->viewport()->setAcceptDrops(true);
+    m_list->viewport()->installEventFilter(this);
     m_list->setContextMenuPolicy(Qt::CustomContextMenu);
     m_list->setSortingEnabled(false);
     m_list->header()->setStretchLastSection(false);
@@ -598,6 +656,16 @@ LibraryView::LibraryView(core::Library* library, Settings& settings, QWidget* pa
     m_views->addWidget(m_grid);
     m_views->addWidget(m_list);
     main->addWidget(m_views, 1);
+    // Where dragged books would go: a bar between two covers, or between two rows of the list.
+    m_dropLine = new QWidget(m_grid->viewport());
+    m_dropLine->setAttribute(Qt::WA_TransparentForMouseEvents);
+    m_dropLine->setAttribute(Qt::WA_StyledBackground);
+    m_dropLine->setProperty("testId", "dropLine");
+    m_dropLine->hide();
+    // Near the top or bottom while dragging: the books scroll, so a book can go to any place.
+    m_dragScroll = new QTimer(this);
+    m_dragScroll->setInterval(40);
+    connect(m_dragScroll, &QTimer::timeout, this, &LibraryView::scrollWhileDragging);
     m_empty = new QLabel;
     m_empty->setObjectName(QStringLiteral("Muted"));
     m_empty->setAlignment(Qt::AlignCenter);
@@ -629,6 +697,7 @@ LibraryView::LibraryView(core::Library* library, Settings& settings, QWidget* pa
     connect(m_search, &QLineEdit::textChanged, this, &LibraryView::setSearch);
     connect(m_sort, &QComboBox::activated, this, [this](int i) { setSort(m_sort->itemData(i).toString()); });
     connect(m_sortOrder, &QPushButton::clicked, this, [this] { setSortReversed(!m_settings.librarySortReversed); });
+    connect(m_resetOrder, &QPushButton::clicked, this, [this] { resetOrder(); });
     connect(m_gridButton, &QToolButton::clicked, this, [this] { setListMode(false); });
     connect(m_listButton, &QToolButton::clicked, this, [this] { setListMode(true); });
     connect(m_grid, &QListView::clicked, this, &LibraryView::activate);
@@ -714,7 +783,8 @@ LibraryView::LibraryView(core::Library* library, Settings& settings, QWidget* pa
     m_sort->setCurrentIndex(qMax(0, m_sort->findData(m_settings.librarySort)));
     m_proxy->sortKey = m_sort->currentData().toString();
     m_proxy->reversed = m_settings.librarySortReversed;
-    m_sortOrder->setText(Settings::librarySortOrderName(m_proxy->sortKey, m_proxy->reversed));
+    m_proxy->customRanks = m_settings.customRanks();
+    updateSortButtons();
     setListMode(m_settings.libraryList);
     setTheme(m_theme);
     refresh();
@@ -728,6 +798,7 @@ void LibraryView::setTheme(const Theme& t)
     m_gridButton->setIcon(icons::icon("grid", t.fg));
     m_latestBookmark->setIcon(icons::icon("bookmarkGo", t.fg));
     m_listButton->setIcon(icons::icon("list", t.fg));
+    m_dropLine->setStyleSheet(QStringLiteral("background: %1; border-radius: 2px;").arg(t.accent.name()));
     if (auto* d = dynamic_cast<CoverDelegate*>(m_grid->itemDelegate())) d->covers.clear();
     m_grid->viewport()->update();
     m_filters->viewport()->update();
@@ -901,14 +972,20 @@ void LibraryView::setSort(const QString& key)
     const int i = m_sort->findData(key);
     if (i < 0) return;
     m_sort->setCurrentIndex(i);
+    // Custom chosen before any book was moved: it starts as the books show now, so nothing jumps.
+    if (key == QLatin1String("custom") && m_settings.libraryCustomOrder.isEmpty() && m_proxy->sortKey != key) {
+        m_settings.setCustomOrder(allInOrder());
+        emit settingsChanged();
+    }
     // Another sort starts its own way round (A to Z, newest first).
     if (key != m_settings.librarySort) m_settings.librarySortReversed = false;
     m_proxy->sortKey = key;
     m_proxy->reversed = m_settings.librarySortReversed;
+    m_proxy->customRanks = m_settings.customRanks();
     m_proxy->invalidate();
     m_proxy->sort(0);
     m_settings.librarySort = key;
-    m_sortOrder->setText(Settings::librarySortOrderName(key, m_proxy->reversed));
+    updateSortButtons();
 }
 
 void LibraryView::setSortReversed(bool reversed)
@@ -917,7 +994,50 @@ void LibraryView::setSortReversed(bool reversed)
     m_proxy->reversed = reversed;
     m_proxy->invalidate();
     m_proxy->sort(0);
-    m_sortOrder->setText(Settings::librarySortOrderName(m_proxy->sortKey, reversed));
+    updateSortButtons();
+}
+
+void LibraryView::updateSortButtons()
+{
+    const bool custom = m_proxy->sortKey == QLatin1String("custom");
+    m_sortOrder->setText(Settings::librarySortOrderName(m_proxy->sortKey, m_proxy->reversed));
+    m_sortOrder->setVisible(!custom);
+    m_resetOrder->setVisible(custom);
+}
+
+QList<int> LibraryView::allInOrder() const
+{
+    QList<QModelIndex> rows;
+    for (int r = 0; r < m_model->rowCount(); ++r) rows << m_model->index(r, 0);
+    std::stable_sort(rows.begin(), rows.end(), [this](const QModelIndex& a, const QModelIndex& b) { return m_proxy->before(a, b); });
+    QList<int> out;
+    for (const QModelIndex& i : rows) out << i.data(RoleId).toInt();
+    return out;
+}
+
+void LibraryView::moveBooks(const QList<int>& ids, int anchor, bool after)
+{
+    if (ids.isEmpty() || ids.contains(anchor)) return;   // dropped on itself: stays
+    // Every book in the order shown now (the sort chosen, or Custom), the moved ones in their new place.
+    m_settings.setCustomOrder(Settings::moveBooks(allInOrder(), ids, anchor, after));
+    m_proxy->customRanks = m_settings.customRanks();
+    if (m_proxy->sortKey != QLatin1String("custom")) setSort(QStringLiteral("custom"));
+    else {
+        m_proxy->invalidate();
+        m_proxy->sort(0);
+    }
+    emit settingsChanged();
+}
+
+bool LibraryView::resetOrder()
+{
+    if (m_confirm && !m_confirm(tr("Reset Order"), tr("Put the books back in the default order (Recently Read)? The order arranged is forgotten.")))
+        return false;
+    m_settings.libraryCustomOrder.clear();
+    m_proxy->customRanks.clear();
+    setSort(QStringLiteral("recent"));
+    emit settingsChanged();
+    return true;
 }
 
 void LibraryView::setListMode(bool list)
@@ -1304,8 +1424,143 @@ void LibraryView::zoomTo(int pct)
     emit settingsChanged();
 }
 
+bool LibraryView::dropPlace(QAbstractItemView* view, const QPoint& at, int* anchor, bool* after, QRect* line) const
+{
+    const int n = m_proxy->rowCount();
+    if (n == 0) return false;
+    int row = n - 1;
+    bool behind = true;   // after the book (its right or lower half), else in front of it
+    QRect r;
+    if (view == m_list) {
+        const QModelIndex i = m_list->indexAt(at);
+        if (i.isValid()) {
+            row = i.row();
+            r = m_list->visualRect(i.siblingAtColumn(0));
+            behind = at.y() >= r.center().y();
+        } else {
+            r = m_list->visualRect(m_proxy->index(row, 0));   // below the last row: after it
+        }
+        const int y = behind ? r.bottom() + 1 : r.top();
+        if (line) *line = QRect(8, y - 1, m_list->viewport()->width() - 16, 3);
+    } else {
+        // The line of covers at the pointer's height, then the first cover whose middle is right of the pointer.
+        const int gap = m_grid->spacing();
+        QList<int> onLine;
+        for (int k = 0; k < n; ++k) {
+            const QRect q = m_grid->visualRect(m_proxy->index(k, 0));
+            if (at.y() >= q.top() - gap && at.y() <= q.bottom() + gap) onLine << k;
+        }
+        if (onLine.isEmpty()) {
+            if (at.y() < m_grid->visualRect(m_proxy->index(0, 0)).top()) {
+                row = 0;
+                behind = false;
+            }   // else below them all: after the last
+        } else {
+            row = onLine.last();
+            for (int k : std::as_const(onLine))
+                if (at.x() < m_grid->visualRect(m_proxy->index(k, 0)).center().x()) {
+                    row = k;
+                    behind = false;
+                    break;
+                }
+        }
+        r = m_grid->visualRect(m_proxy->index(row, 0));
+        const int x = behind ? r.right() + 1 + gap / 2 : r.left() - gap / 2;
+        if (line) *line = QRect(x - 2, r.top() + 10, 4, qMax(20, r.height() - 20));
+    }
+    *anchor = m_proxy->index(row, 0).data(RoleId).toInt();
+    *after = behind;
+    return *anchor > 0;
+}
+
+bool LibraryView::handleDrag(QAbstractItemView* view, QEvent* e)
+{
+    auto stop = [this] {
+        m_dropLine->hide();
+        m_dragScroll->stop();
+        m_dragView = nullptr;
+    };
+    if (e->type() == QEvent::DragLeave) {
+        stop();
+        return true;
+    }
+    auto* d = static_cast<QDropEvent*>(e);   // QDragEnterEvent and QDragMoveEvent are drop events too
+    // Books dragged in this library (ids another library knows aren't here, so they move nothing).
+    const bool books = d->mimeData()->hasFormat(QString::fromLatin1(kBookMime));
+    if (!books) {
+        stop();
+        // Book files from another program: added to the library, as when dropped anywhere else on this page.
+        if (!d->mimeData()->hasUrls()) d->ignore();
+        else if (e->type() == QEvent::Drop) dropEvent(d);
+        else d->acceptProposedAction();
+        return true;
+    }
+    int anchor = 0;
+    bool after = false;
+    QRect line;
+    const bool found = dropPlace(view, d->position().toPoint(), &anchor, &after, &line);
+    if (e->type() == QEvent::Drop) {
+        stop();
+        if (!found) {
+            d->ignore();
+            return true;
+        }
+        QList<int> ids;
+        for (const QByteArray& b : d->mimeData()->data(QString::fromLatin1(kBookMime)).split(','))
+            if (b.toInt()) ids << b.toInt();
+        d->setDropAction(Qt::MoveAction);
+        d->accept();
+        // Once the drag has ended: the view that started it is still inside it.
+        QTimer::singleShot(0, this, [this, ids, anchor, after] { moveBooks(ids, anchor, after); });
+        return true;
+    }
+    // Entering or moving: the line where the books would go.
+    m_dragView = view;
+    m_dragAt = d->position().toPoint();
+    if (!found) m_dropLine->hide();
+    else {
+        if (m_dropLine->parentWidget() != view->viewport()) m_dropLine->setParent(view->viewport());
+        m_dropLine->setGeometry(line);
+        m_dropLine->raise();
+        m_dropLine->show();
+    }
+    d->setDropAction(Qt::MoveAction);
+    d->accept();
+    const int edge = 48;
+    if (m_dragAt.y() < edge || m_dragAt.y() > view->viewport()->height() - edge) {
+        if (!m_dragScroll->isActive()) m_dragScroll->start();
+    } else {
+        m_dragScroll->stop();
+    }
+    return true;
+}
+
+void LibraryView::scrollWhileDragging()
+{
+    if (!m_dragView) {
+        m_dragScroll->stop();
+        return;
+    }
+    const int edge = 48, h = m_dragView->viewport()->height();
+    const int dir = m_dragAt.y() < edge ? -1 : m_dragAt.y() > h - edge ? 1 : 0;
+    QScrollBar* bar = m_dragView->verticalScrollBar();
+    if (!dir || (dir < 0 && bar->value() == bar->minimum()) || (dir > 0 && bar->value() == bar->maximum())) {
+        m_dragScroll->stop();
+        return;
+    }
+    bar->setValue(bar->value() + dir * qMax(1, m_dragView == m_list ? 1 : bar->singleStep()));
+    int anchor = 0;
+    bool after = false;
+    QRect line;
+    if (dropPlace(m_dragView, m_dragAt, &anchor, &after, &line)) m_dropLine->setGeometry(line);
+}
+
 bool LibraryView::eventFilter(QObject* watched, QEvent* e)
 {
+    // Books dragged over the covers or the list: to another place among them (the Custom sort).
+    if ((watched == m_grid->viewport() || watched == m_list->viewport()) &&
+        (e->type() == QEvent::DragEnter || e->type() == QEvent::DragMove || e->type() == QEvent::DragLeave || e->type() == QEvent::Drop))
+        return handleDrag(watched == m_grid->viewport() ? static_cast<QAbstractItemView*>(m_grid) : m_list, e);
     // The hand over a cover, the arrow elsewhere.
     if (watched == m_grid->viewport() && (e->type() == QEvent::MouseMove || e->type() == QEvent::Enter || e->type() == QEvent::HoverMove)) {
         // Where the event says the mouse is (not the system's pointer, which a hover event can lag behind).
