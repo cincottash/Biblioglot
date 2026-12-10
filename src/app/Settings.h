@@ -139,6 +139,7 @@ struct Settings {
     // (0: as tall as its answer, at most 60%) and Practice under the book.
     int lookupSheetPct = 0;
     int practiceDockPct = 50;
+    int cardSheetPct = 0;   // the Dictionary card (0: as tall as its entry, at most 70%; dragged since 2026-12-10)
 
     // Practice > Translate: the engine it asks ("Gemini", "LM Studio", an offline one's name); empty: Automatic, the
     // order of Settings > Translation. Only there (the owner's request, 2026-11-29).

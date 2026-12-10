@@ -88,6 +88,7 @@ void fields(Settings& s, F&& f)
     f("speech_voices", s.speechVoices);
     f("tap_selects_word", s.tapSelectsWord);
     f("lookup_sheet_pct", s.lookupSheetPct);
+    f("card_sheet_pct", s.cardSheetPct);
     f("practice_dock_pct", s.practiceDockPct);
     f("practice_translate_engine", s.practiceTranslateEngine);
     f("translation_order", s.translationOrder);
