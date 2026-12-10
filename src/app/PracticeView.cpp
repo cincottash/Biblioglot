@@ -37,6 +37,7 @@
 #include <QLocale>
 #include <QMenu>
 #include <QMessageBox>
+#include <QInputDialog>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSet>
@@ -530,6 +531,16 @@ QWidget* PracticeView::buildStart()
     m_book->setProperty("testId", "practiceBook");
     bookRow->addWidget(m_book, 1);
     lay->addLayout(bookRow);
+    // The words chosen in the Word List (Practice Selected Words): kept as a deck (the owner's request, 2026-12-10: "a
+    // card deck which I can either save or just use temporarily").
+    m_saveChosen = new QPushButton(tr("Save as Deck…"));
+    m_saveChosen->setObjectName(QStringLiteral("Link"));
+    m_saveChosen->setCursor(Qt::PointingHandCursor);
+    m_saveChosen->setProperty("testId", "practiceSaveChosen");
+    m_saveChosen->setToolTip(tr("Keep these words as a deck, to practice them again later"));
+    m_saveChosen->hide();
+    lay->addWidget(m_saveChosen, 0, Qt::AlignRight);
+    connect(m_saveChosen, &QPushButton::clicked, this, &PracticeView::saveChosenAsDeck);
     for (int i = 0; i < 4; ++i) {
         m_dir[i] = new QCheckBox;
         m_dir[i]->setProperty("testId", (QStringLiteral("dir-") + QLatin1String(kDirections[i])).toLatin1().constData());
@@ -692,7 +703,16 @@ core::WordLog::Filter PracticeView::filter() const
 {
     core::WordLog::Filter f;
     f.directions = m_settings.practiceDirections;
-    f.bookId = m_book->currentData().toInt();
+    const int choice = m_book->currentData().toInt();
+    if (choice == kChosenWords) {
+        f.onlyWords = true;
+        f.words = QSet<int>(m_chosenWords.begin(), m_chosenWords.end());
+    } else if (choice <= kDeckBase) {
+        f.onlyWords = true;
+        f.words = m_log->deckWords(kDeckBase - choice);
+    } else {
+        f.bookId = choice;
+    }
     f.passages = m_settings.practicePassages;
     f.starredOnly = m_starred->isChecked();
     return f;
@@ -768,6 +788,7 @@ void PracticeView::refreshCounts()
     // Every card is practised, in the order chosen: no "due" or "new today".
     const int cards = m_log->practisableCount(filter());
     const int words = m_log->count();
+    m_saveChosen->setVisible(m_book->currentData().toInt() == kChosenWords);
     m_empty->setVisible(words == 0);
     m_counts->setText(tr("%1 to practice · %2 in the word log").arg(count(cards, tr("card"), tr("cards")), count(words, tr("word"), tr("words"))));
     m_start->setEnabled(cards > 0);
@@ -1393,22 +1414,30 @@ QWidget* PracticeView::buildList()
     lay->addLayout(countRow);
     connect(m_prevPage, &QToolButton::clicked, this, [this] { showListPage(m_listPage - 1); });
     connect(m_nextPage, &QToolButton::clicked, this, [this] { showListPage(m_listPage + 1); });
-    auto* buttons = new QHBoxLayout;
+    m_buttonRows[0] = new QHBoxLayout;
+    m_buttonRows[1] = new QHBoxLayout;
     auto button = [&](const QString& text, const char* id, const QString& tip) {
         auto* b = new QPushButton(text);
         b->setProperty("testId", id);
         b->setToolTip(tip);
-        buttons->addWidget(b);
+        m_listButtons << b;
         return b;
     };
     QPushButton* star = button(tr("Star"), "wordStar", tr("Starred words can be practiced on their own."));
     QPushButton* show = button(tr("Show in Book"), "wordShow", tr("Opens the book where the word was last looked up."));
     QPushButton* reset = button(tr("Start Over"), "wordReset", tr("The word's cards become new again."));
     QPushButton* del = button(tr("Delete"), "wordDelete", tr("Removes the word and its cards from the word log."));
-    buttons->addStretch(1);
+    // The words selected: practised on their own now, or kept in a deck (the owner's request, 2026-12-10).
+    QPushButton* decks = button(tr("Decks ▾"), "wordDecks", tr("Practice the selected words on their own, or keep them in a deck"));
+    connect(decks, &QPushButton::clicked, this, [this, decks] {
+        std::unique_ptr<QMenu> menu(decksMenu());
+        if (m_interactive) menu->exec(decks->mapToGlobal(QPoint(0, decks->height())));
+    });
     QPushButton* exp = button(tr("Export…"), "wordExport", tr("A tab-separated file Anki can import (File > Import), also opens in a spreadsheet."));
     m_exportButton = exp;
-    lay->addLayout(buttons);
+    lay->addLayout(m_buttonRows[0]);
+    lay->addLayout(m_buttonRows[1]);
+    placeListButtons();
 
     // Another search or book: from the first page.
     connect(m_search, &QLineEdit::textChanged, this, [this] {
@@ -1533,6 +1562,18 @@ QMenu* PracticeView::wordMenu(QTreeWidgetItem* it)
     change->setToolTip(tr("Type a meaning, or choose one from your Word List, the dictionaries or the translation engines."));
     QAction* copy = add(tr("Copy"), "wordCopy");
     menu->addSeparator();
+    // The words selected, practised on their own or kept in a deck (the owner's request, 2026-12-10).
+    QAction* practiceThese = add(n > 1 ? tr("Practice These %1 Words").arg(n) : tr("Practice This Word"), "wordPracticeThese");
+    connect(practiceThese, &QAction::triggered, this, [this] { practiceWords(selectedWordIds()); });
+    QMenu* toDeck = addToDeckMenu(menu);
+    toDeck->setTitle(n > 1 ? tr("Add %1 Words to Deck").arg(n) : tr("Add to Deck"));
+    toDeck->menuAction()->setProperty("testId", "wordAddToDeck");
+    menu->addMenu(toDeck);
+    if (shownDeck()) {
+        QAction* out = add(tr("Remove From This Deck"), "wordRemoveFromDeck");
+        connect(out, &QAction::triggered, this, &PracticeView::removeSelectedFromDeck);
+    }
+    menu->addSeparator();
     QAction* star = add(allStarred ? tr("Unstar") : tr("Star"), "wordMenuStar");
     QAction* again = add(tr("Start Over"), "wordMenuStartOver");
     again->setToolTip(tr("The word's cards become new again."));
@@ -1640,6 +1681,232 @@ QMenu* PracticeView::placesMenu(QTreeWidgetItem* it, QWidget* parent, bool tickS
         note->setEnabled(false);
     }
     return menu;
+}
+
+void PracticeView::placeListButtons()
+{
+    // Star, Show in Book, Start Over, Delete, Decks, then Export at the right; beside the book (a narrow panel), Decks
+    // and Export on a line of their own: all six on one line pushed the panel's narrowest width past 360 px.
+    if (!m_buttonRows[0]) return;   // the Word List isn't made yet
+    for (QHBoxLayout* row : m_buttonRows)
+        while (QLayoutItem* item = row->takeAt(0)) delete item;   // the widgets stay (their layout items go)
+    for (int i = 0; i < int(m_listButtons.size()); ++i) {
+        QHBoxLayout* row = i < 4 || !m_compact ? m_buttonRows[0] : m_buttonRows[1];
+        if (m_listButtons[i] == m_exportButton) row->addStretch(1);
+        row->addWidget(m_listButtons[i]);
+    }
+    if (m_compact) m_buttonRows[0]->addStretch(1);
+}
+
+// ---------------------------------------------------------------- decks
+
+QList<int> PracticeView::selectedWordIds() const
+{
+    // In the list's order.
+    QList<int> ids;
+    for (int i = 0; i < m_list->topLevelItemCount(); ++i)
+        if (QTreeWidgetItem* it = m_list->topLevelItem(i); it->isSelected()) ids << it->data(0, Qt::UserRole).toInt();
+    return ids;
+}
+
+int PracticeView::shownDeck() const
+{
+    const int choice = m_listBook ? m_listBook->currentData().toInt() : 0;
+    return choice <= kDeckBase ? kDeckBase - choice : 0;
+}
+
+void PracticeView::showDeckInList(int deckId)
+{
+    showList();
+    const int at = m_listBook->findData(kDeckBase - deckId);
+    if (at >= 0) m_listBook->setCurrentIndex(at);   // fills the list
+}
+
+QMenu* PracticeView::addToDeckMenu(QWidget* parent)
+{
+    // Every deck, with how many words it has; then New Deck… (named, then the words go in).
+    auto* menu = new QMenu(parent);
+    for (const core::Deck& d : m_log->decks()) {
+        QAction* a = menu->addAction(tr("%1 (%2)").arg(d.name).arg(d.words));
+        a->setProperty("testId", "deckChoice");
+        a->setProperty("deckId", d.id);
+        connect(a, &QAction::triggered, this, [this, id = d.id] { addSelectedToDeck(id); });
+    }
+    if (!menu->isEmpty()) menu->addSeparator();
+    QAction* fresh = menu->addAction(tr("New Deck…"));
+    fresh->setProperty("testId", "deckNew");
+    connect(fresh, &QAction::triggered, this, [this] { addSelectedToDeck(0); });
+    menu->setEnabled(!selectedWordIds().isEmpty());
+    return menu;
+}
+
+QMenu* PracticeView::decksMenu()
+{
+    // The Word List's Decks button: the words selected practised on their own now (a set of the moment) or added to a
+    // deck; the deck the list shows renamed, deleted, or its selected words taken out of it.
+    auto* menu = new QMenu(this);
+    menu->setToolTipsVisible(true);
+    const int n = int(selectedWordIds().size());
+    if (n == 0) {
+        QAction* note = menu->addAction(tr("Select Words First (Ctrl+Click or Shift+Click for Several)"));
+        note->setProperty("testId", "decksSelectFirst");
+        note->setEnabled(false);
+        menu->addSeparator();
+    }
+    QAction* practice = menu->addAction(n ? tr("Practice Selected Words (%1)").arg(n) : tr("Practice Selected Words"));
+    practice->setProperty("testId", "decksPractice");
+    practice->setToolTip(tr("Flashcards of only these words, now; Save as Deck… on the Practice page keeps them"));
+    practice->setEnabled(n > 0);
+    connect(practice, &QAction::triggered, this, [this] { practiceWords(selectedWordIds()); });
+    QMenu* add = addToDeckMenu(menu);
+    add->setTitle(n ? tr("Add Selected Words to Deck (%1)").arg(n) : tr("Add Selected Words to Deck"));
+    add->menuAction()->setProperty("testId", "decksAdd");
+    menu->addMenu(add);
+    if (const int deck = shownDeck()) {
+        const core::Deck d = m_log->deck(deck);
+        menu->addSeparator();
+        QAction* out = menu->addAction(n ? tr("Remove Selected From This Deck (%1)").arg(n) : tr("Remove Selected From This Deck"));
+        out->setProperty("testId", "decksRemove");
+        out->setEnabled(n > 0);
+        connect(out, &QAction::triggered, this, &PracticeView::removeSelectedFromDeck);
+        QAction* whole = menu->addAction(tr("Practice This Deck"));
+        whole->setProperty("testId", "decksPracticeDeck");
+        whole->setEnabled(d.words > 0);
+        connect(whole, &QAction::triggered, this, [this, deck] { practiceDeck(deck); });
+        QAction* rename = menu->addAction(tr("Rename This Deck…"));
+        rename->setProperty("testId", "decksRename");
+        connect(rename, &QAction::triggered, this, &PracticeView::renameShownDeck);
+        QAction* del = menu->addAction(tr("Delete This Deck…"));
+        del->setProperty("testId", "decksDelete");
+        del->setToolTip(tr("The deck goes; its words stay in the Word List"));
+        connect(del, &QAction::triggered, this, &PracticeView::deleteShownDeck);
+    }
+    return menu;
+}
+
+QString PracticeView::askDeckName(const QString& title, const QString& current)
+{
+    if (!m_interactive) return m_testDeckName;   // tests: never a dialog
+    bool ok = false;
+    const QString name = QInputDialog::getText(this, title, tr("Name"), QLineEdit::Normal, current, &ok);
+    return ok ? name.simplified() : QString();
+}
+
+int PracticeView::newDeck(const QString& title)
+{
+    // A name not taken (any capitals): asked again until one is free, or Cancel.
+    QString suggested = tr("Deck %1").arg(m_log->decks().size() + 1);
+    for (;;) {
+        const QString name = askDeckName(title, suggested);
+        if (name.isEmpty()) return 0;
+        if (const int id = m_log->createDeck(name)) return id;
+        if (!m_interactive) return 0;
+        QMessageBox::information(this, title, tr("There is already a deck named %1.").arg(name));
+        suggested = name;
+    }
+}
+
+void PracticeView::refreshDeckChoices()
+{
+    // Both boxes list the decks as they are now; the choice made stays.
+    const QSignalBlocker b1(m_book), b2(m_listBook);
+    fillBookChoices(m_book, false);
+    fillBookChoices(m_listBook, m_compact);
+}
+
+void PracticeView::addSelectedToDeck(int deckId)
+{
+    const QList<int> ids = selectedWordIds();
+    if (ids.isEmpty()) return;
+    if (!deckId) deckId = newDeck(tr("New Deck"));
+    if (!deckId) return;
+    const int added = m_log->addToDeck(deckId, ids);
+    const core::Deck d = m_log->deck(deckId);
+    m_deckNote = added == int(ids.size()) ? tr("Added to %1 (%2).").arg(d.name).arg(d.words)
+                 : added == 0             ? tr("Already in %1.").arg(d.name)
+                                          : tr("Added %1 to %2 (%3); the others were in it.").arg(added).arg(d.name).arg(d.words);
+    refreshDeckChoices();
+    fillList();
+}
+
+void PracticeView::removeSelectedFromDeck()
+{
+    const int deck = shownDeck();
+    const QList<int> ids = selectedWordIds();
+    if (!deck || ids.isEmpty()) return;
+    m_log->removeFromDeck(deck, ids);
+    refreshDeckChoices();
+    fillList();
+}
+
+void PracticeView::renameShownDeck()
+{
+    const int deck = shownDeck();
+    if (!deck) return;
+    const QString name = askDeckName(tr("Rename Deck"), m_log->deck(deck).name);
+    if (name.isEmpty()) return;
+    if (!m_log->renameDeck(deck, name) && m_interactive)
+        QMessageBox::information(this, tr("Rename Deck"), tr("There is already a deck named %1.").arg(name));
+    refreshDeckChoices();
+}
+
+void PracticeView::deleteShownDeck()
+{
+    const int deck = shownDeck();
+    if (!deck) return;
+    if (m_interactive &&
+        QMessageBox::question(this, tr("Delete Deck"), tr("Delete the deck %1? Its words stay in the Word List.").arg(m_log->deck(deck).name)) != QMessageBox::Yes)
+        return;
+    m_log->deleteDeck(deck);
+    {
+        const QSignalBlocker b(m_listBook);
+        m_listBook->setCurrentIndex(qMax(0, m_listBook->findData(0)));   // All Books
+    }
+    refreshDeckChoices();
+    m_listPage = 0;
+    fillList();
+}
+
+void PracticeView::practiceWords(const QList<int>& ids)
+{
+    // Practice Selected Words: only these, now. Words From says "Words Chosen (N)" until another choice; Save as Deck…
+    // keeps them.
+    if (ids.isEmpty()) return;
+    m_chosenWords = ids;
+    showStart();
+    {
+        const QSignalBlocker b(m_book);
+        m_book->setCurrentIndex(qMax(0, m_book->findData(kChosenWords)));
+    }
+    refreshCounts();
+    if (m_start->isEnabled()) startSession();
+}
+
+void PracticeView::practiceDeck(int deckId)
+{
+    showStart();
+    {
+        const QSignalBlocker b(m_book);
+        const int at = m_book->findData(kDeckBase - deckId);
+        if (at < 0) return;
+        m_book->setCurrentIndex(at);
+    }
+    refreshCounts();
+    if (m_start->isEnabled()) startSession();
+}
+
+void PracticeView::saveChosenAsDeck()
+{
+    if (m_chosenWords.isEmpty()) return;
+    const int deck = newDeck(tr("Save as Deck"));
+    if (!deck) return;
+    m_log->addToDeck(deck, m_chosenWords);
+    refreshDeckChoices();
+    {
+        const QSignalBlocker b(m_book);
+        m_book->setCurrentIndex(qMax(0, m_book->findData(kDeckBase - deck)));
+    }
+    refreshCounts();
 }
 
 QMenu* PracticeView::booksMenu(QTreeWidgetItem* it, QWidget* parent)
@@ -1919,7 +2186,15 @@ void PracticeView::fillList()
     m_listEntries.clear();
     m_naturalWidths.clear();
     const int choice = m_listBook->currentData().toInt();
-    QList<core::WordEntry> all = m_log->words(choice == kThisPage ? m_openBook : choice);
+    QList<core::WordEntry> all = m_log->words(choice == kThisPage ? m_openBook : qMax(0, choice));
+    if (choice <= kDeckBase) {
+        // A deck: its words.
+        const QSet<int> in = m_log->deckWords(kDeckBase - choice);
+        QList<core::WordEntry> kept;
+        for (const core::WordEntry& w : std::as_const(all))
+            if (in.contains(w.id)) kept << w;
+        all = kept;
+    }
     if (choice == kThisPage) {
         // Where each word was last looked up or highlighted: on the pages showing now.
         QList<core::WordEntry> here;
@@ -1942,6 +2217,10 @@ void PracticeView::fillList()
                                                    : tr("%1 of %2").arg(QLocale().toString(shown), count(int(all.size()), tr("word"), tr("words"))));
     if (choice == kThisPage && all.isEmpty())
         m_listCount->setText(tr("No words on this page yet. Translate or highlight one and it shows here."));
+    if (choice <= kDeckBase && all.isEmpty())
+        m_listCount->setText(tr("No words in this deck yet. Select words in All Books, then Decks > Add Selected Words to Deck."));
+    if (!m_deckNote.isEmpty()) m_listCount->setText(m_listCount->text() + QStringLiteral(" · ") + m_deckNote);
+    m_deckNote.clear();
     updateFindMeanings();
     m_listDirty = true;
     showListPage(m_listPage);
@@ -2152,6 +2431,15 @@ void PracticeView::fillBookChoices(QComboBox* box, bool thisPage)
     }
     // The book being read, even before it has words.
     if (m_openBook && !listed) addBook(m_openTitle.isEmpty() ? tr("This Book") : m_openTitle, m_openBook);
+    // The decks, and (Words From) the words chosen for practice (the owner's request, 2026-12-10).
+    const QList<core::Deck> decks = m_log->decks();
+    const bool chosen = box != m_listBook && !m_chosenWords.isEmpty();
+    if (!decks.isEmpty() || chosen) box->insertSeparator(box->count());
+    if (chosen) {
+        box->addItem(tr("Words Chosen (%1)").arg(m_chosenWords.size()), kChosenWords);
+        box->setItemData(box->count() - 1, tr("The words chosen in the Word List (Practice Selected Words)"), Qt::ToolTipRole);
+    }
+    for (const core::Deck& d : decks) addBook(tr("Deck: %1 (%2)").arg(d.name).arg(d.words), kDeckBase - d.id);
     int want = keep;
     if (box->property("chooseOpen").toBool()) {
         want = m_openBook;
@@ -2164,6 +2452,7 @@ void PracticeView::fillBookChoices(QComboBox* box, bool thisPage)
 void PracticeView::setCompact(bool on)
 {
     m_compact = on;
+    placeListButtons();
     m_back->setVisible(!on);
     m_heading->setVisible(!on);
     m_beside->setVisible(!on && m_canShowBeside);

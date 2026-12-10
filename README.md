@@ -99,6 +99,10 @@ Each section below has a short summary; click **More…** under it for the detai
   ![The Dictionary card for "ingenioso"](.github/readme/dictionary.png)
 - **Explain This Sentence** (right-click, or Ctrl+Shift+E): the sentence in your language with short notes on how
   it works (verb forms, pronouns, idioms, old words).
+- **Any size you like:** drag the translation pop-up's, the Dictionary card's or a footnote's edges or corner (the
+  grip at its bottom right) to make it bigger or smaller. It keeps that width, and takes at most that height (a short
+  answer stays small, a long one scrolls); double-click the grip for the automatic size again. On the phone, drag the
+  top edge of the translation sheet or the Dictionary card.
 - **Show English Alongside** (View menu, Ctrl+Shift+B; for a Spanish speaker, Spanish): your language for every
   paragraph on the page in a panel beside it, a page at a time; pages you've seen stay translated.
 - Prefer the pop-up as soon as you select? Turn on **Settings ▸ Translation ▸ Translate When Text Is Selected**.
@@ -210,11 +214,18 @@ Each section below has a short summary; click **More…** under it for the detai
 - **A word's meanings:** a word with other meanings has a **+N ▾** button in its Meaning cell (on the phone, under
   its meaning) listing them all; pick one to show it instead. **Change Meaning…** (right-click, or double-click the
   meaning) lets you type your own or take one from your Word List, the offline dictionary, the offline translator,
-  Gemini or LM Studio, each asked as it opens. A word with no meaning yet says **Find a Meaning…**, and **Find
-  Missing Meanings** under the list looks up every such word at once.
+  Gemini or LM Studio, each asked as it opens; click a list's name to fold it (it stays folded). A word with no
+  meaning yet says **Find a Meaning…**, and **Find Missing Meanings** under the list looks up every such word at once.
 - **Every place you met a word:** right-click it ▸ **Places** (on the phone: tap it ▸ **Places…**) lists every page
   you looked it up or highlighted it on, in every book, the latest first, with how many times and the sentence; pick
-  one to go there. Places travel with sync, so the phone's lookups are on the computer too.
+  one to go there. Its **Book** and **Page** cells have a **+N ▾** button too, for the other books and the other
+  places (on the phone, after its book and page). Places travel with sync, so the phone's lookups are on the computer
+  too.
+- **Decks:** select words in the Word List (Ctrl+Click or Shift+Click; on the phone, hold a word), then **Decks ▾**
+  (or right-click) ▸ **Practice Selected Words** to practise only them now (**Save as Deck…** on the practice page
+  keeps them), or **Add Selected Words to Deck** to keep them in a deck with a name. Decks are listed in **Words
+  From** and in the Word List's book box, where a deck can be practised, lose words, be renamed or deleted (its words
+  stay). Decks are kept on each device; they don't sync yet.
 - **One word however you read it:** "los tobillos" and "tobillo" are one word, and so are a verb's forms, filed
   under the infinitive: "aflojaron", "aflojando" and "se aflojó" are all **aflojar**, "aterrorizada" is
   **aterrorizar**.
@@ -330,6 +341,9 @@ in closed testing on Google Play.
 - **Text size:** Ctrl+wheel, Ctrl+= and Ctrl+-, or pinch on a touch screen or touchpad (apart: larger; together:
   smaller).
 - **Contents:** the list button in the header (Ctrl+T). The current chapter is marked.
+- **Panels your width:** drag the edge between the page and Contents, Search, the Notebook, English Alongside or
+  Practice to make the panel wider or narrower; each keeps its width, and a double-click on the edge gives the usual
+  one back.
 - **Go to a page or point:** Ctrl+G, then a page number or a percentage such as `45%`. Click the progress bar
   to jump there. **Back to Page …** (or Alt+Left) returns to where you were.
 - **One page or two:** the two-pages button in the header shows two pages side by side, like an open book, or one

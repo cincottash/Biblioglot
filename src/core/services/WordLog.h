@@ -10,6 +10,7 @@
 
 #include <QDateTime>
 #include <QHash>
+#include <QSet>
 
 #include <functional>
 #include <QList>
@@ -66,6 +67,13 @@ struct WordSeenAt {
     int spine = -1, start = 0, end = 0;
     int times = 1;             // looked up or highlighted here this many times
     QDateTime seen;            // the last time
+};
+
+// A deck of words (WordLog::decks).
+struct Deck {
+    int id = 0;
+    QString name;
+    int words = 0;   // how many are in it
 };
 
 struct PracticeCard {
@@ -145,12 +153,27 @@ public:
     int count() const;
     QList<QPair<int, QString>> booksWithWords() const;   // (book id, title), by title
 
-    // Practice. `bookId` 0: all books. Passages are left out unless `passages`.
+    // Decks (the owner's request, 2026-12-10: "highlight words from my word list ... and make a flashcard set out of it,
+    // so I can study custom words ... a card deck which I can either save or just use temporarily"): words chosen in the
+    // Word List, under a name; one chosen in Practice's Words From gives only its words (Filter::words). This device's
+    // own for now. Names are unique, whatever their capitals.
+    QList<Deck> decks() const;                         // by name
+    int createDeck(const QString& name);               // 0 when the name is empty or taken
+    bool renameDeck(int id, const QString& name);      // false when the name is empty or taken
+    void deleteDeck(int id);                           // the deck only: its words stay in the Word List
+    int addToDeck(int deckId, const QList<int>& wordIds);   // how many were not in it yet
+    void removeFromDeck(int deckId, const QList<int>& wordIds);
+    QSet<int> deckWords(int deckId) const;
+    Deck deck(int id) const;                           // id 0 when there is none
+
+    // Practice. `bookId` 0: all books. Passages are left out unless `passages`, or unless the words are chosen (`words`).
     struct Filter {
         QStringList directions = {"recognize"};
         int bookId = 0;
         bool passages = false;
         bool starredOnly = false;
+        bool onlyWords = false;   // only `words` (a deck, or the words chosen for one session)
+        QSet<int> words;
     };
     PracticeCounts counts(const Filter& f, const QDateTime& now) const;
     // The next cards for a session: learning cards that are due, reviews that are due, then new cards up to

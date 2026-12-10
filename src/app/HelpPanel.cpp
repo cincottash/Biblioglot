@@ -191,6 +191,8 @@ QString HelpPanel::html() const
           tr("<b>One page or two:</b> the two-pages button in the header shows two pages side by side, like an open book."),
           tr("<b>Pages or time left:</b> the footer shows the pages left in the chapter; click it for the time left."),
           tr("<b>Footnotes</b> open in a small pop-up. <b>Pictures</b> open full size when clicked."),
+          tr("<b>Any size:</b> drag a pop-up's edges or corner, or a panel's edge beside the page, to make it bigger or "
+             "smaller; it keeps that size. Double-click the grip or the edge for the usual size."),
           tr("<b>Full screen:</b> F11. <b>Every command</b> with a search box: Ctrl+K (%1).")
               .arg(link(QStringLiteral("commands"), tr("Show Commands")))});
 
@@ -244,6 +246,8 @@ QString HelpPanel::html() const
              "card or type the answer, and the order."),
           tr("<b>Word List:</b> %1: search, sort, change a meaning, Show in Book, and <b>Export…</b> for Anki.")
               .arg(link(QStringLiteral("word-list"), tr("Open the Word List"))),
+          tr("<b>Decks:</b> select words in the Word List (Ctrl+Click for several), then <b>Decks ▾</b>: practice only "
+             "them now, or keep them in a deck, then chosen in <b>Words From</b>."),
           tr("<b>Statistics:</b> %1: time read, days in a row, words and reviews.").arg(link(QStringLiteral("statistics"), tr("Open Statistics")))});
 
     section("library");

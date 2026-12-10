@@ -2317,7 +2317,13 @@ QVariantList MobileApp::words() const
     QList<core::WordEntry> list;
     // Or the same word read another way ("los tobillos" finds "tobillo"), as on the desktop.
     const core::WordLog::Search search(m_wordSearch);
-    for (const core::WordEntry& w : m_words->words(m_wordBook)) {
+    // A deck, or the words chosen for practice: theirs only.
+    const bool limited = m_wordBook == kChosenWords || m_wordBook <= kDeckBase;
+    const QSet<int> only = m_wordBook == kChosenWords ? QSet<int>(m_chosenWords.begin(), m_chosenWords.end())
+                           : m_wordBook <= kDeckBase  ? m_words->deckWords(kDeckBase - m_wordBook)
+                                                      : QSet<int>();
+    for (const core::WordEntry& w : m_words->words(qMax(0, m_wordBook))) {
+        if (limited && !only.contains(w.id)) continue;
         if (!needle.isEmpty() && !search.matches(w)) continue;
         list << w;
     }
@@ -2617,13 +2623,27 @@ QString directionName(const QString& d, const QString& language)
 
 }  // namespace
 
+core::WordLog::Filter MobileApp::practiceFilterNow() const
+{
+    // Words From: a book (or all), a deck, or the words chosen in the Word List (as on the desktop).
+    core::WordLog::Filter f = practiceFilter(m_settings, qMax(0, m_practiceBook), m_practiceStarred);
+    if (m_practiceBook == kChosenWords) {
+        f.onlyWords = true;
+        f.words = QSet<int>(m_chosenWords.begin(), m_chosenWords.end());
+    } else if (m_practiceBook <= kDeckBase && m_words) {
+        f.onlyWords = true;
+        f.words = m_words->deckWords(kDeckBase - m_practiceBook);
+    }
+    return f;
+}
+
 QVariantMap MobileApp::practice() const
 {
     QVariantMap m;
     if (!m_words) return m;
     const QDateTime now = QDateTime::currentDateTimeUtc();
     // Every card is practiced, in the order chosen (no "due" or "new today", as on the desktop).
-    m[QStringLiteral("cards")] = m_words->practisableCount(practiceFilter(m_settings, m_practiceBook, m_practiceStarred));
+    m[QStringLiteral("cards")] = m_words->practisableCount(practiceFilterNow());
     m[QStringLiteral("book")] = m_practiceBook;
     m[QStringLiteral("starredOnly")] = m_practiceStarred;
     m[QStringLiteral("typed")] = m_settings.practiceTyped;
@@ -2676,7 +2696,7 @@ bool MobileApp::startPractice()
     m_revealed = false;
     m_verdict.clear();
     m_suggested = 0;
-    const bool ok = m_session->start(practiceFilter(m_settings, m_practiceBook, m_practiceStarred), m_settings.practiceOrder, QDateTime::currentDateTimeUtc());
+    const bool ok = m_session->start(practiceFilterNow(), m_settings.practiceOrder, QDateTime::currentDateTimeUtc());
     if (!ok) m_practiceSummary = tr("Nothing to practice now. Highlight words while reading, then come back.");
     emit practiceChanged();
     return ok;
@@ -2723,7 +2743,100 @@ QVariantList MobileApp::wordBooks() const
     std::sort(out.begin(), out.end(), [](const QVariant& a, const QVariant& b) {
         return QString::localeAwareCompare(a.toMap().value(QStringLiteral("title")).toString(), b.toMap().value(QStringLiteral("title")).toString()) < 0;
     });
+    // Then the words chosen for practice and the decks (the owner's request, 2026-12-10, as on the desktop).
+    if (!m_chosenWords.isEmpty())
+        out << QVariantMap{{QStringLiteral("id"), kChosenWords}, {QStringLiteral("title"), tr("Words Chosen (%1)").arg(m_chosenWords.size())}};
+    for (const core::Deck& d : m_words->decks())
+        out << QVariantMap{{QStringLiteral("id"), kDeckBase - d.id}, {QStringLiteral("title"), tr("Deck: %1 (%2)").arg(d.name).arg(d.words)}};
     return out;
+}
+
+// ---------------------------------------------------------------- decks (as on the desktop)
+
+QVariantList MobileApp::decks() const
+{
+    QVariantList out;
+    if (!m_words) return out;
+    for (const core::Deck& d : m_words->decks())
+        out << QVariantMap{{QStringLiteral("id"), d.id}, {QStringLiteral("name"), d.name}, {QStringLiteral("words"), d.words}};
+    return out;
+}
+
+static QList<int> idsFrom(const QVariantList& ids)
+{
+    QList<int> out;
+    for (const QVariant& v : ids)
+        if (const int id = v.toInt(); id > 0 && !out.contains(id)) out << id;
+    return out;
+}
+
+int MobileApp::createDeck(const QString& name)
+{
+    const int id = m_words ? m_words->createDeck(name) : 0;
+    if (id) emit wordsChanged();   // the book choices list it
+    return id;
+}
+
+bool MobileApp::renameDeck(int deckId, const QString& name)
+{
+    if (!m_words || !m_words->renameDeck(deckId, name)) return false;
+    emit wordsChanged();
+    return true;
+}
+
+void MobileApp::deleteDeck(int deckId)
+{
+    if (!m_words) return;
+    m_words->deleteDeck(deckId);
+    // Shown or chosen: All Books again.
+    if (m_wordBook == kDeckBase - deckId) m_wordBook = 0;
+    if (m_practiceBook == kDeckBase - deckId) m_practiceBook = 0;
+    emit optionsChanged();
+    emit wordsChanged();
+    emit practiceChanged();
+}
+
+int MobileApp::addToDeck(int deckId, const QVariantList& wordIds)
+{
+    if (!m_words) return 0;
+    const int added = m_words->addToDeck(deckId, idsFrom(wordIds));
+    haptic(QStringLiteral("confirm"));
+    emit wordsChanged();
+    emit practiceChanged();
+    return added;
+}
+
+void MobileApp::removeFromDeck(int deckId, const QVariantList& wordIds)
+{
+    if (!m_words) return;
+    m_words->removeFromDeck(deckId, idsFrom(wordIds));
+    emit wordsChanged();
+    emit practiceChanged();
+}
+
+bool MobileApp::practiceWords(const QVariantList& wordIds)
+{
+    // Only these words, now (Words From: "Words Chosen (N)" until another choice; Save as Deck keeps them).
+    const QList<int> ids = idsFrom(wordIds);
+    if (ids.isEmpty()) return false;
+    m_chosenWords = ids;
+    m_practiceBook = kChosenWords;
+    emit optionsChanged();
+    emit wordsChanged();
+    return startPractice();
+}
+
+int MobileApp::saveChosenAsDeck(const QString& name)
+{
+    if (!m_words || m_chosenWords.isEmpty()) return 0;
+    const int id = m_words->createDeck(name);
+    if (!id) return 0;
+    m_words->addToDeck(id, m_chosenWords);
+    m_practiceBook = kDeckBase - id;
+    emit optionsChanged();
+    emit wordsChanged();
+    emit practiceChanged();
+    return id;
 }
 
 void MobileApp::turnCard()

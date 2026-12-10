@@ -396,6 +396,11 @@ int WordLog::mergeSameWords()
                 c.addBindValue(cardId);
                 c.exec();
             }
+            // Its decks: the kept word is in them now.
+            u.prepare(QStringLiteral("UPDATE OR IGNORE deck_words SET word_id=? WHERE word_id=?"));
+            u.addBindValue(keep);
+            u.addBindValue(dup);
+            u.exec();
             u.prepare(QStringLiteral("DELETE FROM words WHERE id=?"));
             u.addBindValue(dup);
             if (u.exec()) ++merged;
@@ -988,6 +993,107 @@ QList<WordSeenAt> WordLog::places(int wordId) const
     return out;
 }
 
+// ---------------------------------------------------------------- decks
+
+QList<Deck> WordLog::decks() const
+{
+    QList<Deck> out;
+    if (!isOpen()) return out;
+    QSqlQuery q(QSqlDatabase::database(m_connection));
+    if (q.exec(QStringLiteral("SELECT d.id, d.name, (SELECT COUNT(*) FROM deck_words dw JOIN words w ON w.id=dw.word_id WHERE dw.deck_id=d.id)"
+                              " FROM decks d ORDER BY d.name COLLATE NOCASE")))
+        while (q.next()) out << Deck{q.value(0).toInt(), q.value(1).toString(), q.value(2).toInt()};
+    return out;
+}
+
+Deck WordLog::deck(int id) const
+{
+    for (const Deck& d : decks())
+        if (d.id == id) return d;
+    return {};
+}
+
+int WordLog::createDeck(const QString& name)
+{
+    const QString n = name.simplified();
+    if (!isOpen() || n.isEmpty()) return 0;
+    QSqlQuery q(QSqlDatabase::database(m_connection));
+    q.prepare(QStringLiteral("INSERT OR IGNORE INTO decks (name, created) VALUES (?, ?)"));
+    q.addBindValue(n);
+    q.addBindValue(iso(QDateTime::currentDateTimeUtc()));
+    if (!q.exec() || q.numRowsAffected() != 1) return 0;   // the name is taken
+    return q.lastInsertId().toInt();
+}
+
+bool WordLog::renameDeck(int id, const QString& name)
+{
+    const QString n = name.simplified();
+    if (!isOpen() || n.isEmpty()) return false;
+    QSqlQuery q(QSqlDatabase::database(m_connection));
+    q.prepare(QStringLiteral("UPDATE OR IGNORE decks SET name=? WHERE id=?"));
+    q.addBindValue(n);
+    q.addBindValue(id);
+    return q.exec() && q.numRowsAffected() == 1;
+}
+
+void WordLog::deleteDeck(int id)
+{
+    if (!isOpen()) return;
+    QSqlQuery q(QSqlDatabase::database(m_connection));
+    q.prepare(QStringLiteral("DELETE FROM deck_words WHERE deck_id=?"));
+    q.addBindValue(id);
+    q.exec();
+    q.prepare(QStringLiteral("DELETE FROM decks WHERE id=?"));
+    q.addBindValue(id);
+    q.exec();
+}
+
+int WordLog::addToDeck(int deckId, const QList<int>& wordIds)
+{
+    if (!isOpen() || deckId <= 0) return 0;
+    QSqlDatabase db = QSqlDatabase::database(m_connection);
+    db.transaction();
+    QSqlQuery q(db);
+    q.prepare(QStringLiteral("INSERT OR IGNORE INTO deck_words (deck_id, word_id, added) SELECT ?, id, ? FROM words WHERE id=?"));
+    const QString now = iso(QDateTime::currentDateTimeUtc());
+    int added = 0;
+    for (int id : wordIds) {
+        q.addBindValue(deckId);
+        q.addBindValue(now);
+        q.addBindValue(id);
+        if (q.exec()) added += q.numRowsAffected() > 0 ? 1 : 0;
+    }
+    db.commit();
+    return added;
+}
+
+void WordLog::removeFromDeck(int deckId, const QList<int>& wordIds)
+{
+    if (!isOpen()) return;
+    QSqlDatabase db = QSqlDatabase::database(m_connection);
+    db.transaction();
+    QSqlQuery q(db);
+    q.prepare(QStringLiteral("DELETE FROM deck_words WHERE deck_id=? AND word_id=?"));
+    for (int id : wordIds) {
+        q.addBindValue(deckId);
+        q.addBindValue(id);
+        q.exec();
+    }
+    db.commit();
+}
+
+QSet<int> WordLog::deckWords(int deckId) const
+{
+    QSet<int> out;
+    if (!isOpen()) return out;
+    QSqlQuery q(QSqlDatabase::database(m_connection));
+    q.prepare(QStringLiteral("SELECT word_id FROM deck_words WHERE deck_id=?"));
+    q.addBindValue(deckId);
+    if (q.exec())
+        while (q.next()) out.insert(q.value(0).toInt());
+    return out;
+}
+
 int WordLog::fillPlacesOnce()
 {
     if (!isOpen()) return 0;
@@ -1125,8 +1231,9 @@ static Pool loadPool(const QString& connection, const WordLog::Filter& f)
     if (q.exec())
         while (q.next()) {
             const WordEntry w = readWord(q);
+            if (f.onlyWords && !f.words.contains(w.id)) continue;
             if (f.bookId > 0 && w.bookId != f.bookId) continue;
-            if (w.passage && !f.passages) continue;
+            if (w.passage && !f.passages && !f.onlyWords) continue;   // chosen: practised, passages too
             if (f.starredOnly && !w.starred) continue;
             p.words << w;
         }

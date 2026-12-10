@@ -18,10 +18,28 @@ Page {
 
     function startPractice() { tab = 0; app.startPractice() }
     // Android's Back inside this screen first (Main.goBack): from a card to the practice menu, the session kept (the
-    // owner's request, 2026-12-09); from there the screen closes, and the session waits for the next time.
+    // owner's request, 2026-12-09); from there the screen closes, and the session waits for the next time. Words
+    // selected in the Word List: unselected first.
     function backInside() {
+        if (words.tab === 1 && words.chosen.length > 0) { words.chosen = []; return true }
         if (words.tab === 0 && words.p.active === true && words.p.atMenu !== true) { app.showPracticeMenu(); return true }
         return false
+    }
+    // The words selected in the Word List (the owner's request, 2026-12-10, as on the desktop): practised on their own
+    // now, or added to a deck.
+    property var chosen: []
+    function toggleChosen(id) {
+        const at = chosen.indexOf(id)
+        const next = chosen.slice()
+        if (at >= 0) next.splice(at, 1)
+        else next.push(id)
+        chosen = next
+    }
+    function practiceChosen() {
+        const ids = chosen
+        chosen = []
+        tab = 0
+        app.practiceWords(ids)
     }
 
     // ---- The card's animations (Practice > Animations, as on the desktop): a picture of the card before, the change
@@ -120,6 +138,12 @@ Page {
             objectName: "wordChangeMeaning"
             text: qsTr("Change Meaning…")
             onTriggered: meaningDialog.openFor(wordMenu.wordId, wordMenu.headword, wordMenu.meaning)
+        }
+        // Select words to practice them on their own or keep them in a deck (also: press and hold a word).
+        MenuItem {
+            objectName: "wordSelect"
+            text: qsTr("Select (for Practice or a Deck)")
+            onTriggered: words.chosen = [wordMenu.wordId]
         }
         MenuItem {
             objectName: "wordStartOver"
@@ -317,6 +341,127 @@ Page {
             }
         }
     }
+    // Add to Deck: the decks, with how many words each has, and New Deck… (named, then the words go in).
+    Dialog {
+        id: deckPicker
+        objectName: "deckPicker"
+        anchors.centerIn: parent
+        width: parent.width - 32
+        modal: true
+        title: qsTr("Add %1 to Deck").arg(words.chosen.length === 1 ? qsTr("1 Word") : qsTr("%1 Words").arg(words.chosen.length))
+        standardButtons: Dialog.Cancel
+        property var decks: []
+        onAboutToShow: decks = words.app.decks()
+        contentItem: ListView {
+            clip: true
+            implicitHeight: Math.min(contentHeight, words.height - 240)
+            model: deckPicker.decks
+            delegate: ItemDelegate {
+                id: deckRow
+                required property var modelData
+                required property int index
+                objectName: "deckChoice" + index
+                width: ListView.view.width
+                text: qsTr("%1 (%2)").arg(deckRow.modelData.name).arg(deckRow.modelData.words)
+                onClicked: {
+                    words.app.addToDeck(deckRow.modelData.id, words.chosen)
+                    words.chosen = []
+                    deckPicker.close()
+                }
+            }
+            footer: ItemDelegate {
+                objectName: "deckNew"
+                width: ListView.view ? ListView.view.width : 0
+                text: qsTr("New Deck…")
+                onClicked: { deckPicker.close(); deckName.ask("new", 0, "") }
+            }
+        }
+    }
+    // A deck's name: a new one (the selected words go in), the words chosen for practice kept as one, or another name.
+    Dialog {
+        id: deckName
+        objectName: "deckName"
+        anchors.centerIn: parent
+        width: parent.width - 32
+        modal: true
+        property string mode: "new"   // "new", "save", "rename"
+        property int deckId: 0
+        title: mode === "rename" ? qsTr("Rename Deck") : mode === "save" ? qsTr("Save as Deck") : qsTr("New Deck")
+        // OK keeps the dialog open until the name is free (an action, not an accept).
+        footer: DialogButtonBox {
+            Button {
+                objectName: "deckNameCancel"
+                text: qsTr("Cancel")
+                flat: true
+                DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
+            }
+            Button {
+                objectName: "deckNameOk"
+                text: qsTr("OK")
+                flat: true
+                DialogButtonBox.buttonRole: DialogButtonBox.ActionRole
+                onClicked: deckName.done()
+            }
+        }
+        function ask(how, id, current) {
+            mode = how
+            deckId = id
+            nameField.text = current !== "" ? current : qsTr("Deck %1").arg(words.app.decks().length + 1)
+            taken.visible = false
+            open()
+        }
+        // The name chosen, or (taken) the dialog stays open and says so.
+        function done() {
+            const name = nameField.text.trim()
+            if (name === "") return
+            let ok = false
+            if (mode === "rename") ok = words.app.renameDeck(deckId, name)
+            else if (mode === "save") ok = words.app.saveChosenAsDeck(name) > 0
+            else {
+                const id = words.app.createDeck(name)
+                if (id > 0) { words.app.addToDeck(id, words.chosen); words.chosen = []; ok = true }
+            }
+            if (ok) close()
+            else taken.visible = true
+        }
+        closePolicy: Popup.CloseOnEscape
+        contentItem: ColumnLayout {
+            spacing: 8
+            TextField {
+                id: nameField
+                objectName: "deckNameField"
+                Layout.fillWidth: true
+                placeholderText: qsTr("Name")
+                onAccepted: deckName.done()
+            }
+            Label {
+                id: taken
+                objectName: "deckNameTaken"
+                Layout.fillWidth: true
+                visible: false
+                text: qsTr("There is already a deck with this name.")
+                wrapMode: Text.Wrap
+                font.pixelSize: 13
+                color: words.theme.muted
+            }
+        }
+    }
+    Dialog {
+        id: deckDelete
+        objectName: "deckDeleteDialog"
+        anchors.centerIn: parent
+        width: parent.width - 32
+        modal: true
+        title: qsTr("Delete Deck")
+        standardButtons: Dialog.Cancel | Dialog.Ok
+        readonly property int deckId: (words.app.options.wordBook || 0) <= -1000 ? -1000 - words.app.options.wordBook : 0
+        contentItem: Label {
+            text: qsTr("Delete this deck? Its words stay in the Word List.")
+            wrapMode: Text.Wrap
+            color: words.theme.fg
+        }
+        onAccepted: words.app.deleteDeck(deckId)
+    }
     Component.onCompleted: app.refreshPractice()
     StackView.onRemoved: app.endPractice()
 
@@ -511,10 +656,26 @@ Page {
                         Layout.fillWidth: true
                         textRole: "title"
                         valueRole: "id"
-                        model: [{"id": 0, "title": qsTr("All Books")}].concat(words.app ? words.app.wordBooks() : [])
+                        // The books, then the words chosen and the decks (made again when the words or decks change).
+                        model: { const n = words.app ? words.app.wordCount : 0; return [{"id": 0, "title": qsTr("All Books")}].concat(words.app ? words.app.wordBooks() : []) }
                         Component.onCompleted: currentIndex = Math.max(0, indexOfValue(words.app.options.practiceBook))
+                        onModelChanged: currentIndex = Math.max(0, indexOfValue(words.app.options.practiceBook))
                         onActivated: words.app.setOption("practiceBook", currentValue)
+                        Connections {
+                            target: words.app
+                            function onOptionsChanged() { fromBook.currentIndex = Math.max(0, fromBook.indexOfValue(words.app.options.practiceBook)) }
+                        }
                     }
+                }
+                // The words chosen in the Word List: kept as a deck (the owner's request, 2026-12-10, as on the desktop).
+                Label {
+                    objectName: "practiceSaveChosen"
+                    Layout.alignment: Qt.AlignRight
+                    visible: (words.app.options.practiceBook || 0) === -2
+                    text: qsTr("Save as Deck…")
+                    color: words.theme.accent
+                    font.underline: true
+                    MouseArea { anchors.fill: parent; anchors.margins: -8; onClicked: deckName.ask("save", 0, "") }
                 }
                 Repeater {
                     // The four kinds of card; at least one stays on.
@@ -920,13 +1081,53 @@ Page {
                     Layout.fillWidth: true
                     spacing: 8
                     ComboBox {
+                        id: listBook
                         objectName: "wordBook"
                         Layout.fillWidth: true
                         textRole: "title"
                         valueRole: "id"
-                        model: [{"id": 0, "title": qsTr("All Books")}].concat(words.app ? words.app.wordBooks() : [])
+                        model: { const n = words.app ? words.app.wordCount : 0; return [{"id": 0, "title": qsTr("All Books")}].concat(words.app ? words.app.wordBooks() : []) }
                         Component.onCompleted: currentIndex = Math.max(0, indexOfValue(words.app.options.wordBook))
-                        onActivated: words.app.setOption("wordBook", currentValue)
+                        onModelChanged: currentIndex = Math.max(0, indexOfValue(words.app.options.wordBook))
+                        onActivated: { words.chosen = []; words.app.setOption("wordBook", currentValue) }
+                        Connections {
+                            target: words.app
+                            function onOptionsChanged() { listBook.currentIndex = Math.max(0, listBook.indexOfValue(words.app.options.wordBook)) }
+                        }
+                    }
+                    // A deck shown: practised, renamed or deleted (its words stay).
+                    RowLayout {
+                        objectName: "deckRow"
+                        Layout.fillWidth: true
+                        readonly property int deckId: (words.app.options.wordBook || 0) <= -1000 ? -1000 - words.app.options.wordBook : 0
+                        visible: deckId > 0
+                        spacing: 4
+                        Item { Layout.fillWidth: true }
+                        Button {
+                            objectName: "deckPractice"
+                            flat: true
+                            text: qsTr("Practice")
+                            onClicked: {
+                                words.app.setOption("practiceBook", words.app.options.wordBook)
+                                words.tab = 0
+                                words.app.startPractice()
+                            }
+                        }
+                        Button {
+                            objectName: "deckRename"
+                            flat: true
+                            text: qsTr("Rename…")
+                            onClicked: {
+                                const d = words.app.decks().find(function(x) { return x.id === parent.deckId })
+                                deckName.ask("rename", parent.deckId, d ? d.name : "")
+                            }
+                        }
+                        Button {
+                            objectName: "deckDelete"
+                            flat: true
+                            text: qsTr("Delete Deck")
+                            onClicked: deckDelete.open()
+                        }
                     }
                     ComboBox {
                         objectName: "wordSort"
@@ -1002,17 +1203,27 @@ Page {
                 property bool open: false   // its other meanings showing
                 property bool placesOpen: false   // its other places showing
                 property var places: []           // read when they are opened (wordPlaces)
-                Rectangle { anchors.fill: parent; color: rowTap.pressed ? Qt.rgba(0.5, 0.5, 0.5, 0.15) : "transparent" }
+                // Selected (press and hold, or the word's menu > Select): for practice on their own or a deck.
+                readonly property bool isChosen: words.chosen.indexOf(entry.modelData.id) >= 0
+                Rectangle {
+                    anchors.fill: parent
+                    color: entry.isChosen ? Qt.rgba(words.theme.accent.r, words.theme.accent.g, words.theme.accent.b, 0.22)
+                           : rowTap.pressed ? Qt.rgba(0.5, 0.5, 0.5, 0.15) : "transparent"
+                }
                 MouseArea {
                     id: rowTap
+                    objectName: "wordRow"
                     anchors.fill: parent
                     onClicked: {
+                        // While words are selected, a tap selects or unselects; else the word's menu.
+                        if (words.chosen.length > 0) { words.toggleChosen(entry.modelData.id); return }
                         wordMenu.wordId = entry.modelData.id
                         wordMenu.meaning = entry.modelData.translation
                         wordMenu.headword = entry.modelData.headword
                         wordMenu.lookups = entry.modelData.lookups
                         wordMenu.popup()
                     }
+                    onPressAndHold: words.toggleChosen(entry.modelData.id)
                 }
                 RowLayout {
                     x: 16
@@ -1237,6 +1448,47 @@ Page {
                 text: (words.app.options.wordSearch || "").length > 0 ? qsTr("No Matching Words")
                       : qsTr("No Words Yet") + "\n" + qsTr("Press and hold a word while reading, then pick a highlight color.")
                 color: words.theme.muted
+            }
+        }
+        // Words selected: practised on their own now, added to a deck, or (a deck shown) taken out of it.
+        Rectangle {
+            objectName: "chosenBar"
+            Layout.fillWidth: true
+            Layout.preferredHeight: chosenRow.implicitHeight + 16
+            visible: words.chosen.length > 0
+            color: words.theme.pop
+            Rectangle { width: parent.width; height: 1; color: words.theme.line }
+            // How many on top, the buttons under it (four buttons left no room for the count beside them).
+            ColumnLayout {
+                id: chosenRow
+                x: 12
+                y: 8
+                width: parent.width - 24
+                spacing: 0
+                readonly property int deckId: (words.app.options.wordBook || 0) <= -1000 ? -1000 - words.app.options.wordBook : 0
+                Label {
+                    objectName: "chosenCount"
+                    Layout.fillWidth: true
+                    text: qsTr("%1 Selected").arg(words.chosen.length)
+                    font.pixelSize: 13
+                    color: words.theme.muted
+                    elide: Text.ElideRight
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 2
+                    Button { objectName: "chosenPractice"; flat: true; text: qsTr("Practice"); onClicked: words.practiceChosen() }
+                    Button { objectName: "chosenAdd"; flat: true; text: qsTr("Add to Deck"); onClicked: deckPicker.open() }
+                    Button {
+                        objectName: "chosenRemove"
+                        flat: true
+                        visible: chosenRow.deckId > 0
+                        text: qsTr("Remove")
+                        onClicked: { words.app.removeFromDeck(chosenRow.deckId, words.chosen); words.chosen = [] }
+                    }
+                    Item { Layout.fillWidth: true }
+                    Button { objectName: "chosenCancel"; flat: true; text: qsTr("Cancel"); onClicked: words.chosen = [] }
+                }
             }
         }
         }

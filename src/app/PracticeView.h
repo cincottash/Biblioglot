@@ -112,6 +112,27 @@ public:
     class QMenu* placesMenuForRow(int row);
     QRect chipRect(int row, int column) const;
     int chipShownColumn() const { return m_chipShownColumn; }
+    // Decks (the owner's request, 2026-12-10: "highlight words from my word list ... and make a flashcard set out of it,
+    // so I can study custom words ... a card deck which I can either save or just use temporarily"): the words selected
+    // in the Word List practised on their own now (Words From: "Words Chosen (N)", Save as Deck… keeps them), or added
+    // to a deck (core::WordLog::decks), which Words From and the Word List's book box then list ("Deck: Verbs (12)").
+    // The Word List's Decks button and right-click menu; a deck shown in the Word List can be renamed, deleted, or have
+    // words taken out. Names are asked in a dialog (tests: setDeckNameForTests).
+    static constexpr int kChosenWords = -2;    // a box's choice: the words chosen for practice
+    static constexpr int kDeckBase = -1000;    // a box's choice: a deck, as kDeckBase - its id
+    QList<int> selectedWordIds() const;        // the Word List's selected words, in its order
+    void practiceWords(const QList<int>& ids);
+    void practiceDeck(int deckId);
+    class QMenu* decksMenu();                  // the Decks button's menu; the caller owns it (tests)
+    void addSelectedToDeck(int deckId);        // 0: a new deck, named first
+    void removeSelectedFromDeck();
+    void renameShownDeck();
+    void deleteShownDeck();
+    void saveChosenAsDeck();
+    int shownDeck() const;                     // the deck the Word List shows (0: none)
+    void showDeckInList(int deckId);
+    QList<int> chosenWords() const { return m_chosenWords; }
+    void setDeckNameForTests(const QString& name) { m_testDeckName = name; }
     // Change Meaning (right-click, the meanings' list, a double-click on the meaning, or Find a Meaning in an empty
     // Meaning cell; the owner's request, 2026-12-08): type a meaning or take one an engine gives (MeaningDialog.h).
     // Returns the dialog, open (tests answer it); null when the row has no word.
@@ -251,6 +272,17 @@ private:
     QTreeWidgetItem* chipAt(const QPoint& at, int* column) const;   // a Meaning, Book or Page cell's "+N ▾" button
     QTreeWidgetItem* findMeaningAt(const QPoint& at) const;   // an empty Meaning cell (its Find a Meaning…)
     int m_meaningsShownRow = -1, m_chipShownColumn = -1;
+    class QMenu* addToDeckMenu(QWidget* parent);
+    QList<class QPushButton*> m_listButtons;           // under the Word List, in their order
+    class QHBoxLayout* m_buttonRows[2] = {};
+    void placeListButtons();                           // one line, or (beside the book) two
+    QString askDeckName(const QString& title, const QString& current);
+    int newDeck(const QString& title);         // asked for a name; 0: cancelled
+    void refreshDeckChoices();
+    QList<int> m_chosenWords;                  // Practice Selected Words
+    QString m_testDeckName;
+    QString m_deckNote;                        // said once after the count (Added to Verbs (12).)
+    class QPushButton* m_saveChosen = nullptr;
     class MeaningDialog* openMeaningDialog(QTreeWidgetItem* it);
     QPointer<class MeaningDialog> m_meaningDialog;
     core::MeaningFinder* m_finder = nullptr;
@@ -344,7 +376,7 @@ private:
 
     // List
     QLineEdit* m_search;
-    QComboBox* m_listBook;
+    QComboBox* m_listBook = nullptr;
     QTreeWidget* m_list = nullptr;
     QLabel* m_listCount;
 

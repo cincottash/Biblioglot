@@ -546,6 +546,20 @@ public:
     Q_INVOKABLE void revealCard();
     Q_INVOKABLE void checkTyped(const QString& typed);   // Type the Answer: checks it, then shows the card's back
     Q_INVOKABLE QVariantList wordBooks() const;           // {id, title} of the books the Word List has words from
+    // Decks (the owner's request, 2026-12-10, as on the desktop): words chosen in the Word List practised on their own
+    // now (practiceWords: Words From says "Words Chosen (N)"; saveChosenAsDeck keeps them), or kept in a named deck,
+    // which wordBooks lists after the books (id kDeckBase - the deck's id; the chosen words: kChosenWords) for Words From
+    // and the Word List's book.
+    static constexpr int kChosenWords = -2;
+    static constexpr int kDeckBase = -1000;
+    Q_INVOKABLE QVariantList decks() const;               // {id, name, words}, by name
+    Q_INVOKABLE int createDeck(const QString& name);      // 0: the name is empty or taken
+    Q_INVOKABLE bool renameDeck(int deckId, const QString& name);
+    Q_INVOKABLE void deleteDeck(int deckId);              // its words stay
+    Q_INVOKABLE int addToDeck(int deckId, const QVariantList& wordIds);   // how many were new in it
+    Q_INVOKABLE void removeFromDeck(int deckId, const QVariantList& wordIds);
+    Q_INVOKABLE bool practiceWords(const QVariantList& wordIds);
+    Q_INVOKABLE int saveChosenAsDeck(const QString& name);   // the deck's id; 0: the name is empty or taken
     Q_INVOKABLE void startOverWord(int id);               // Start Over: the word's cards become new again
     Q_INVOKABLE void removeEarlierBookmarks(bool all);    // the answer to bookmarkQuestion
     Q_INVOKABLE void goToLatestBookmark();                // the bookmark added last, in any book
@@ -809,7 +823,9 @@ private:
     bool m_voicesAsked = false;
     int m_voicesRevision = 0;
     void readVoices();
-    int m_practiceBook = 0;              // this session's "Words From" (0: every book)
+    int m_practiceBook = 0;              // this session's "Words From" (0: every book; a deck, the chosen words: see decks())
+    QList<int> m_chosenWords;            // practiceWords
+    core::WordLog::Filter practiceFilterNow() const;
     bool m_practiceStarred = false;      // this session's "Starred Words Only"
     QString m_verdict;                   // Type the Answer: how the typed answer went
     int m_suggested = 0;                 // the rating it suggests
