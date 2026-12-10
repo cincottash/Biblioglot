@@ -75,7 +75,7 @@ Page {
         MenuItem {
             objectName: "wordChangeMeaning"
             text: qsTr("Change Meaning…")
-            onTriggered: { meaningField.text = wordMenu.meaning; meaningDialog.open() }
+            onTriggered: meaningDialog.openFor(wordMenu.wordId, wordMenu.headword, wordMenu.meaning)
         }
         MenuItem {
             objectName: "wordStartOver"
@@ -83,16 +83,123 @@ Page {
             onTriggered: words.app.startOverWord(wordMenu.wordId)
         }
     }
+    // Change Meaning (the owner's request, 2026-12-08, as on the desktop): type a meaning, or tap one of the word's own
+    // meanings or of what each translation engine gives (asked as the dialog opens; their answers fill in as they come).
     Dialog {
         id: meaningDialog
         objectName: "meaningDialog"
         anchors.centerIn: parent
-        width: parent.width - 48
+        width: parent.width - 32
+        height: Math.min(parent.height - 48, implicitHeight)
         modal: true
-        title: qsTr("Change Meaning")
+        property int wordId: 0
+        property string headword: ""
+        property string source: ""   // where the meaning in the box came from: "saved", an engine; "" typed
+        title: headword !== "" ? qsTr("Change Meaning: %1").arg(headword) : qsTr("Change Meaning")
         standardButtons: Dialog.Cancel | Dialog.Save
-        TextField { id: meaningField; width: parent.width; placeholderText: qsTr("Meaning") }
-        onAccepted: words.app.setWordMeaning(wordMenu.wordId, meaningField.text)
+        function openFor(id, word, meaning) {
+            wordId = id
+            headword = word
+            source = ""
+            meaningField.text = meaning
+            words.app.askMeanings(id)
+            open()
+        }
+        function updateSave() {
+            const save = standardButton(Dialog.Save)
+            if (save) save.enabled = meaningField.text.trim() !== ""
+        }
+        onOpened: updateSave()
+        contentItem: ColumnLayout {
+            spacing: 8
+            TextField {
+                id: meaningField
+                objectName: "meaningField"
+                Layout.fillWidth: true
+                placeholderText: qsTr("Type a Meaning, or Choose One Below")
+                onTextChanged: meaningDialog.updateSave()
+                onTextEdited: meaningDialog.source = ""
+            }
+            Label {
+                Layout.fillWidth: true
+                text: qsTr("Meanings From Your Word List and the Translation Engines")
+                wrapMode: Text.Wrap
+                font.pixelSize: 12
+                color: words.theme.muted
+            }
+            ListView {
+                id: choiceList
+                objectName: "meaningChoices"
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.preferredHeight: Math.min(contentHeight, words.height * 0.5)
+                clip: true
+                model: meaningDialog.opened ? words.app.meaningChoices : []
+                delegate: ColumnLayout {
+                    id: group
+                    required property var modelData
+                    required property int index
+                    width: ListView.view.width
+                    spacing: 0
+                    Label {
+                        Layout.fillWidth: true
+                        topPadding: group.index > 0 ? 12 : 0
+                        bottomPadding: 2
+                        text: group.modelData.asking ? qsTr("%1 · Asking…").arg(group.modelData.label) : group.modelData.label
+                        font.weight: Font.DemiBold
+                        color: words.theme.fg
+                        elide: Text.ElideRight
+                    }
+                    Repeater {
+                        model: group.modelData.meanings
+                        delegate: ItemDelegate {
+                            id: choice
+                            required property string modelData
+                            objectName: "meaningChoice"
+                            Layout.fillWidth: true
+                            implicitHeight: 44
+                            leftPadding: 12
+                            highlighted: meaningField.text === choice.modelData && meaningDialog.source === group.modelData.source
+                            contentItem: Label {
+                                text: choice.modelData
+                                font.family: words.theme.serif
+                                font.pixelSize: words.theme.body
+                                font.weight: group.modelData.source === "saved" && choice.modelData === group.modelData.shown ? Font.DemiBold : Font.Normal
+                                color: words.theme.fg
+                                elide: Text.ElideRight
+                                verticalAlignment: Text.AlignVCenter
+                            }
+                            onClicked: {
+                                meaningField.text = choice.modelData
+                                meaningDialog.source = group.modelData.source
+                            }
+                        }
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        leftPadding: 12
+                        visible: group.modelData.asking || (group.modelData.meanings.length === 0 && group.modelData.why !== "")
+                        text: group.modelData.asking ? qsTr("Asking…") : group.modelData.why
+                        wrapMode: Text.Wrap
+                        font.italic: true
+                        font.pixelSize: 13
+                        color: words.theme.muted
+                    }
+                }
+            }
+            Label {
+                Layout.fillWidth: true
+                text: qsTr("Engines that are off or not set up aren't asked (Settings).")
+                wrapMode: Text.Wrap
+                font.pixelSize: 12
+                color: words.theme.muted
+            }
+        }
+        onAccepted: {
+            if (meaningField.text.trim() === "") return
+            if (source !== "") words.app.chooseMeaningFrom(wordId, meaningField.text, source)
+            else words.app.setWordMeaning(wordId, meaningField.text)
+        }
     }
     // The word's places (wordMenu.places), the latest first: a tap goes there, in the reader.
     Dialog {
@@ -573,6 +680,30 @@ Page {
                         onClicked: { words.app.checkTyped(answer.text); answer.text = "" }
                     }
                 }
+                // Previous Card and Next Card, on both sides of the card (the owner's requests, 2026-12-08, as on the
+                // desktop, where they sit beside Show Answer): alike and one width; they go as a swipe would.
+                RowLayout {
+                    objectName: "cardButtons"
+                    Layout.alignment: Qt.AlignHCenter
+                    spacing: 12
+                    Button {
+                        id: previousButton
+                        objectName: "previousCard"
+                        text: qsTr("Previous Card")
+                        highlighted: true
+                        enabled: words.p.first !== true
+                        Layout.preferredWidth: Math.max(implicitWidth, nextButton.implicitWidth)
+                        onClicked: cardArea.swipe(true)
+                    }
+                    Button {
+                        id: nextButton
+                        objectName: "nextCard"
+                        text: qsTr("Next Card")
+                        highlighted: true
+                        Layout.preferredWidth: Math.max(implicitWidth, previousButton.implicitWidth)
+                        onClicked: cardArea.swipe(false)
+                    }
+                }
                 Label {
                     objectName: "cardHint"
                     Layout.fillWidth: true
@@ -638,6 +769,47 @@ Page {
                         onActivated: words.app.setOption("wordListSort", currentValue)
                     }
                 }
+                // The words with no meaning yet, and Find Missing Meanings (as on the desktop): while it runs, how
+                // far it got and Stop; then what it found.
+                ColumnLayout {
+                    id: findRow
+                    objectName: "findMeaningsRow"
+                    Layout.fillWidth: true
+                    spacing: 2
+                    readonly property var f: words.app ? words.app.findMeanings : ({})
+                    readonly property bool running: f.running === true
+                    readonly property int missing: f.missing || 0
+                    visible: running || missing > 0 || (f.result || "") !== ""
+                    Label {
+                        objectName: "findMeaningsResult"
+                        Layout.fillWidth: true
+                        visible: !findRow.running && (findRow.f.result || "") !== ""
+                        text: findRow.f.result || ""
+                        wrapMode: Text.Wrap
+                        font.pixelSize: 13
+                        color: words.theme.muted
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        visible: findRow.running || findRow.missing > 0
+                        Label {
+                            objectName: "findMeaningsStatus"
+                            Layout.fillWidth: true
+                            text: findRow.running ? qsTr("Finding meanings: %1 of %2").arg(findRow.f.done || 0).arg(findRow.f.total || 0)
+                                  : findRow.missing === 1 ? qsTr("1 word without a meaning")
+                                  : qsTr("%1 words without a meaning").arg(findRow.missing)
+                            wrapMode: Text.Wrap
+                            font.pixelSize: 13
+                            color: words.theme.muted
+                        }
+                        Button {
+                            objectName: "findMeanings"
+                            flat: true
+                            text: findRow.running ? qsTr("Stop") : qsTr("Find Missing Meanings")
+                            onClicked: findRow.running ? words.app.stopFindingMeanings() : words.app.findMissingMeanings()
+                        }
+                    }
+                }
             }
             }
             Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; z: 2; color: words.theme.line }
@@ -683,12 +855,21 @@ Page {
                             font.pixelSize: words.theme.body
                             color: words.theme.fg
                         }
+                        // No meaning yet: a tap finds one (Change Meaning; the owner's report, 2026-12-08: "some of
+                        // the meanings in my word list are still empty").
                         Label {
+                            objectName: "findAMeaning"
                             Layout.fillWidth: true
                             visible: entry.modelData.needsMeaning
-                            text: qsTr("No Meaning Yet")
-                            font.pixelSize: 12
-                            color: words.theme.muted
+                            text: qsTr("No Meaning Yet") + " · " + qsTr("Find a Meaning…")
+                            font.pixelSize: 13
+                            font.underline: true
+                            color: words.theme.accent
+                            MouseArea {
+                                anchors.fill: parent
+                                anchors.margins: -8   // a finger's size
+                                onClicked: meaningDialog.openFor(entry.modelData.id, entry.modelData.headword, "")
+                            }
                         }
                         // Its other meanings (the owner's request, 2026-12-08, as the desktop's "+N ▾"): opened here; a
                         // tap on one shows it instead (kept over later lookups).

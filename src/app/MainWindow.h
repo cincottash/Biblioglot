@@ -197,6 +197,7 @@ private:
     QTimer* m_placeSyncTimer = nullptr;   // pending while a place saved hasn't gone to the other devices
     QElapsedTimer m_awaySince;            // the app not in front since
     qint64 m_awayMs = kAwayMs;
+    bool m_closing = false;   // the window closed and hidden, the last sync still running
     std::function<void(const QUrl&)> m_openBrowser;
 
     Settings& m_settings;

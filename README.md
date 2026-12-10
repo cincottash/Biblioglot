@@ -189,18 +189,24 @@ Each section below has a short summary; click **More…** under it for the detai
 - **Practice Words** (at the bottom of the library's left column, or Ctrl+P there) turns the words you looked up or
   highlighted into flashcards (a highlighted word is never looked up for this: the offline dictionary fills in its
   meaning, or its card has a **Look Up Meaning** button). Each session goes through all your cards in the **Order**
-  you choose: Random, Alphabetical, Newest First, Oldest First, or Book Order. Click anywhere on a card (or press
-  Space) to turn it; **Next Card** (→ or Enter) and **Previous Card** (←) go through them. Nothing is rated.
+  you choose: Random, Alphabetical, Newest First, Oldest First, or Book Order. Click anywhere on a card or around it
+  (or press Space) to turn it, and again to turn it back; **Next Card** (→) and **Previous Card** (←), beside **Show
+  Answer**, go through them. Nothing is rated.
 - Choose the directions: Spanish → English, English → Spanish, Definition → Word, or the book's sentence with a
   gap. Turn the card, or type the answer (missing accents are accepted but pointed out).
 
   ![A flashcard with its answer shown](.github/readme/practice.png)
 - **Word List:** every word with its meaning, book and page, in pages as long as the list has room for, numbered
-  below it (‹ 1 2 3 … ›; the mouse wheel turns them too). Search, double-click a meaning to change it, and
-  **Export…** a file Anki can import. Double-click a word to see it in the book; right-click it for everything
-  else: Go to Word, Places, Change Meaning, Copy, Star, Start Over and Delete. **Sort** them by when you looked them
-  up or added them, A to Z or Z to A, meaning, book order, how often you looked them up or starred first (or click a
-  column's heading, and again for the other way round). Drag a column's border to change its width.
+  below it (‹ 1 2 3 … ›; the mouse wheel turns them too). Search, and **Export…** a file Anki can import.
+  Double-click a word to see it in the book; right-click it for everything else: Go to Word, Places, Meanings,
+  Dictionary, Change Meaning, Copy, Star, Start Over and Delete. **Sort** them by when you looked them up or added
+  them, A to Z or Z to A, meaning, book order, how often you looked them up or starred first (or click a column's
+  heading, and again for the other way round). Drag a column's border to change its width.
+- **A word's meanings:** a word with other meanings has a **+N ▾** button in its Meaning cell (on the phone, under
+  its meaning) listing them all; pick one to show it instead. **Change Meaning…** (right-click, or double-click the
+  meaning) lets you type your own or take one from your Word List, the offline dictionary, the offline translator,
+  Gemini or LM Studio, each asked as it opens. A word with no meaning yet says **Find a Meaning…**, and **Find
+  Missing Meanings** under the list looks up every such word at once.
 - **Every place you met a word:** right-click it ▸ **Places** (on the phone: tap it ▸ **Places…**) lists every page
   you looked it up or highlighted it on, in every book, the latest first, with how many times and the sentence; pick
   one to go there. Places travel with sync, so the phone's lookups are on the computer too.
