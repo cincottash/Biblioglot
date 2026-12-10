@@ -155,8 +155,8 @@ public:
 
     // Decks (the owner's request, 2026-12-10: "highlight words from my word list ... and make a flashcard set out of it,
     // so I can study custom words ... a card deck which I can either save or just use temporarily"): words chosen in the
-    // Word List, under a name; one chosen in Practice's Words From gives only its words (Filter::words). This device's
-    // own for now. Names are unique, whatever their capitals.
+    // Word List, under a name; one chosen in Practice's Words From gives only its words (Filter::words). Synced (by
+    // name, their words by key: sync::installDeckSync). Names are unique, whatever their capitals.
     QList<Deck> decks() const;                         // by name
     int createDeck(const QString& name);               // 0 when the name is empty or taken
     bool renameDeck(int id, const QString& name);      // false when the name is empty or taken

@@ -225,7 +225,7 @@ Each section below has a short summary; click **More…** under it for the detai
   (or right-click) ▸ **Practice Selected Words** to practise only them now (**Save as Deck…** on the practice page
   keeps them), or **Add Selected Words to Deck** to keep them in a deck with a name. Decks are listed in **Words
   From** and in the Word List's book box, where a deck can be practised, lose words, be renamed or deleted (its words
-  stay). Decks are kept on each device; they don't sync yet.
+  stay). Decks sync between your devices, with the words in them.
 - **One word however you read it:** "los tobillos" and "tobillo" are one word, and so are a verb's forms, filed
   under the infinitive: "aflojaron", "aflojando" and "se aflojó" are all **aflojar**, "aterrorizada" is
   **aterrorizar**.

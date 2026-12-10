@@ -17,7 +17,7 @@ namespace core {
 
 namespace {
 
-constexpr int kSchemaVersion = 19;
+constexpr int kSchemaVersion = 20;
 
 QString nowIso() { return QDateTime::currentDateTimeUtc().toString(Qt::ISODate); }
 
@@ -291,12 +291,16 @@ bool Library::open(const QString& databaseFile, QString* error)
     if (version < 19) {
         // Decks: words chosen in the Word List, practised on their own (the owner's request, 2026-12-10: "highlight words
         // from my word list ... and make a flashcard set out of it ... a card deck which I can either save or just use
-        // temporarily"). This device's own for now (not synced).
+        // temporarily"). Synced since schema 20.
         if (!run("CREATE TABLE IF NOT EXISTS decks (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, created TEXT NOT NULL)"))
             return false;
         if (!run("CREATE TABLE IF NOT EXISTS deck_words (deck_id INTEGER NOT NULL REFERENCES decks(id) ON DELETE CASCADE,"
                  " word_id INTEGER NOT NULL REFERENCES words(id) ON DELETE CASCADE, added TEXT NOT NULL, PRIMARY KEY (deck_id, word_id))"))
             return false;
+    }
+    if (version < 20) {
+        // Decks synced (the owner's request, 2026-12-10: "yes decks should sync"): by name, and their words by key.
+        if (!sync::installDeckSync(db, error)) return false;
     }
     if (version < kSchemaVersion) {
         q.exec(QStringLiteral("PRAGMA user_version=%1").arg(kSchemaVersion));

@@ -298,6 +298,46 @@ bool installSchema(QSqlDatabase& db, QString* error)
     return true;
 }
 
+bool installDeckSync(QSqlDatabase& db, QString* error)
+{
+    QSqlQuery q(db);
+    auto run = [&](const QString& sql) {
+        if (q.exec(sql)) return true;
+        if (error) *error = q.lastError().text();
+        return false;
+    };
+    for (const QString& t : {QStringLiteral("decks"), QStringLiteral("deck_words")})
+        if (!hasColumn(db, t, QStringLiteral("sync_modified")) &&
+            !run(QStringLiteral("ALTER TABLE %1 ADD COLUMN sync_modified TEXT NOT NULL DEFAULT ''").arg(t)))
+            return false;
+    // The decks made before they synced: their own times.
+    if (!run(QStringLiteral("UPDATE decks SET sync_modified=COALESCE(strftime('%Y-%m-%dT%H:%M:%fZ', NULLIF(created, '')), '') WHERE sync_modified=''")))
+        return false;
+    if (!run(QStringLiteral("UPDATE deck_words SET sync_modified=COALESCE(strftime('%Y-%m-%dT%H:%M:%fZ', NULLIF(added, '')), '') WHERE sync_modified=''")))
+        return false;
+    for (const QString& t : {QStringLiteral("decks"), QStringLiteral("deck_words")}) {
+        if (!run(QStringLiteral("CREATE TRIGGER IF NOT EXISTS sync_ins_%1 AFTER INSERT ON %1 WHEN %2 BEGIN "
+                                "UPDATE %1 SET sync_modified=%3 WHERE rowid=NEW.rowid; END")
+                     .arg(t, kTracking, kNow)))
+            return false;
+        if (!run(QStringLiteral("CREATE TRIGGER IF NOT EXISTS sync_upd_%1 AFTER UPDATE ON %1 WHEN %2 AND NEW.sync_modified IS OLD.sync_modified BEGIN "
+                                "UPDATE %1 SET sync_modified=%3 WHERE rowid=NEW.rowid; END")
+                     .arg(t, kTracking, kNow)))
+            return false;
+    }
+    // Deleted or renamed here: gone on the other devices too (a word's membership by its deck's name and its key).
+    const QString put = QStringLiteral("INSERT OR REPLACE INTO sync_tombstones (kind, key, deleted) ");
+    const QList<QPair<QString, QString>> tombstones{
+        {"sync_del_decks", QStringLiteral("AFTER DELETE ON decks WHEN %1 BEGIN %2 VALUES ('deck', lower(OLD.name), %3); END")},
+        {"sync_rename_decks", QStringLiteral("AFTER UPDATE OF name ON decks WHEN %1 AND lower(OLD.name)<>lower(NEW.name) "
+                                             "BEGIN %2 VALUES ('deck', lower(OLD.name), %3); END")},
+        {"sync_del_deck_words", QStringLiteral("AFTER DELETE ON deck_words WHEN %1 BEGIN %2 SELECT 'deckword', lower(d.name) || char(31) || w.language || "
+                                               "char(31) || w.word_key, %3 FROM decks d, words w WHERE d.id=OLD.deck_id AND w.id=OLD.word_id; END")}};
+    for (const auto& [name, body] : tombstones)
+        if (!run(QStringLiteral("CREATE TRIGGER IF NOT EXISTS %1 ").arg(name) + body.arg(kTracking, put, kNow))) return false;
+    return true;
+}
+
 void resetApplying(QSqlDatabase& db)
 {
     QSqlQuery q(db);
@@ -548,6 +588,20 @@ QByteArray SyncEngine::exportState(QString* contentHash) const
         }
     }
     root[QStringLiteral("members")] = members;
+
+    // Decks, then the words in them by key (an older app ignores both).
+    QJsonArray decks;
+    if (q.exec(QStringLiteral("SELECT name, created, sync_modified FROM decks")))
+        while (q.next())
+            decks.append(QJsonObject{{"name", q.value(0).toString()}, {"created", q.value(1).toString()}, {"m", q.value(2).toString()}});
+    root[QStringLiteral("decks")] = decks;
+    QJsonArray deckWords;
+    if (q.exec(QStringLiteral("SELECT d.name, w.language, w.word_key, dw.added, dw.sync_modified FROM deck_words dw "
+                              "JOIN decks d ON d.id=dw.deck_id JOIN words w ON w.id=dw.word_id")))
+        while (q.next())
+            deckWords.append(QJsonObject{{"deck", q.value(0).toString()}, {"language", q.value(1).toString()}, {"key", q.value(2).toString()},
+                                         {"added", q.value(3).toString()}, {"m", q.value(4).toString()}});
+    root[QStringLiteral("deckWords")] = deckWords;
 
     QJsonArray appearance;
     if (q.exec(QStringLiteral("SELECT scope, json, sync_modified FROM appearance_layers"))) {
@@ -800,6 +854,20 @@ MergeResult SyncEngine::merge(const QByteArray& file)
                      {part[0], part[1]}, &id, &modified) &&
                 modified < deleted) {
                 exec(s, QStringLiteral("DELETE FROM collection_books WHERE rowid=?"), {id});
+                gone = true;
+            }
+        } else if (kind == QLatin1String("deck")) {
+            if (find(QStringLiteral("SELECT id, sync_modified FROM decks WHERE lower(name)=?"), {k}, &id, &modified) && modified < deleted) {
+                exec(s, QStringLiteral("DELETE FROM deck_words WHERE deck_id=?"), {id});
+                exec(s, QStringLiteral("DELETE FROM decks WHERE id=?"), {id});
+                gone = true;
+            }
+        } else if (kind == QLatin1String("deckword") && part.size() == 3) {
+            if (find(QStringLiteral("SELECT dw.rowid, dw.sync_modified FROM deck_words dw JOIN decks d ON d.id=dw.deck_id JOIN words w ON w.id=dw.word_id "
+                                    "WHERE lower(d.name)=? AND w.language=? AND w.word_key=?"),
+                     {part[0], part[1], part[2]}, &id, &modified) &&
+                modified < deleted) {
+                exec(s, QStringLiteral("DELETE FROM deck_words WHERE rowid=?"), {id});
                 gone = true;
             }
         } else if (kind == QLatin1String("appearance")) {
@@ -1069,6 +1137,41 @@ MergeResult SyncEngine::merge(const QByteArray& file)
         bindColumns(ins, o, kReviewCols);
         if (ins.exec()) ++r.added;
         else if (sqlError.isEmpty()) sqlError = ins.lastError().text();
+    }
+    // Decks (by name, any capitals), then the words in them (the words are here by now).
+    for (const QJsonValue& v : obj("decks")) {
+        const QJsonObject o = v.toObject();
+        const QString name = o.value(QStringLiteral("name")).toString(), m = o.value(QStringLiteral("m")).toString();
+        if (name.trimmed().isEmpty()) continue;
+        QVariant id;
+        QString modified;
+        const bool exists = find(QStringLiteral("SELECT id, sync_modified FROM decks WHERE lower(name)=?"), {asciiLower(name)}, &id, &modified);
+        const int action = decide(exists, modified, m, QStringLiteral("deck"), asciiLower(name));
+        if (action == 1)
+            exec(s, QStringLiteral("INSERT OR IGNORE INTO decks (name, created, sync_modified) VALUES (?,?,?)"),
+                 {name, o.value(QStringLiteral("created")).toString(), m});
+        else if (action == 2)
+            exec(s, QStringLiteral("UPDATE decks SET name=?, created=?, sync_modified=? WHERE id=?"),
+                 {name, o.value(QStringLiteral("created")).toString(), m, id});
+        count(action);
+    }
+    for (const QJsonValue& v : obj("deckWords")) {
+        const QJsonObject o = v.toObject();
+        const QString name = o.value(QStringLiteral("deck")).toString(), lang = o.value(QStringLiteral("language")).toString();
+        const QString k = o.value(QStringLiteral("key")).toString(), m = o.value(QStringLiteral("m")).toString();
+        QVariant deckId, wordId;
+        if (!find(QStringLiteral("SELECT id, sync_modified FROM decks WHERE lower(name)=?"), {asciiLower(name)}, &deckId, nullptr) ||
+            !find(QStringLiteral("SELECT id, sync_modified FROM words WHERE language=? AND word_key=?"), {lang, k}, &wordId, nullptr))
+            continue;
+        QVariant id;
+        QString modified;
+        const bool exists = find(QStringLiteral("SELECT rowid, sync_modified FROM deck_words WHERE deck_id=? AND word_id=?"), {deckId, wordId}, &id, &modified);
+        const int action = decide(exists, modified, m, QStringLiteral("deckword"), key({asciiLower(name), lang, k}));
+        if (action == 1) {
+            exec(s, QStringLiteral("INSERT OR IGNORE INTO deck_words (deck_id, word_id, added, sync_modified) VALUES (?,?,?,?)"),
+                 {deckId, wordId, o.value(QStringLiteral("added")).toString(), m});
+            ++r.added;   // an existing membership has nothing to replace
+        }
     }
 
     // 7. Text and layout for a language or a book, saved translations, shared settings.
