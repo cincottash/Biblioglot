@@ -48,6 +48,16 @@ struct Settings {
     int statsRangeDays = 30;
     bool statsLocked = false;
 
+    // Flashcard animations (Practice > Animations, on the phone too; the owner's request, 2026-12-09: "animations when
+    // flipping practice cards over to the other side, as well as when flipping to the next card, with options to change
+    // the animation style and speed, or turn them off, just like for the page turns"): a page-turn style for each
+    // ("none": off), how long each takes (100..1000 ms), and one Motion for both.
+    QString cardFlip = QStringLiteral("card");
+    int cardFlipMs = 400;
+    QString cardNext = QStringLiteral("slide");
+    int cardNextMs = 300;
+    QString cardMotion = QStringLiteral("smooth");
+
     // Library
     bool libraryList = false;         // list view instead of covers
     QString librarySort = QStringLiteral("recent");

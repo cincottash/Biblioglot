@@ -562,6 +562,11 @@ public:
     Q_INVOKABLE bool swipeCard(bool forward);
     Q_INVOKABLE void starCard();             // the star on the card (the word in the Word List)
     Q_INVOKABLE void endPractice();
+    // Practice Menu (as on the desktop; the owner's request, 2026-12-09): the start screen, the session kept
+    // (practice.atMenu); Continue Practice goes back to its card. Back on a card does the same. Leaving the Words
+    // screen keeps the session too: it shows again at the card (or the menu) it was left at.
+    Q_INVOKABLE void showPracticeMenu();
+    Q_INVOKABLE void continuePractice();
     QString practiceOrder() const { return m_settings.practiceOrder; }
     void setPracticeOrder(const QString& order);
     Q_INVOKABLE void openLink(const QString& url);
@@ -724,6 +729,7 @@ private:
     QString m_searchSummary;
     std::unique_ptr<core::practice::Session> m_session;
     bool m_revealed = false;
+    bool m_practiceAtMenu = false;
     QString m_practiceSummary;
     core::TranslationService* m_translator;
     core::MeaningChoices* m_meaningChoices = nullptr;   // Change Meaning's answers, for m_meaningsWord

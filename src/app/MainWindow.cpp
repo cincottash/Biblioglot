@@ -286,9 +286,12 @@ MainWindow::MainWindow(Settings& settings, core::Library* library, bool interact
     connect(m_practice, &PracticeView::besideBookRequested, this, [this] {
         if (!m_engine->isOpen()) return;
         const bool list = m_practice->page() == PracticeView::ListPage;
+        const bool cards = m_practice->page() == PracticeView::CardPage && m_practice->inSession();
         m_stack->setCurrentWidget(m_reader);
         m_reader->setPracticeVisible(true);
         if (list) m_practiceSide->showList();
+        // The cards go on beside the book, at the same card and side.
+        if (cards) m_practiceSide->takeSessionFrom(m_practice);
         m_reader->pages()->setFocus();
     });
     connect(m_practice, &PracticeView::backRequested, this, [this] {
@@ -1466,7 +1469,8 @@ void MainWindow::showPractice(bool wordList)
     if (m_stack->currentWidget() != m_practice) m_beforePractice = m_stack->currentWidget();
     m_practice->setCanShowBesideBook(m_beforePractice == m_reader && m_engine->isOpen());
     m_stack->setCurrentWidget(m_practice);
-    wordList ? m_practice->showList() : m_practice->showStart();
+    // A session left before goes on at its card (the owner's request, 2026-12-09).
+    wordList ? m_practice->showList() : m_practice->showPractice();
 }
 
 void MainWindow::showStatistics()

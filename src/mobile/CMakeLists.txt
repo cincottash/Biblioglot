@@ -9,6 +9,7 @@ qt_add_executable(freereader_mobile
     MobileApp.cpp
     BookPage.cpp
     StatChartItem.cpp
+    CardTurnItem.cpp
     AndroidSystem.cpp
     AndroidSignIn.cpp
     AndroidBack.cpp
@@ -62,6 +63,7 @@ qt_add_qml_module(freereader_mobile
         BookPage.h
         MobileApp.h
         StatChartItem.h
+        CardTurnItem.h
 )
 
 target_include_directories(freereader_mobile PRIVATE ${CMAKE_SOURCE_DIR}/src)

@@ -10,6 +10,9 @@
 #include "Settings.h"
 #include "TranslateTool.h"
 
+#include "AppearancePanel.h"
+
+#include "core/layout/PageTurn.h"
 #include "core/practice/Answer.h"
 #include "core/translate/DictionaryCardHtml.h"
 #include "core/translate/LanguagePacks.h"
@@ -37,7 +40,9 @@
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSet>
+#include <QSlider>
 #include <QSpinBox>
+#include <QVariantAnimation>
 #include <QStackedWidget>
 #include <QStandardPaths>
 #include <QPainter>
@@ -159,7 +164,77 @@ QLabel* sectionTitle(const QString& text)
 
 QString count(int n, const QString& one, const QString& many) { return QStringLiteral("%1 %2").arg(QLocale().toString(n), n == 1 ? one : many); }
 
+// A part of a widget's picture (QWidget::grab), in its own pixels.
+QPixmap pictureOf(const QPixmap& whole, const QRect& r)
+{
+    const qreal d = whole.devicePixelRatio();
+    QPixmap out = whole.copy(QRectF(r.x() * d, r.y() * d, r.width() * d, r.height() * d).toRect());
+    out.setDevicePixelRatio(d);
+    return out;
+}
+
 }  // namespace
+
+// A card turning over, or giving way to the next or the one before (the owner's request, 2026-12-09: animations "just
+// like for the page turns"): the card's place before and after, drawn as a page turn is (PageTurn.h), over the card
+// until the animation ends. Clicks go through to the card under it, which already shows the new side.
+class CardTurnLayer : public QWidget {
+public:
+    explicit CardTurnLayer(QWidget* parent) : QWidget(parent)
+    {
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+        setProperty("testId", "cardTurn");
+        hide();
+        m_anim.setStartValue(0.0);
+        m_anim.setEndValue(1.0);
+        QObject::connect(&m_anim, &QVariantAnimation::valueChanged, this, [this] { update(); });
+        QObject::connect(&m_anim, &QVariantAnimation::finished, this, [this] { hide(); });
+    }
+    void start(const QPixmap& from, const QPixmap& to, const QRect& r, const QString& style, int ms, const QString& motion, int direction,
+               const Theme& t)
+    {
+        m_from = from;
+        m_to = to;
+        m_style = style;
+        m_direction = direction;
+        setProperty("turnStyle", style);   // tests
+        setProperty("turnDirection", direction);
+        m_bg = t.bg;
+        m_line = t.line;
+        m_dark = t.dark;
+        setGeometry(r);
+        raise();
+        show();
+        m_anim.stop();
+        m_anim.setDuration(qBound(50, ms, 2000));
+        m_anim.setEasingCurve(layout::easingForMotion(motion));
+        m_anim.start();
+    }
+    void finish()
+    {
+        m_anim.stop();
+        hide();
+    }
+    bool running() const { return m_anim.state() == QAbstractAnimation::Running; }
+    QString style() const { return m_style; }
+    int direction() const { return m_direction; }
+
+protected:
+    void paintEvent(QPaintEvent*) override
+    {
+        QPainter p(this);
+        p.fillRect(rect(), m_bg);
+        layout::paintPageTurn(p, m_style, m_anim.currentValue().toDouble(), m_direction, false, m_from, m_to, width(), height(), m_bg, m_line, m_dark);
+    }
+
+private:
+    QVariantAnimation m_anim;
+    QPixmap m_from, m_to;
+    QString m_style;
+    int m_direction = 1;
+    QColor m_bg, m_line;
+    bool m_dark = true;
+};
 
 PracticeView::PracticeView(core::WordLog* log, Settings& settings, QWidget* parent) : QWidget(parent), m_log(log), m_settings(settings)
 {
@@ -208,10 +283,8 @@ PracticeView::PracticeView(core::WordLog* log, Settings& settings, QWidget* pare
     m_beside->setProperty("testId", "practiceBeside");
     m_beside->hide();
     h->addWidget(m_beside);
-    connect(m_beside, &QToolButton::clicked, this, [this] {
-        if (page() == CardPage) endSession();
-        emit besideBookRequested();
-    });
+    // A session goes on beside the book (MainWindow hands it over: takeSessionFrom).
+    connect(m_beside, &QToolButton::clicked, this, &PracticeView::besideBookRequested);
     lay->addWidget(bar);
 
     m_pages = new CurrentPageStack;
@@ -237,22 +310,116 @@ PracticeView::PracticeView(core::WordLog* log, Settings& settings, QWidget* pare
     m_pages->addWidget(m_translateTool);
     lay->addWidget(m_pages, 1);
 
-    connect(m_back, &QToolButton::clicked, this, [this] {
-        if (page() == CardPage) endSession();
-        emit backRequested();
-    });
+    // Leaving keeps a session: Practice again shows the card left (the owner's request, 2026-12-09: "starting flash
+    // cards then closing it and reopening it or switching to word list and back should preserve where I left off").
+    connect(m_back, &QToolButton::clicked, this, &PracticeView::backRequested);
     connect(m_tabPractice, &QPushButton::clicked, this, [this] {
-        if (page() != CardPage) showStart();
+        if (page() != CardPage) showPractice();
         m_tabPractice->setChecked(true);
     });
-    connect(m_tabList, &QPushButton::clicked, this, [this] {
-        if (page() == CardPage) endSession();
-        showList();
-    });
-    connect(m_tabTranslate, &QPushButton::clicked, this, [this] {
-        if (page() == CardPage) endSession();
-        showTranslate();
-    });
+    connect(m_tabList, &QPushButton::clicked, this, &PracticeView::showList);
+    connect(m_tabTranslate, &QPushButton::clicked, this, &PracticeView::showTranslate);
+}
+
+void PracticeView::showPractice()
+{
+    if (inSession() && !m_atMenu) resumeCard();
+    else showStart();
+}
+
+void PracticeView::resumeCard()
+{
+    if (m_cardTurn) m_cardTurn->finish();
+    m_atMenu = false;
+    m_pages->setCurrentIndex(CardPage);
+    m_tabPractice->setChecked(true);
+    m_tabList->setChecked(false);
+    if (m_answer->isVisible() && !m_revealed) m_answer->setFocus();
+    else setFocus();
+}
+
+void PracticeView::showPracticeMenu()
+{
+    if (!inSession()) return;
+    if (m_cardTurn) m_cardTurn->finish();
+    m_atMenu = true;
+    showStart();
+}
+
+void PracticeView::continueSession()
+{
+    if (inSession()) resumeCard();
+}
+
+void PracticeView::dropSession()
+{
+    if (m_cardTurn) m_cardTurn->finish();
+    const bool showing = page() == CardPage;
+    m_queue.clear();
+    m_seen.clear();
+    m_card = {};
+    m_atMenu = false;
+    m_revealed = false;
+    m_answer->setReadOnly(false);
+    if (showing || page() == StartPage) showStart();
+}
+
+void PracticeView::takeSessionFrom(PracticeView* other)
+{
+    if (!other || other == this || !other->inSession()) return;
+    if (m_cardTurn) m_cardTurn->finish();
+    m_queue = other->m_queue;
+    m_seen = other->m_seen;
+    m_card = other->m_card;
+    m_word = other->m_word;
+    m_done = other->m_done;
+    m_verdictText = other->m_verdictText;
+    m_suggested = other->m_suggested;
+    const bool revealed = other->m_revealed;
+    other->dropSession();
+    m_revealed = false;
+    m_pages->setCurrentIndex(CardPage);
+    displayCard();
+    if (!m_verdictText.isEmpty()) {
+        m_verdict->setText(m_verdictText);
+        m_verdict->show();
+    }
+    if (revealed) showBack();
+    resumeCard();
+}
+
+QWidget* PracticeView::cardTurnLayer() const { return m_cardTurn; }
+
+void PracticeView::settleCardLayout()
+{
+    // The card's new contents laid out now (not at the next event), so its picture after is the one that will show.
+    for (QWidget* w : {static_cast<QWidget*>(m_backBox), m_rateRow, static_cast<QWidget*>(m_cardFrame), m_cardPage})
+        if (w && w->layout()) w->layout()->activate();
+    if (m_cardFrame && m_cardFrame->layout()) m_cardFrame->layout()->activate();
+}
+
+void PracticeView::animateCard(const QString& style, int ms, int direction, const std::function<void()>& change)
+{
+    if (m_cardTurn) m_cardTurn->finish();   // one still running: done at once
+    const bool animate = style != QLatin1String("none") && page() == CardPage && m_cardPage && m_cardPage->isVisible() &&
+                         (m_interactive || m_animateInTests) && m_cardTurn;
+    if (!animate) {
+        change();
+        return;
+    }
+    settleCardLayout();
+    const QRect before = m_cardFrame->geometry();
+    const QPixmap from = m_cardPage->grab();
+    change();
+    if (page() != CardPage || !m_cardPage->isVisible()) return;   // the last card gone: the Done page
+    settleCardLayout();
+    const QRect after = m_cardFrame->geometry();
+    const QPixmap to = m_cardPage->grab();
+    // The page's whole width at the card's height: a card slides in from the page's edge, not from a cut in the middle
+    // (a card turning over turns about the page's middle, which is the card's).
+    const QRect u = before.united(after);
+    const QRect r = QRect(0, u.top() - 2, m_cardPage->width(), u.height() + 4) & m_cardPage->rect();
+    m_cardTurn->start(pictureOf(from, r), pictureOf(to, r), r, style, ms, m_settings.cardMotion, direction, m_theme);
 }
 
 void PracticeView::showTranslate()
@@ -407,12 +574,92 @@ QWidget* PracticeView::buildStart()
     orderRow->addStretch(1);
     lay->addLayout(orderRow);
 
+    // The card turning over and the next card coming, as the page turns are set (the owner's request, 2026-12-09:
+    // "with options to change the animation style and speed, or turn them off").
+    lay->addWidget(sectionTitle(tr("ANIMATIONS")));
+    auto* anim = new QGridLayout;
+    anim->setHorizontalSpacing(10);
+    anim->setVerticalSpacing(8);
+    anim->setColumnStretch(1, 1);
+    auto slider = [](const char* id) {
+        auto* s = new QSlider(Qt::Horizontal);
+        s->setRange(100, 1000);
+        s->setSingleStep(50);
+        s->setPageStep(100);
+        s->setProperty("testId", id);
+        return s;
+    };
+    auto valueLabel = [](const char* id) {
+        auto* l = new QLabel;
+        l->setObjectName(QStringLiteral("Muted"));
+        l->setProperty("testId", id);
+        l->setMinimumWidth(QFontMetrics(l->font()).horizontalAdvance(QStringLiteral("0.00 s")) + 4);
+        return l;
+    };
+    m_flipStyle = new QComboBox;
+    m_flipStyle->setProperty("testId", "cardFlipStyle");
+    AppearancePanel::addPageTurnStyles(m_flipStyle);
+    m_flipStyle->setToolTip(tr("How the card turns over to the answer, and back"));
+    m_flipMs = slider("cardFlipMs");
+    m_flipMs->setToolTip(tr("How long turning the card over takes"));
+    m_flipMsValue = valueLabel("cardFlipMsValue");
+    m_nextStyle = new QComboBox;
+    m_nextStyle->setProperty("testId", "cardNextStyle");
+    AppearancePanel::addPageTurnStyles(m_nextStyle);
+    m_nextStyle->setToolTip(tr("How the next card (or the one before) comes"));
+    m_nextMs = slider("cardNextMs");
+    m_nextMs->setToolTip(tr("How long the next card takes to come"));
+    m_nextMsValue = valueLabel("cardNextMsValue");
+    m_cardMotion = new QComboBox;
+    m_cardMotion->setProperty("testId", "cardMotion");
+    AppearancePanel::addPageTurnMotions(m_cardMotion);
+    for (QComboBox* b : {m_flipStyle, m_nextStyle, m_cardMotion}) {
+        b->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        b->setMinimumContentsLength(10);
+        b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    }
+    anim->addWidget(new QLabel(tr("Turning a Card")), 0, 0);
+    anim->addWidget(m_flipStyle, 0, 1, 1, 2);
+    anim->addWidget(new QLabel(tr("Duration")), 1, 0);
+    anim->addWidget(m_flipMs, 1, 1);
+    anim->addWidget(m_flipMsValue, 1, 2);
+    anim->addWidget(new QLabel(tr("Next Card")), 2, 0);
+    anim->addWidget(m_nextStyle, 2, 1, 1, 2);
+    anim->addWidget(new QLabel(tr("Duration")), 3, 0);
+    anim->addWidget(m_nextMs, 3, 1);
+    anim->addWidget(m_nextMsValue, 3, 2);
+    anim->addWidget(new QLabel(tr("Motion")), 4, 0);
+    anim->addWidget(m_cardMotion, 4, 1, 1, 2);
+    lay->addLayout(anim);
+    for (QComboBox* b : {m_flipStyle, m_nextStyle, m_cardMotion}) connect(b, &QComboBox::activated, this, &PracticeView::saveAnimationOptions);
+    for (QSlider* s : {m_flipMs, m_nextMs})
+        connect(s, &QSlider::valueChanged, this, [this, s](int v) {
+            const int snapped = qRound(v / 50.0) * 50;
+            if (snapped != v) {
+                const QSignalBlocker b(s);
+                s->setValue(snapped);
+            }
+            saveAnimationOptions();
+        });
+
     lay->addSpacing(16);
+    // Continue Practice: the session left with Practice Menu (the card's page), at the same card.
+    auto* startRow = new QHBoxLayout;
+    startRow->setSpacing(10);
+    m_continue = new QPushButton(tr("Continue Practice"));
+    m_continue->setObjectName(QStringLiteral("Primary"));
+    m_continue->setCursor(Qt::PointingHandCursor);
+    m_continue->setProperty("testId", "continuePractice");
+    m_continue->hide();
+    connect(m_continue, &QPushButton::clicked, this, &PracticeView::continueSession);
+    startRow->addWidget(m_continue);
     m_start = new QPushButton(tr("Start Practice"));
     m_start->setObjectName(QStringLiteral("Primary"));
     m_start->setCursor(Qt::PointingHandCursor);
     m_start->setProperty("testId", "startPractice");
-    lay->addWidget(m_start, 0, Qt::AlignLeft);
+    startRow->addWidget(m_start);
+    startRow->addStretch(1);
+    lay->addLayout(startRow);
     m_startHint = wrapLabel("startHint", "Muted");
     lay->addWidget(m_startHint);
     lay->addStretch(1);
@@ -467,11 +714,51 @@ void PracticeView::showStart()
         m_order->setCurrentIndex(qMax(0, m_order->findData(m_settings.practiceOrder)));
         fillBookChoices(m_book, false);
     }
+    loadAnimationOptions();
+    // A session left with Practice Menu: Continue Practice goes back to its card; Start Practice begins again.
+    m_continue->setVisible(inSession());
+    if (inSession()) {
+        const int total = m_done + int(m_queue.size()) + 1;
+        m_continue->setToolTip(tr("Back to card %1 of %2").arg(QLocale().toString(m_done + 1), QLocale().toString(total)));
+        m_start->setToolTip(tr("Begins again with the choices above"));
+    } else {
+        m_start->setToolTip(QString());
+    }
     m_pages->setCurrentIndex(StartPage);
     m_tabPractice->setChecked(true);
     m_tabList->setChecked(false);
     refreshCounts();
-    if (!m_compact) m_start->setFocus();   // beside the book, the page keeps the keyboard
+    if (!m_compact) (inSession() ? m_continue : m_start)->setFocus();   // beside the book, the page keeps the keyboard
+}
+
+void PracticeView::loadAnimationOptions()
+{
+    {
+        const QSignalBlocker b1(m_flipStyle), b2(m_nextStyle), b3(m_cardMotion), b4(m_flipMs), b5(m_nextMs);
+        m_flipStyle->setCurrentIndex(qMax(0, m_flipStyle->findData(m_settings.cardFlip)));
+        m_nextStyle->setCurrentIndex(qMax(0, m_nextStyle->findData(m_settings.cardNext)));
+        m_cardMotion->setCurrentIndex(qMax(0, m_cardMotion->findData(m_settings.cardMotion)));
+        m_flipMs->setValue(m_settings.cardFlipMs);
+        m_nextMs->setValue(m_settings.cardNextMs);
+    }
+    // None: no duration or motion to choose.
+    const bool flip = m_settings.cardFlip != QLatin1String("none"), next = m_settings.cardNext != QLatin1String("none");
+    m_flipMs->setEnabled(flip);
+    m_nextMs->setEnabled(next);
+    m_cardMotion->setEnabled(flip || next);
+    m_flipMsValue->setText(QStringLiteral("%1 s").arg(QLocale().toString(m_settings.cardFlipMs / 1000.0, 'f', 2)));
+    m_nextMsValue->setText(QStringLiteral("%1 s").arg(QLocale().toString(m_settings.cardNextMs / 1000.0, 'f', 2)));
+}
+
+void PracticeView::saveAnimationOptions()
+{
+    m_settings.cardFlip = m_flipStyle->currentData().toString();
+    m_settings.cardNext = m_nextStyle->currentData().toString();
+    m_settings.cardMotion = m_cardMotion->currentData().toString();
+    m_settings.cardFlipMs = m_flipMs->value();
+    m_settings.cardNextMs = m_nextMs->value();
+    loadAnimationOptions();
+    emit settingsChanged();
 }
 
 void PracticeView::refreshCounts()
@@ -519,6 +806,7 @@ QWidget* PracticeView::buildCard()
     card->setCursor(Qt::PointingHandCursor);
     m_cardPage = page;
     page->installEventFilter(this);
+    m_cardTurn = new CardTurnLayer(page);
     row->addWidget(card, 6);
     row->addStretch(1);
     outer->addLayout(row);
@@ -617,6 +905,15 @@ QWidget* PracticeView::buildCard()
 
     outer->addStretch(2);
     auto* bottom = new QHBoxLayout;
+    // The practice's start page, this card kept for Continue Practice (the owner's request, 2026-12-09: "an option to
+    // return to main menu of the cards").
+    auto* menu = new QPushButton(tr("Practice Menu"));
+    menu->setObjectName(QStringLiteral("Link"));
+    menu->setCursor(Qt::PointingHandCursor);
+    menu->setProperty("testId", "practiceMenu");
+    menu->setToolTip(tr("The practice options; Continue Practice comes back to this card"));
+    connect(menu, &QPushButton::clicked, this, &PracticeView::showPracticeMenu);
+    bottom->addWidget(menu);
     auto* end = new QPushButton(tr("End Session"));
     end->setObjectName(QStringLiteral("Link"));
     end->setCursor(Qt::PointingHandCursor);
@@ -652,8 +949,10 @@ bool PracticeView::startSession()
         refreshCounts();
         return false;
     }
+    if (m_cardTurn) m_cardTurn->finish();
     m_done = 0;
     m_seen.clear();
+    m_atMenu = false;
     std::fill(std::begin(m_ratings), std::end(m_ratings), 0);
     m_tabPractice->setChecked(true);
     m_tabList->setChecked(false);
@@ -677,6 +976,11 @@ void PracticeView::showCard()
     m_revealed = false;
     m_verdictText.clear();
     m_suggested = Rating::Good;
+    displayCard();
+}
+
+void PracticeView::displayCard()
+{
     m_lookupId = 0;   // an answer for the previous card is ignored
     m_lookUp->setText(tr("Look Up Meaning"));
     m_lookUp->setEnabled(true);
@@ -784,10 +1088,16 @@ void PracticeView::lookUpMeaning()
 void PracticeView::showMeaningOnCard()
 {
     m_revealed = false;
-    revealAnswer();
+    showBack();   // the meaning found: on the side showing, not turned over again
 }
 
 void PracticeView::revealAnswer()
+{
+    if (m_revealed || page() != CardPage) return;
+    animateCard(m_settings.cardFlip, m_settings.cardFlipMs, 1, [this] { showBack(); });
+}
+
+void PracticeView::showBack()
 {
     if (m_revealed || page() != CardPage) return;
     m_revealed = true;
@@ -817,8 +1127,13 @@ void PracticeView::updateRateButtons()
 
 void PracticeView::turnBack()
 {
-    // The front again (a second click on the card), as before the answer was shown.
+    // The front again (a second click on the card), as before the answer was shown; turned the other way.
     if (!m_revealed || m_answer->isVisible()) return;
+    animateCard(m_settings.cardFlip, m_settings.cardFlipMs, -1, [this] { showFront(); });
+}
+
+void PracticeView::showFront()
+{
     m_revealed = false;
     m_backBox->hide();
     m_show->show();
@@ -836,23 +1151,27 @@ void PracticeView::nextCard()
 {
     // The next card, nothing rated; this one can be gone back to.
     if (page() != CardPage || m_card.id == 0) return;
-    m_seen << m_card;
-    ++m_done;
-    emit cardGoneThrough();
-    m_answer->setReadOnly(false);
-    m_card = {};
-    showCard();
+    animateCard(m_settings.cardNext, m_settings.cardNextMs, 1, [this] {
+        m_seen << m_card;
+        ++m_done;
+        emit cardGoneThrough();
+        m_answer->setReadOnly(false);
+        m_card = {};
+        showCard();
+    });
 }
 
 void PracticeView::previousCard()
 {
     if (page() != CardPage || m_seen.isEmpty()) return;
-    if (m_card.id) m_queue.prepend(m_card);
-    m_queue.prepend(m_seen.takeLast());
-    if (m_done > 0) --m_done;
-    m_answer->setReadOnly(false);
-    m_card = {};
-    showCard();
+    animateCard(m_settings.cardNext, m_settings.cardNextMs, -1, [this] {
+        if (m_card.id) m_queue.prepend(m_card);
+        m_queue.prepend(m_seen.takeLast());
+        if (m_done > 0) --m_done;
+        m_answer->setReadOnly(false);
+        m_card = {};
+        showCard();
+    });
 }
 
 void PracticeView::rate(Rating r)
@@ -869,9 +1188,15 @@ void PracticeView::rate(Rating r)
 
 void PracticeView::endSession()
 {
-    if (page() != CardPage) return;
+    // A session left (the Word List, the practice menu, the book): just gone, nothing to say.
+    if (page() != CardPage) {
+        if (inSession()) dropSession();
+        return;
+    }
+    if (m_cardTurn) m_cardTurn->finish();
     m_queue.clear();
     m_card = {};
+    m_atMenu = false;
     const QString text = m_done == 0 ? tr("No cards answered.") : tr("Done for now: %1.").arg(count(m_done, tr("card"), tr("cards")));
     m_doneText->setText(text);
     m_pages->setCurrentIndex(DonePage);

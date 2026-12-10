@@ -8,6 +8,7 @@
 
 #include "core/format/Convert.h"
 #include "core/format/FormatPlugin.h"
+#include "core/layout/PageTurn.h"
 #include "core/services/Annotations.h"
 #include "core/services/BookEngine.h"
 #include "core/services/BookIndex.h"
@@ -2606,6 +2607,7 @@ QVariantMap MobileApp::practice() const
     m[QStringLiteral("summary")] = m_practiceSummary;
     const bool active = m_session && m_session->isActive();
     m[QStringLiteral("active")] = active;
+    m[QStringLiteral("atMenu")] = active && m_practiceAtMenu;   // Practice Menu: the start screen, the session kept
     if (!active) return m;
     const core::WordEntry& w = m_session->word();
     const QString d = m_session->card().direction;
@@ -2646,6 +2648,7 @@ bool MobileApp::startPractice()
     if (!m_words) return false;
     if (!m_session) m_session = std::make_unique<core::practice::Session>(m_words.get());
     m_practiceSummary.clear();
+    m_practiceAtMenu = false;
     m_revealed = false;
     m_verdict.clear();
     m_suggested = 0;
@@ -2775,6 +2778,21 @@ void MobileApp::endPractice()
                                             .arg(m_session->ratings(Rating::Easy));
     m_session->clear();
     m_revealed = false;
+    m_practiceAtMenu = false;
+    emit practiceChanged();
+}
+
+void MobileApp::showPracticeMenu()
+{
+    if (!m_session || !m_session->isActive() || m_practiceAtMenu) return;
+    m_practiceAtMenu = true;
+    emit practiceChanged();
+}
+
+void MobileApp::continuePractice()
+{
+    if (!m_practiceAtMenu) return;
+    m_practiceAtMenu = false;
     emit practiceChanged();
 }
 
@@ -2917,6 +2935,11 @@ QVariantMap MobileApp::options() const
             {QStringLiteral("practiceSentenceFront"), s.practiceSentenceFront},
             {QStringLiteral("practicePassages"), s.practicePassages},
             {QStringLiteral("practiceDirections"), s.practiceDirections},
+            {QStringLiteral("cardFlip"), s.cardFlip},
+            {QStringLiteral("cardFlipMs"), s.cardFlipMs},
+            {QStringLiteral("cardNext"), s.cardNext},
+            {QStringLiteral("cardNextMs"), s.cardNextMs},
+            {QStringLiteral("cardMotion"), s.cardMotion},
             {QStringLiteral("practiceBook"), m_practiceBook},
             {QStringLiteral("practiceStarredOnly"), m_practiceStarred},
             {QStringLiteral("wordSearch"), m_wordSearch},
@@ -3054,6 +3077,18 @@ void MobileApp::setOption(const QString& key, const QVariant& value)
         const QString v = value.toString().trimmed();
         s.geminiModel = v == QLatin1String(core::GeminiProvider::kDefaultModel) ? QString() : v;
     } else if (key == QLatin1String("geminiWaitSec")) s.geminiWaitMs = qBound(0, int(value.toDouble() * 1000 + 0.5), 30000);
+    // Practice > Animations (as on the desktop): a page-turn style each, durations in steps of 0.05 s, one Motion.
+    else if (key == QLatin1String("cardFlip") || key == QLatin1String("cardNext")) {
+        const QString v = value.toString();
+        if (!layout::turnStyles().contains(v)) return;
+        (key == QLatin1String("cardFlip") ? s.cardFlip : s.cardNext) = v;
+    } else if (key == QLatin1String("cardFlipMs") || key == QLatin1String("cardNextMs")) {
+        const int ms = qBound(100, qRound(value.toDouble() / 50.0) * 50, 1000);
+        (key == QLatin1String("cardFlipMs") ? s.cardFlipMs : s.cardNextMs) = ms;
+    } else if (key == QLatin1String("cardMotion")) {
+        if (!layout::turnMotions().contains(value.toString())) return;
+        s.cardMotion = value.toString();
+    }
     else if (key == QLatin1String("useDictionary")) s.useDictionary = value.toBool();
     else if (key == QLatin1String("bookOffline")) {
         if (!m_bookId) return;

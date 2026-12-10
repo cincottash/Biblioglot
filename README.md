@@ -192,6 +192,11 @@ Each section below has a short summary; click **More…** under it for the detai
   you choose: Random, Alphabetical, Newest First, Oldest First, or Book Order. Click anywhere on a card or around it
   (or press Space) to turn it, and again to turn it back; **Next Card** (→) and **Previous Card** (←), beside **Show
   Answer**, go through them. Nothing is rated.
+- The card turns over, and the next card comes in, with an animation you choose under **Animations** on the practice
+  page: the same styles as the page turns (Card Flip, Slide, Page Curl and more, or None), how long each takes, and
+  their **Motion**.
+- Your place is kept: go to the Word List, back to the book or the library, and Practice shows the same card again.
+  **Practice Menu** goes back to the practice page with **Continue Practice**; on the phone, Back does the same.
 - Choose the directions: Spanish → English, English → Spanish, Definition → Word, or the book's sentence with a
   gap. Turn the card, or type the answer (missing accents are accepted but pointed out).
 

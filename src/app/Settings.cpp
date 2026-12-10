@@ -88,6 +88,11 @@ void fields(Settings& s, F&& f)
     f("practice_lookups", s.practiceLookups);
     f("practice_new_per_day", s.practiceNewPerDay);
     f("practice_order", s.practiceOrder);
+    f("card_flip", s.cardFlip);
+    f("card_flip_ms", s.cardFlipMs);
+    f("card_next", s.cardNext);
+    f("card_next_ms", s.cardNextMs);
+    f("card_motion", s.cardMotion);
     f("word_list_sort", s.wordListSort);
     f("word_list_columns", s.wordListColumns);
     f("word_list_columns_wide", s.wordListColumnsWide);
@@ -195,11 +200,17 @@ bool Settings::load(const QString& path)
     if (!core::languages::readerLanguages().contains(readerLanguage)) readerLanguage = QStringLiteral("en");
     speechRatePct = qBound(-100, speechRatePct, 100);
     speechVolumePct = qBound(0, speechVolumePct, 100);
-    if (!QStringList{"none", "slide", "cover", "fade", "curl", "uncover", "flip", "card"}.contains(pageTurn)) pageTurn = QStringLiteral("none");
+    const QStringList styles{"none", "slide", "cover", "fade", "curl", "uncover", "flip", "card"};
+    if (!styles.contains(pageTurn)) pageTurn = QStringLiteral("none");
     // The keys of PageView::motions().
-    if (!QStringList{"smooth", "even", "gentle", "soft", "quick", "snappy", "rounded", "speeding", "ease", "strong", "overshoot", "windup",
-                     "springy", "bounce"}.contains(pageTurnMotion))
-        pageTurnMotion = QStringLiteral("smooth");
+    const QStringList motions{"smooth", "even", "gentle", "soft", "quick", "snappy", "rounded", "speeding", "ease", "strong", "overshoot", "windup",
+                              "springy", "bounce"};
+    if (!motions.contains(pageTurnMotion)) pageTurnMotion = QStringLiteral("smooth");
+    if (!styles.contains(cardFlip)) cardFlip = QStringLiteral("card");
+    if (!styles.contains(cardNext)) cardNext = QStringLiteral("slide");
+    if (!motions.contains(cardMotion)) cardMotion = QStringLiteral("smooth");
+    cardFlipMs = qBound(100, cardFlipMs, 1000);
+    cardNextMs = qBound(100, cardNextMs, 1000);
     {
         QStringList keep;
         for (const QString& d : practiceDirections)

@@ -60,6 +60,10 @@ public:
     void lookUpMeaning();
 
     void showStart();           // refreshes counts
+    // Practice shown again (Ctrl+P, the library's Practice Words, the Practice tab; the owner's request, 2026-12-09:
+    // closing the flashcards or going to the Word List and back keeps the place): the card left, as it was, unless the
+    // practice menu was showing then; else the start page.
+    void showPractice();
     void showList();
     void showTranslate();       // Translate: type or paste, the translation beside it (TranslateTool.h)
     class TranslateTool* translateTool() const { return m_translateTool; }
@@ -129,6 +133,19 @@ public:
     void previousCard();                   // the card before
     void turnBack();                       // the front again (a second click on the card)
     void endSession();
+    // A session under way (a card showing, or left for the Word List, the book or the practice menu).
+    bool inSession() const { return m_card.id != 0; }
+    // Practice Menu (the card's page; the owner's request, 2026-12-09): the start page, the session kept; its Continue
+    // Practice goes back to the same card, Start Practice begins again.
+    void showPracticeMenu();
+    void continueSession();
+    // Show Beside the Book: the session goes on in the workspace beside the page, at the same card and side.
+    void takeSessionFrom(PracticeView* other);
+    // The card turning over and the next card coming (the owner's request, 2026-12-09): animated as Practice's
+    // Animations say (styles, durations and a motion as the page turns have; None: at once). Never in tests unless
+    // asked for; the layer drawing it (tests).
+    void setAnimationsForTests(bool on) { m_animateInTests = on; }
+    QWidget* cardTurnLayer() const;
     int remaining() const { return int(m_queue.size()); }
     const core::PracticeCard& current() const { return m_card; }
     QString frontText() const;
@@ -163,6 +180,28 @@ private:
     void refreshCounts();
     void fillList();
     void showCard();
+    void displayCard();     // m_card's front (showCard takes the next card first)
+    void showBack();        // the answer, at once (revealAnswer animates it)
+    void showFront();       // the front again, at once (turnBack animates it)
+    void dropSession();     // the session gone without the Done page (taken beside the book)
+    void resumeCard();      // the card page again, as left
+    // `change` done with the card's place animated from before it to after it (a style from PageTurn.h, `direction`
+    // 1 forward, -1 back), or at once when the style is None, the card page isn't showing or in tests.
+    void animateCard(const QString& style, int ms, int direction, const std::function<void()>& change);
+    void settleCardLayout();
+    void loadAnimationOptions();
+    void saveAnimationOptions();
+    class CardTurnLayer* m_cardTurn = nullptr;
+    bool m_animateInTests = false;
+    bool m_atMenu = false;   // Practice Menu chosen during a session: shown again instead of the card
+    QPushButton* m_continue = nullptr;
+    QComboBox* m_flipStyle = nullptr;
+    QComboBox* m_nextStyle = nullptr;
+    QComboBox* m_cardMotion = nullptr;
+    class QSlider* m_flipMs = nullptr;
+    class QSlider* m_nextMs = nullptr;
+    QLabel* m_flipMsValue = nullptr;
+    QLabel* m_nextMsValue = nullptr;
     void updateRateButtons();
     QDateTime now() const { return m_now ? m_now() : QDateTime::currentDateTimeUtc(); }
     QStringList acceptedAnswers() const;
