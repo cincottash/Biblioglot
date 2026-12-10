@@ -83,7 +83,7 @@ int TranslationService::translate(const TranslationRequest& request)
     QTimer::singleShot(0, this, [this, id, request, state] { next(id, request, 0, {}, state); });
     // Never a lookup that waits forever (the owner's report, 2026-11-30: Gemini "just spins forever" on the desktop):
     // past its deadline it ends, saying so; an answer that comes later is still kept for next time.
-    const int deadline = request.kind == TranslationRequest::Kind::Paragraphs ? m_paragraphsDeadlineMs : m_deadlineMs;
+    const int deadline = this->deadline(request.kind);
     QTimer::singleShot(deadline, this, [this, request, state, deadline] {
         if (state->done) return;
         state->done = true;

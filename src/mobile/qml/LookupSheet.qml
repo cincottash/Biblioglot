@@ -212,6 +212,27 @@ Drawer {
                 color: sheet.theme.muted
             }
             BusyIndicator { visible: sheet.r.loading === true; running: visible; Layout.alignment: Qt.AlignHCenter }
+            // Explain This Sentence waiting for Gemini (as on the desktop): the seconds, and after a while that Google is
+            // slow (a busy model keeps a question about 35 s before answering it; the owner's report, 2026-12-09).
+            Label {
+                id: waiting
+                objectName: "lookupWaiting"
+                property int secs: 0
+                Layout.fillWidth: true
+                visible: sheet.r.loading === true && sheet.r.explain === true && secs >= 3
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.Wrap
+                text: qsTr("Asking Gemini… %1 s").arg(secs) + (secs >= 10 ? "\n" + qsTr("Google is busy right now: an answer can take up to a minute.") : "")
+                font.pixelSize: sheet.theme.small
+                color: sheet.theme.muted
+                Timer {
+                    interval: 1000
+                    repeat: true
+                    running: sheet.r.loading === true && sheet.r.explain === true
+                    onRunningChanged: waiting.secs = 0
+                    onTriggered: waiting.secs += 1
+                }
+            }
             Label {
                 Layout.fillWidth: true
                 visible: (sheet.r.translation || "").length > 0
