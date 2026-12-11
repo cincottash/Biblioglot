@@ -62,6 +62,25 @@ namespace {
 
 const char* kDirections[4] = {"recognize", "recall", "definition", "cloze"};
 
+// The Word List's orders: the Sort box's entry and its two directions, ascending and descending (the owner's request,
+// 2026-12-10: "just make the asc/desc a toggle so we can cut the drop down options in half"). An order with one
+// direction has the same key three times. The keys are the settings' (wordListSort), as before.
+struct SortOrder {
+    const char* box;
+    const char* up;
+    const char* down;
+};
+constexpr SortOrder kSortOrders[] = {{"recent", "recent", "recent"},      {"newest", "oldest", "newest"},
+                                     {"az", "az", "za"},                  {"meaning", "meaning", "meaning-za"},
+                                     {"book", "book", "book-reverse"},    {"lookups", "lookups-least", "lookups"},
+                                     {"starred", "starred", "starred"}};
+const SortOrder* sortOrderOf(const QString& key)
+{
+    for (const SortOrder& o : kSortOrders)
+        if (key == QLatin1String(o.up) || key == QLatin1String(o.down)) return &o;
+    return nullptr;
+}
+
 // The Word List's other meanings (the owner's request, 2026-12-08: "the ability to show multiple meanings in the
 // wordlist page, some sort of dropdown to see alternate meanings"): a small "+2 ▾" button at the right of the Meaning
 // cell, opening the word's meanings to choose from. The same button in the Page cell opens every place the word was
@@ -443,6 +462,7 @@ void PracticeView::setTheme(const Theme& t)
     m_beside->setIcon(icons::icon("collapse", t.fg));   // as the panel's Restore
     m_prevPage->setIcon(icons::icon("chevronLeft", t.fg));
     m_nextPage->setIcon(icons::icon("chevronRight", t.fg));
+    showListSort();   // the direction's arrow in the theme's color
     sizeCardButtons();   // another theme, another font: the card's buttons one width again
 }
 
@@ -1354,13 +1374,18 @@ QWidget* PracticeView::buildList()
     m_listSort = new QComboBox;
     m_listSort->setProperty("testId", "wordListSort");
     m_listSort->setToolTip(tr("The order of the words (also: click a column's heading)"));
+    // Each order once; its direction is the arrow beside it (kSortOrders).
     for (const auto& [key, label] : std::initializer_list<std::pair<const char*, QString>>{
-             {"recent", tr("Recently Looked Up")}, {"newest", tr("Newest First")}, {"oldest", tr("Oldest First")},
-             {"az", tr("A to Z")}, {"za", tr("Z to A")}, {"meaning", tr("Meaning A to Z")}, {"meaning-za", tr("Meaning Z to A")},
-             {"book", tr("Book Order")}, {"book-reverse", tr("Book Order, Last First")}, {"lookups", tr("Most Looked Up")},
-             {"lookups-least", tr("Least Looked Up")}, {"starred", tr("Starred First")}})
+             {"recent", tr("Recently Looked Up")}, {"newest", tr("Date Added")}, {"az", tr("Word")}, {"meaning", tr("Meaning")},
+             {"book", tr("Book Order")}, {"lookups", tr("Times Looked Up")}, {"starred", tr("Starred First")}})
         m_listSort->addItem(label, QString::fromLatin1(key));
-    m_listSort->setCurrentIndex(qMax(0, m_listSort->findData(m_settings.wordListSort)));
+    m_listSortDirection = new QToolButton;
+    m_listSortDirection->setObjectName(QStringLiteral("Icon"));
+    m_listSortDirection->setProperty("testId", "wordListSortDirection");
+    m_listSortDirection->setFixedSize(30, 30);
+    m_listSortDirection->setIconSize(QSize(16, 16));
+    m_listSortDirection->setCursor(Qt::PointingHandCursor);
+    m_listSortDirection->setFocusPolicy(Qt::NoFocus);
     auto* countLine = new QHBoxLayout;
     countLine->setSpacing(8);
     countLine->addWidget(m_listCount, 1);
@@ -1368,7 +1393,9 @@ QWidget* PracticeView::buildList()
     sortLabel->setObjectName(QStringLiteral("Muted"));
     countLine->addWidget(sortLabel);
     countLine->addWidget(m_listSort);
+    countLine->addWidget(m_listSortDirection);
     lay->addLayout(countLine);
+    showListSort();
     // The words with no meaning yet, and a way to find theirs (the owner's report, 2026-12-08: "some of the meanings in
     // my word list are still empty"); while it runs, how far it got and Stop.
     m_findMeanings = wrapLabel("wordListFindMeanings", "Muted");
@@ -1381,7 +1408,13 @@ QWidget* PracticeView::buildList()
         if (link == QLatin1String("find")) findMissingMeanings();
         else if (link == QLatin1String("stop")) stopFindingMeanings();
     });
+    // Another order: in its usual direction (the box's key); the arrow: the other direction of the same order.
     connect(m_listSort, &QComboBox::currentIndexChanged, this, [this] { setListSort(m_listSort->currentData().toString()); });
+    connect(m_listSortDirection, &QToolButton::clicked, this, [this] {
+        const SortOrder* o = sortOrderOf(m_settings.wordListSort);
+        if (!o || qstrcmp(o->up, o->down) == 0) return;
+        setListSort(QString::fromLatin1(m_settings.wordListSort == QLatin1String(o->up) ? o->down : o->up));
+    });
     // A heading: its order; the same heading again, the other way round.
     m_list->header()->setSectionsClickable(true);
     m_list->header()->setSortIndicatorShown(true);
@@ -1576,9 +1609,13 @@ QMenu* PracticeView::wordMenu(QTreeWidgetItem* it)
     change->setToolTip(tr("Type a meaning, or choose one from your Word List, the dictionaries or the translation engines."));
     QAction* copy = add(tr("Copy"), "wordCopy");
     menu->addSeparator();
-    // The words selected, practised on their own or kept in a deck (the owner's request, 2026-12-10).
-    QAction* practiceThese = add(n > 1 ? tr("Practice These %1 Words").arg(n) : tr("Practice This Word"), "wordPracticeThese");
-    connect(practiceThese, &QAction::triggered, this, [this] { practiceWords(selectedWordIds()); });
+    // The words selected, practised on their own or kept in a deck (the owner's request, 2026-12-10). Practised only
+    // when two or more are selected (the owner's rule, 2026-12-10: "The 'practice this word' option should not exist,
+    // only 'practice these words'").
+    if (n > 1) {
+        QAction* practiceThese = add(tr("Practice These %1 Words").arg(n), "wordPracticeThese");
+        connect(practiceThese, &QAction::triggered, this, [this] { practiceWords(selectedWordIds()); });
+    }
     QMenu* toDeck = addToDeckMenu(menu);
     toDeck->setTitle(n > 1 ? tr("Add %1 Words to Deck").arg(n) : tr("Add to Deck"));
     toDeck->menuAction()->setProperty("testId", "wordAddToDeck");
@@ -1783,15 +1820,31 @@ QMenu* PracticeView::decksMenu()
         note->setEnabled(false);
         menu->addSeparator();
     }
-    QAction* practice = menu->addAction(n ? tr("Practice Selected Words (%1)").arg(n) : tr("Practice Selected Words"));
+    // Two or more words (one word alone isn't practised: the owner's rule, 2026-12-10).
+    QAction* practice = menu->addAction(n > 1 ? tr("Practice Selected Words (%1)").arg(n) : tr("Practice Selected Words (2 or More)"));
     practice->setProperty("testId", "decksPractice");
-    practice->setToolTip(tr("Flashcards of only these words, now; Save as Deck… on the Practice page keeps them"));
-    practice->setEnabled(n > 0);
+    practice->setToolTip(n > 1 ? tr("Flashcards of only these words, now; Save as Deck… on the Practice page keeps them")
+                               : tr("Select two or more words (Ctrl+Click or Shift+Click) to practice them"));
+    practice->setEnabled(n > 1);
     connect(practice, &QAction::triggered, this, [this] { practiceWords(selectedWordIds()); });
     QMenu* add = addToDeckMenu(menu);
     add->setTitle(n ? tr("Add Selected Words to Deck (%1)").arg(n) : tr("Add Selected Words to Deck"));
     add->menuAction()->setProperty("testId", "decksAdd");
     menu->addMenu(add);
+    // Every deck practised from here too, a deck just made included (the owner's request, 2026-12-10: "after I make a
+    // deck from this menu, I want to be able to start practicing it from this same menu").
+    if (const QList<core::Deck> decks = m_log->decks(); !decks.isEmpty()) {
+        auto* practiceDeckMenu = new QMenu(tr("Practice a Deck"), menu);
+        practiceDeckMenu->menuAction()->setProperty("testId", "decksPracticeAny");
+        for (const core::Deck& d : decks) {
+            QAction* a = practiceDeckMenu->addAction(tr("%1 (%2)").arg(d.name).arg(d.words));
+            a->setProperty("testId", "deckPracticeChoice");
+            a->setProperty("deckId", d.id);
+            a->setEnabled(d.words > 0);
+            connect(a, &QAction::triggered, this, [this, id = d.id] { practiceDeck(id); });
+        }
+        menu->addMenu(practiceDeckMenu);
+    }
     if (const int deck = shownDeck()) {
         const core::Deck d = m_log->deck(deck);
         menu->addSeparator();
@@ -1900,8 +1953,8 @@ void PracticeView::deleteShownDeck()
 void PracticeView::practiceWords(const QList<int>& ids)
 {
     // Practice Selected Words: only these, now. Words From says "Words Chosen (N)" until another choice; Save as Deck…
-    // keeps them.
-    if (ids.isEmpty()) return;
+    // keeps them. Two or more: one word alone isn't practised.
+    if (ids.size() < 2) return;
     m_chosenWords = ids;
     showStart();
     {
@@ -2224,17 +2277,41 @@ void PracticeView::fillList()
 
 void PracticeView::setListSort(const QString& key)
 {
-    if (m_listSort->findData(key) < 0) return;
-    {
-        const QSignalBlocker b(m_listSort);
-        m_listSort->setCurrentIndex(m_listSort->findData(key));
-    }
+    if (!sortOrderOf(key)) return;
     if (m_settings.wordListSort != key) {
         m_settings.wordListSort = key;
         emit settingsChanged();
     }
+    showListSort();
     m_listPage = 0;   // another order: from its first page
     fillList();
+}
+
+void PracticeView::showListSort()
+{
+    // The Sort box on the order, the arrow on its direction (with what a click turns it to).
+    if (!m_listSort || !m_listSortDirection) return;   // not made yet
+    const QString key = m_settings.wordListSort;
+    const SortOrder* o = sortOrderOf(key);
+    {
+        const QSignalBlocker b(m_listSort);
+        m_listSort->setCurrentIndex(qMax(0, o ? m_listSort->findData(QString::fromLatin1(o->box)) : 0));
+    }
+    const bool both = o && qstrcmp(o->up, o->down) != 0;
+    const bool up = !both || key == QLatin1String(o->up);
+    auto label = [this](const QString& k) {
+        static const QHash<QString, const char*> labels{
+            {"recent", QT_TR_NOOP("Recently Looked Up")}, {"newest", QT_TR_NOOP("Newest First")}, {"oldest", QT_TR_NOOP("Oldest First")},
+            {"az", QT_TR_NOOP("A to Z")}, {"za", QT_TR_NOOP("Z to A")}, {"meaning", QT_TR_NOOP("Meaning A to Z")},
+            {"meaning-za", QT_TR_NOOP("Meaning Z to A")}, {"book", QT_TR_NOOP("Book Order")},
+            {"book-reverse", QT_TR_NOOP("Book Order, Last First")}, {"lookups", QT_TR_NOOP("Most Looked Up")},
+            {"lookups-least", QT_TR_NOOP("Least Looked Up")}, {"starred", QT_TR_NOOP("Starred First")}};
+        return tr(labels.value(k, ""));
+    };
+    m_listSortDirection->setIcon(icons::icon(up ? "sortUp" : "sortDown", m_theme.fg));
+    m_listSortDirection->setEnabled(both && m_listSort->isEnabled());
+    m_listSortDirection->setToolTip(both ? tr("%1: click for %2").arg(label(key), label(QString::fromLatin1(up ? o->down : o->up)))
+                                         : tr("This order goes one way only"));
 }
 
 QString PracticeView::listSort() const { return m_settings.wordListSort; }
@@ -2244,12 +2321,8 @@ void PracticeView::sortListEntries()
     // This Page: always the order on the page (the words are few, and read in that order).
     const bool thisPage = m_listBook->currentData().toInt() == kThisPage;
     const QString key = thisPage ? QStringLiteral("book") : m_settings.wordListSort;
-    {
-        // The other Practice (the full window's or the panel's) may have changed it.
-        const QSignalBlocker b(m_listSort);
-        m_listSort->setCurrentIndex(qMax(0, m_listSort->findData(m_settings.wordListSort)));
-    }
     m_listSort->setEnabled(!thisPage);
+    showListSort();   // the other Practice (the full window's or the panel's) may have changed it
     m_listSort->setToolTip(thisPage ? tr("This Page lists its words in the order they are on the page.")
                                     : tr("The order of the words (also: click a column's heading)"));
     // The heading's arrow on the column the order goes by (none for the orders no column shows).
@@ -2429,8 +2502,10 @@ void PracticeView::fillBookChoices(QComboBox* box, bool thisPage)
     const bool chosen = box != m_listBook && !m_chosenWords.isEmpty();
     if (!decks.isEmpty() || chosen) box->insertSeparator(box->count());
     if (chosen) {
-        box->addItem(tr("Words Chosen (%1)").arg(m_chosenWords.size()), kChosenWords);
-        box->setItemData(box->count() - 1, tr("The words chosen in the Word List (Practice Selected Words)"), Qt::ToolTipRole);
+        // "Words Highlighted": the owner's word for the rows selected in the Word List (2026-12-10: "it should say 'words
+        // highlighted' instead of 'words chosen'").
+        box->addItem(tr("Words Highlighted (%1)").arg(m_chosenWords.size()), kChosenWords);
+        box->setItemData(box->count() - 1, tr("The words highlighted in the Word List (Practice Selected Words)"), Qt::ToolTipRole);
     }
     for (const core::Deck& d : decks) addBook(tr("Deck: %1 (%2)").arg(d.name).arg(d.words), kDeckBase - d.id);
     int want = keep;

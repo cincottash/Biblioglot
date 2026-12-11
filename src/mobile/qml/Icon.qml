@@ -44,6 +44,9 @@ Item {
         // Open and closed (drawn: the phone's fonts lack ▾ and ▴, which showed as boxes, 2026-11-29).
         "chevronDown": "M6 9l6 6 6-6",
         "chevronUp": "M6 15l6-6 6 6",
+        // An order's direction (the Word List's Sort): up, ascending (A to Z); down, descending (Z to A).
+        "sortUp": "M12 19V5M6.5 10.5L12 5l5.5 5.5",
+        "sortDown": "M12 5v14M6.5 13.5L12 19l5.5-5.5",
         "chevronLeft": "M14.5 6l-6 6 6 6",
         "chevronRight": "M9.5 6l6 6-6 6",
         // A padlock, shut or open: the statistics cards locked in place, or free to move.

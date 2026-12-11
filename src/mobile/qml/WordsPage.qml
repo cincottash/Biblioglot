@@ -41,6 +41,25 @@ Page {
         tab = 0
         app.practiceWords(ids)
     }
+    // The deck words were just added to: practised from the Word List at once (the owner's request, 2026-12-10, as on
+    // the desktop: "after I make a deck from this menu, I want to be able to start practicing it from this same menu").
+    property int addedDeck: 0
+    property string addedText: ""
+    function addChosenToDeck(deckId) {
+        app.addToDeck(deckId, chosen)
+        chosen = []
+        const d = app.decks().find(function(x) { return x.id === deckId })
+        addedDeck = d ? deckId : 0
+        addedText = d ? qsTr("Added to %1 (%2)").arg(d.name).arg(d.words) : ""
+    }
+    function practiceAddedDeck() {
+        const id = addedDeck
+        addedDeck = 0
+        app.setOption("practiceBook", -1000 - id)
+        tab = 0
+        app.startPractice()
+    }
+    onChosenChanged: if (chosen.length > 0) addedDeck = 0
 
     // ---- The card's animations (Practice > Animations, as on the desktop): a picture of the card before, the change
     // made under it, a picture after, then drawn turning from one to the other (CardTurn: the page turns' styles).
@@ -435,8 +454,7 @@ Page {
                 width: ListView.view.width
                 text: qsTr("%1 (%2)").arg(deckRow.modelData.name).arg(deckRow.modelData.words)
                 onClicked: {
-                    words.app.addToDeck(deckRow.modelData.id, words.chosen)
-                    words.chosen = []
+                    words.addChosenToDeck(deckRow.modelData.id)
                     deckPicker.close()
                 }
             }
@@ -490,7 +508,7 @@ Page {
             else if (mode === "save") ok = words.app.saveChosenAsDeck(name) > 0
             else {
                 const id = words.app.createDeck(name)
-                if (id > 0) { words.app.addToDeck(id, words.chosen); words.chosen = []; ok = true }
+                if (id > 0) { words.addChosenToDeck(id); ok = true }
             }
             if (ok) close()
             else taken.visible = true
@@ -1232,19 +1250,80 @@ Page {
                             onClicked: deckDelete.open()
                         }
                     }
-                    ComboBox {
-                        objectName: "wordSort"
+                    // Words just added to a deck: that deck practised from here.
+                    RowLayout {
+                        objectName: "deckAddedRow"
                         Layout.fillWidth: true
-                        textRole: "label"
-                        valueRole: "key"
-                        model: [{"key": "recent", "label": qsTr("Recently Looked Up")}, {"key": "newest", "label": qsTr("Newest First")},
-                                {"key": "oldest", "label": qsTr("Oldest First")}, {"key": "az", "label": qsTr("A to Z")},
-                                {"key": "za", "label": qsTr("Z to A")}, {"key": "meaning", "label": qsTr("Meaning A to Z")},
-                                {"key": "meaning-za", "label": qsTr("Meaning Z to A")}, {"key": "book", "label": qsTr("Book Order")},
-                                {"key": "book-reverse", "label": qsTr("Book Order, Last First")}, {"key": "lookups", "label": qsTr("Most Looked Up")},
-                                {"key": "lookups-least", "label": qsTr("Least Looked Up")}, {"key": "starred", "label": qsTr("Starred First")}]
-                        Component.onCompleted: currentIndex = Math.max(0, indexOfValue(words.app.options.wordListSort))
-                        onActivated: words.app.setOption("wordListSort", currentValue)
+                        visible: words.addedDeck > 0
+                        spacing: 4
+                        Label {
+                            objectName: "deckAddedText"
+                            Layout.fillWidth: true
+                            text: words.addedText
+                            elide: Text.ElideRight
+                            font.pixelSize: 13
+                            color: words.theme.muted
+                        }
+                        Button {
+                            objectName: "deckAddedPractice"
+                            flat: true
+                            text: qsTr("Practice It")
+                            onClicked: words.practiceAddedDeck()
+                        }
+                        Button {
+                            objectName: "deckAddedClose"
+                            flat: true
+                            text: qsTr("Close")
+                            onClicked: words.addedDeck = 0
+                        }
+                    }
+                    // The order once each, and its direction as an arrow beside it (the owner's request, 2026-12-10, as on
+                    // the desktop: "just make the asc/desc a toggle so we can cut the drop down options in half").
+                    RowLayout {
+                        id: sortRow
+                        objectName: "wordSortRow"
+                        Layout.fillWidth: true
+                        spacing: 4
+                        // {box: the entry, up: ascending key, down: descending key}; one direction: the same key.
+                        readonly property var orders: [
+                            {"box": "recent", "up": "recent", "down": "recent", "label": qsTr("Recently Looked Up")},
+                            {"box": "newest", "up": "oldest", "down": "newest", "label": qsTr("Date Added")},
+                            {"box": "az", "up": "az", "down": "za", "label": qsTr("Word")},
+                            {"box": "meaning", "up": "meaning", "down": "meaning-za", "label": qsTr("Meaning")},
+                            {"box": "book", "up": "book", "down": "book-reverse", "label": qsTr("Book Order")},
+                            {"box": "lookups", "up": "lookups-least", "down": "lookups", "label": qsTr("Times Looked Up")},
+                            {"box": "starred", "up": "starred", "down": "starred", "label": qsTr("Starred First")}]
+                        readonly property string key: words.app.options.wordListSort || "recent"
+                        readonly property int at: {
+                            for (let i = 0; i < orders.length; ++i)
+                                if (orders[i].up === key || orders[i].down === key) return i
+                            return 0
+                        }
+                        // Plain strings (a var holding the entry didn't always follow `at`, 2026-12-10).
+                        readonly property string up: orders[at].up
+                        readonly property string down: orders[at].down
+                        readonly property bool both: up !== down
+                        // The box follows the order kept (the arrow, the desktop by sync), also after a choice in it.
+                        onAtChanged: sortBox.currentIndex = at
+                        ComboBox {
+                            id: sortBox
+                            objectName: "wordSort"
+                            Layout.fillWidth: true
+                            textRole: "label"
+                            valueRole: "box"
+                            model: sortRow.orders
+                            Component.onCompleted: currentIndex = sortRow.at
+                            onActivated: (index) => words.app.setOption("wordListSort", sortRow.orders[index].box)
+                        }
+                        IconButton {
+                            objectName: "wordSortDirection"
+                            theme: words.theme
+                            enabled: sortRow.both
+                            opacity: enabled ? 1 : 0.35
+                            iconName: !sortRow.both || sortRow.key === sortRow.up ? "sortUp" : "sortDown"
+                            text: sortRow.key === sortRow.up ? qsTr("Ascending") : qsTr("Descending")
+                            onClicked: words.app.setOption("wordListSort", sortRow.key === sortRow.up ? sortRow.down : sortRow.up)
+                        }
                     }
                 }
                 // The words with no meaning yet, and Find Missing Meanings (as on the desktop): while it runs, how
@@ -1604,7 +1683,9 @@ Page {
                 Label {
                     objectName: "chosenCount"
                     Layout.fillWidth: true
-                    text: qsTr("%1 Selected").arg(words.chosen.length)
+                    // One word alone isn't practised (the owner's rule, 2026-12-10): Practice shows from two.
+                    text: words.chosen.length === 1 ? qsTr("1 Selected: select another to practice them")
+                                                    : qsTr("%1 Selected").arg(words.chosen.length)
                     font.pixelSize: 13
                     color: words.theme.muted
                     elide: Text.ElideRight
@@ -1612,7 +1693,7 @@ Page {
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 2
-                    Button { objectName: "chosenPractice"; flat: true; text: qsTr("Practice"); onClicked: words.practiceChosen() }
+                    Button { objectName: "chosenPractice"; flat: true; visible: words.chosen.length > 1; text: qsTr("Practice"); onClicked: words.practiceChosen() }
                     Button { objectName: "chosenAdd"; flat: true; text: qsTr("Add to Deck"); onClicked: deckPicker.open() }
                     Button {
                         objectName: "chosenRemove"
