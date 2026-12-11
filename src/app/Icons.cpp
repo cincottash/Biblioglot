@@ -29,6 +29,9 @@ const QHash<QString, QString>& shapes()
         // buttons side by side aren't mistaken for each other (the owner's report, 2026-11-25).
         {"expand", "<path d='M14 4h6v6M20 4l-6.5 6.5M10 20H4v-6M4 20l6.5-6.5'/>"},
         {"collapse", "<path d='M20 4l-6.5 6.5M13.5 5v5.5H19M4 20l6.5-6.5M10.5 19v-5.5H5'/>"},
+        // An order's direction (the Word List's Sort): up, ascending (A to Z); down, descending (Z to A).
+        {"sortUp", "<path d='M12 19V5M6.5 10.5L12 5l5.5 5.5'/>"},
+        {"sortDown", "<path d='M12 5v14M6.5 13.5L12 19l5.5-5.5'/>"},
         {"chevronLeft", "<path d='M14.5 6l-6 6 6 6'/>"},
         {"chevronRight", "<path d='M9.5 6l6 6-6 6'/>"},
         {"close", "<path d='M6 6l12 12M18 6L6 18'/>"},

@@ -221,8 +221,9 @@ Each section below has a short summary; click **More…** under it for the detai
   below it (‹ 1 2 3 … ›; the mouse wheel turns them too). Search, and **Export…** a file Anki can import.
   Double-click a word to see it in the book; right-click it for everything else: Go to Word, Places, Meanings,
   Dictionary, Change Meaning, Copy, Star, Start Over and Delete. **Sort** them by when you looked them up or added
-  them, A to Z or Z to A, meaning, book order, how often you looked them up or starred first (or click a column's
-  heading, and again for the other way round). Drag a column's border to change its width.
+  them, the word, its meaning, book order, how often you looked them up or starred first; the arrow beside it turns
+  the order the other way round (or click a column's heading, and again for the other way). Drag a column's border to
+  change its width.
 - **A word's meanings:** a word with other meanings has a **+N ▾** button in its Meaning cell (on the phone, under
   its meaning) listing them all; pick one to show it instead. **Change Meaning…** (right-click, or double-click the
   meaning) lets you type your own or take one from your Word List, the offline dictionary, the offline translator,
@@ -233,8 +234,8 @@ Each section below has a short summary; click **More…** under it for the detai
   one to go there. Its **Page** cell has a **+N ▾** button too, for the other places in every book (on the phone,
   after its book and page). Places travel with sync, so the phone's lookups are on the computer too.
 - **Decks:** select words in the Word List (Ctrl+Click or Shift+Click; on the phone, hold a word), then **Decks ▾**
-  (or right-click) ▸ **Practice Selected Words** to practise only them now (**Save as Deck…** on the practice page
-  keeps them), or **Add Selected Words to Deck** to keep them in a deck with a name. Decks are listed in **Words
+  (or right-click) ▸ **Practice Selected Words** to practise only them now, two or more (**Save as Deck…** on the
+  practice page keeps them), or **Add Selected Words to Deck** to keep them in a deck with a name. Decks are listed in **Words
   From** and in the Word List's book box, where a deck can be practised, lose words, be renamed or deleted (its words
   stay). Decks sync between your devices, with the words in them.
 - **One word however you read it:** "los tobillos" and "tobillo" are one word, and so are a verb's forms, filed

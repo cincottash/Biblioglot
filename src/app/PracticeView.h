@@ -257,7 +257,9 @@ private:
     mutable QList<int> m_naturalWidths;           // naturalColumnWidths(), until the list or its font changes
     mutable QString m_naturalFont;
     bool m_fittingColumns = false;
-    QComboBox* m_listSort = nullptr;
+    QComboBox* m_listSort = nullptr;                    // the order (each once)
+    class QToolButton* m_listSortDirection = nullptr;   // its direction: up (ascending) or down
+    void showListSort();                                // both on the order in the settings
     void updatePageNumbers();
     class QToolButton* m_prevPage = nullptr;
     class QToolButton* m_nextPage = nullptr;

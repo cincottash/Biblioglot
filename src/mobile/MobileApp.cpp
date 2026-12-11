@@ -2885,7 +2885,7 @@ QVariantList MobileApp::wordBooks() const
     });
     // Then the words chosen for practice and the decks (the owner's request, 2026-12-10, as on the desktop).
     if (!m_chosenWords.isEmpty())
-        out << QVariantMap{{QStringLiteral("id"), kChosenWords}, {QStringLiteral("title"), tr("Words Chosen (%1)").arg(m_chosenWords.size())}};
+        out << QVariantMap{{QStringLiteral("id"), kChosenWords}, {QStringLiteral("title"), tr("Words Highlighted (%1)").arg(m_chosenWords.size())}};
     for (const core::Deck& d : m_words->decks())
         out << QVariantMap{{QStringLiteral("id"), kDeckBase - d.id}, {QStringLiteral("title"), tr("Deck: %1 (%2)").arg(d.name).arg(d.words)}};
     return out;
@@ -2956,9 +2956,10 @@ void MobileApp::removeFromDeck(int deckId, const QVariantList& wordIds)
 
 bool MobileApp::practiceWords(const QVariantList& wordIds)
 {
-    // Only these words, now (Words From: "Words Chosen (N)" until another choice; Save as Deck keeps them).
+    // Only these words, now (Words From: "Words Chosen (N)" until another choice; Save as Deck keeps them). Two or more:
+    // one word alone isn't practised (the owner's rule, 2026-12-10, as on the desktop).
     const QList<int> ids = idsFrom(wordIds);
-    if (ids.isEmpty()) return false;
+    if (ids.size() < 2) return false;
     m_chosenWords = ids;
     m_practiceBook = kChosenWords;
     emit optionsChanged();
