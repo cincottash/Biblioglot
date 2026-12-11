@@ -586,6 +586,12 @@ public:
     // Every place the word was looked up or highlighted, the latest first: {where, sentence, here (its book is in the
     // library), times}; and going to one of them (by its index in that list).
     Q_INVOKABLE QVariantList wordPlaces(int id) const;
+    // Word Details (the owner's request, 2026-12-11, as on the desktop): everything about one word on one page:
+    // {id, text, lemma, about (part of speech · language), meaning, edited, others, definition, note, userNote, starred,
+    // lookups, added, lastSeen, decks, booksCount, notAsked, places: [{index (showWordPlace), book, where, sentence (HTML,
+    // the word in bold), hasSentence, meaning, pos, translation, asked, here (its book on this phone)}], ownSentence,
+    // ownTranslation, ownMeaning (the sentence saved with it when it is no place's)}; empty when the word is gone.
+    Q_INVOKABLE QVariantMap wordDetails(int id) const;
     Q_INVOKABLE void showWordPlace(int id, int index);
     // One of the word's other meanings ({alternatives} in words()) shown instead, kept over later lookups.
     Q_INVOKABLE bool chooseWordMeaning(int id, const QString& meaning);

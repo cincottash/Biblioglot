@@ -1574,4 +1574,32 @@ bool WordLog::exportTsv(const QString& path, int bookId, QString* error) const
     return true;
 }
 
+QString sentenceWithWordHtml(const QString& sentence, const QStringList& forms)
+{
+    const QString s = sentence.simplified();
+    QList<QPair<int, int>> hits;
+    for (const QString& form : forms) {
+        const QString f = form.simplified();
+        if (f.isEmpty()) continue;
+        // The whole word only ("casa", not inside "casada"), any capitals.
+        const QRegularExpression re(QStringLiteral("(?<!\\w)%1(?!\\w)").arg(QRegularExpression::escape(f)),
+                                    QRegularExpression::CaseInsensitiveOption | QRegularExpression::UseUnicodePropertiesOption);
+        QRegularExpressionMatchIterator it = re.globalMatch(s);
+        while (it.hasNext()) {
+            const QRegularExpressionMatch m = it.next();
+            hits << qMakePair(int(m.capturedStart()), int(m.capturedEnd()));
+        }
+        if (!hits.isEmpty()) break;   // the word as read first; its dictionary form only when that isn't there
+    }
+    std::sort(hits.begin(), hits.end());
+    QString out;
+    int at = 0;
+    for (const auto& [a, b] : std::as_const(hits)) {
+        if (a < at) continue;
+        out += s.mid(at, a - at).toHtmlEscaped() + QStringLiteral("<b>") + s.mid(a, b - a).toHtmlEscaped() + QStringLiteral("</b>");
+        at = b;
+    }
+    return out + s.mid(at).toHtmlEscaped();
+}
+
 }  // namespace core

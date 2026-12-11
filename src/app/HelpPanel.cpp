@@ -246,6 +246,8 @@ QString HelpPanel::html() const
              "card or type the answer, and the order."),
           tr("<b>Word List:</b> %1: search, sort, change a meaning, Show in Book, and <b>Export…</b> for Anki.")
               .arg(link(QStringLiteral("word-list"), tr("Open the Word List"))),
+          tr("<b>Word Details:</b> right-click a word > Word Details…: its meanings and every sentence it was read in, "
+             "with what it means in each, on one page."),
           tr("<b>Decks:</b> select words in the Word List (Ctrl+Click for several), then <b>Decks ▾</b>: practice only "
              "them now (two or more), or keep them in a deck, then chosen in <b>Words From</b>."),
           tr("<b>Redefine in Context…</b> (under the Word List): each word's meaning in every sentence it was read in, from "
