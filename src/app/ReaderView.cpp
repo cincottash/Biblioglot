@@ -1538,14 +1538,17 @@ void ReaderView::onTranslated(int id, const core::TranslationResult& r, const QS
     // A lookup goes to the word log only when chosen (Practice > Add Looked-Up Words): by default the Word List is
     // what was highlighted (the owner's choice, 2026-11-26), with the place it was seen.
     if (!r.isEmpty() && m_lookupKind != core::TranslationRequest::Kind::Explain && m_words && m_bookId && m_settings.practiceLookups) {
-        m_words->record(r, wordPlace(m_lookupSpine, m_lookupStart, m_lookupEnd, m_lookupSentence));
+        const int id = m_words->record(r, wordPlace(m_lookupSpine, m_lookupStart, m_lookupEnd, m_lookupSentence));
         emit wordLogged();
+        if (id > 0) emit wordSaved(id);
     } else if (!r.isEmpty() && m_lookupKind == core::TranslationRequest::Kind::Lookup && m_words && m_bookId) {
         // Not added to the Word List, but counted when the word is there (Looked Up; the owner's report, 2026-12-07),
         // with its place.
-        if (m_words->countLookup(r, languageCode(), QDateTime::currentDateTimeUtc(),
-                                 wordPlace(m_lookupSpine, m_lookupStart, m_lookupEnd, m_lookupSentence)))
+        if (const int id = m_words->countLookup(r, languageCode(), QDateTime::currentDateTimeUtc(),
+                                                wordPlace(m_lookupSpine, m_lookupStart, m_lookupEnd, m_lookupSentence))) {
             emit wordLogged();
+            emit wordSaved(id);
+        }
     }
 }
 
@@ -1633,7 +1636,10 @@ int ReaderView::markHighlightedWord(const QString& highlighted, int spine, int s
     meaning.text = text;
     // Highlighted from its lookup: a new entry counts that lookup (one already there counted it when looked up).
     const int id = m_words->mark(meaning, wordPlace(spine, start, end, core::contextAround(sentence, text)), QDateTime::currentDateTimeUtc(), fromLookup);
-    if (id) emit wordLogged();
+    if (id) {
+        emit wordLogged();
+        emit wordSaved(id);
+    }
     return id;
 }
 

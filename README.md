@@ -211,6 +211,10 @@ Each section below has a short summary; click **More…** under it for the detai
   own sentence, unless you chose it, and each place keeps its sentence's translation. **Try 20 Words** shows the before
   and after without changing anything; a run copies the library first, can stop and go on later (or by itself after
   Google's daily free limit renews), and **Undo Last Run** puts the words back.
+  - New words are defined the same way by themselves, a few seconds after they join the Word List (**Define New Words
+    in Context** in **Settings ▸ Translation**, on unless switched off; it needs a Gemini key).
+  - **Remove Unused Meanings…** takes away the meanings a word had before that none of its sentences uses, once all
+    its sentences were asked. The meaning shown stays, the words are listed first, and **Undo Last Run** puts them back.
 
   ![A flashcard with its answer shown](.github/readme/practice.png)
 - **Word List:** every word with its meaning, book and page, in pages as long as the list has room for, numbered

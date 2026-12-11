@@ -163,6 +163,9 @@ public:
     void showContextDialog();
     class ContextDialog* contextDialog() const { return m_contextDialog; }
     core::ContextMeanings* contextPass() const { return m_context; }
+    // A word saved (a highlight, a lookup, the Translate tool): defined in context a moment later when Define New Words
+    // in Context is on (Settings > Translation) and a Gemini key is saved.
+    void defineInContext(int wordId);
     // File > Import Kindle Highlights…: ile empty asks for one. The dialog stays open with the result.
     void importKindle(const QString& file = QString());
     class KindleImportDialog* kindleDialog() const;
@@ -188,6 +191,7 @@ public:
     class RecentlyDeletedDialog* recentlyDeleted() const;
 
 private:
+    core::ContextMeanings* contextPassMade();   // made the first time (one for the window), with the key saved now
     void onSynced(const core::sync::MergeResult& r);
     void notesCameBack();
     QString bookTitle(int id, const QString& fallback) const;

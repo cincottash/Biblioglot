@@ -224,6 +224,7 @@ private:
     QCheckBox* m_auto;
     QCheckBox* m_saveHighlights;   // highlighted words join the Word List
     QCheckBox* m_saveLookups;      // looked-up words join it too
+    QCheckBox* m_defineInContext;  // new words defined in context with Gemini Flash
 
     struct PackRow {
         QString language;

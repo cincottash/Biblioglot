@@ -23,6 +23,9 @@ public:
     void startTrial();
     void startRun();
     void undoLastRun();
+    // Remove Unused Meanings…: the words that would lose meanings shown first (the table), then asked; a copy of the
+    // library and an undo list first (Undo Last Run puts them back).
+    void removeUnused();
     QString lastUndoFile() const; // the newest undo list not undone yet (empty: none)
     QTreeWidget* changes() const { return m_table; }
 
@@ -43,4 +46,6 @@ private:
     QPushButton* m_start;
     QPushButton* m_stop;
     QPushButton* m_undo;
+    QPushButton* m_unused;
+    bool m_showingUnused = false;   // the table lists the meanings to take away, not a run's changes
 };

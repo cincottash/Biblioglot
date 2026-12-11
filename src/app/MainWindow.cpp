@@ -173,6 +173,7 @@ MainWindow::MainWindow(Settings& settings, core::Library* library, bool interact
         connect(v, &PracticeView::speakRequested, m_reader, &ReaderView::speak);
         connect(v, &PracticeView::translationSettingsRequested, this, [this] { showSettings(SettingsDialog::TranslationTab); });
         connect(v, &PracticeView::contextRequested, this, &MainWindow::showContextDialog);
+        connect(v, &PracticeView::wordSaved, this, &MainWindow::defineInContext);
         // Each flashcard gone through counts in Statistics (Flashcards Gone Through).
         connect(v, &PracticeView::cardGoneThrough, this, [this] { core::ReadingLog(m_library).addPractised(QDate::currentDate()); });
     }
@@ -372,6 +373,7 @@ MainWindow::MainWindow(Settings& settings, core::Library* library, bool interact
     m_placeSyncTimer->setInterval(kPlaceSyncMs);
     connect(m_placeSyncTimer, &QTimer::timeout, this, &MainWindow::syncIfAutomatic);
     connect(m_reader, &ReaderView::placeSaved, m_placeSyncTimer, qOverload<>(&QTimer::start));
+    connect(m_reader, &ReaderView::wordSaved, this, &MainWindow::defineInContext);
     // Back after a while away (reading on the phone, say): a sync at once, and a later place read elsewhere meanwhile is
     // gone to, as when the book opens.
     connect(qApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
@@ -1567,11 +1569,34 @@ void MainWindow::previewTheme(const QString& key)
 
 SettingsDialog* MainWindow::settingsDialog() const { return m_settingsDialog.data(); }
 
-void MainWindow::showContextDialog()
+core::ContextMeanings* MainWindow::contextPassMade()
 {
     // One run for the whole window (it goes on while its window is closed); the key as saved now.
-    if (!m_context) m_context = new core::ContextMeanings(m_words.get(), m_library, this);
+    if (!m_context) {
+        m_context = new core::ContextMeanings(m_words.get(), m_library, this);
+        m_context->setAutoFolder(appdata::folder());
+        // New words defined by themselves: the Word Lists and flashcards show their meanings (the window, when open,
+        // says so too).
+        connect(m_context, &core::ContextMeanings::finished, this, [this] {
+            if (!m_context->isAuto()) return;
+            m_practice->refresh();
+            m_practiceSide->refresh();
+        });
+    }
     m_context->setKey(core::secrets::read(QStringLiteral("gemini-api-key")));
+    return m_context;
+}
+
+void MainWindow::defineInContext(int wordId)
+{
+    if (!m_settings.defineInContext || wordId <= 0 || !m_words) return;
+    core::ContextMeanings* pass = contextPassMade();
+    if (pass->hasKey()) pass->defineSoon(wordId);
+}
+
+void MainWindow::showContextDialog()
+{
+    contextPassMade();
     if (!m_contextDialog) {
         m_contextDialog = new ContextDialog(m_context, appdata::folder(), m_interactive, this);
         if (!m_interactive) m_contextDialog->setAttribute(Qt::WA_DontShowOnScreen);   // tests: never on the screen

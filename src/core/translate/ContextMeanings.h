@@ -9,6 +9,11 @@
 // the meaning in its own sentence (the one its flashcard shows), unless it was chosen by hand.
 // Asked sentences are marked (a place's "ctx", the word's context_checked), so a run can stop and go on later, and run
 // again for new words. Each word is written at once, the way it was going to an undo file first.
+// New words are defined in context by themselves (the owner's choice, 2026-12-10: "should newly highlighted words be
+// defined in context automatically from now on?" "yes"): defineSoon() waits a moment for the words saved after it, then
+// asks them together. Remove Unused Meanings (the owner's choice, the same day, for the meanings a word had before its
+// sentences were asked: "old wrong meanings stay as other meanings ... a cleanup?" "yes") takes away the other meanings
+// none of a word's asked sentences uses, once all of them were asked.
 #pragma once
 
 #include <QDateTime>
@@ -70,9 +75,33 @@ public:
     };
     // What is left to ask: each word with a sentence not asked yet, the Word List's order (the newest first). A place
     // whose book isn't here, or whose place isn't in its text, is left out (counted in unreadable()). `limit` words at
-    // most (-1: all).
-    QList<Word> collect(int limit = -1);
+    // most (-1: all); `only`: these words only (none: every word).
+    QList<Word> collect(int limit = -1, const QSet<int>& only = {});
     int unreadable() const { return m_unreadable; }
+
+    // New words, defined in context by themselves: each word saved (a highlight, a lookup) waits kAutoDelayMs for the
+    // ones saved after it, then they are asked together, as a run asks (after a run going on, or Google's daily
+    // allowance renewed). Without a key nothing is asked. Their undo list is the day's context-auto-undo-<day>.jsonl in
+    // `folder` (no copy of the library for a few words; Undo Last Run is for the runs started by hand).
+    static constexpr int kAutoDelayMs = 20000;
+    void setAutoFolder(const QString& folder) { m_autoFolder = folder; }
+    void defineSoon(int wordId);
+    bool isAuto() const { return m_auto; }
+    int waitingWords() const { return int(m_pending.size()); }
+    static void setAutoDelayForTests(int ms) { s_autoDelayMs = ms; }
+
+    // Remove Unused Meanings: the other meanings of each word whose sentences were all asked that none of them uses
+    // (the meaning shown always stays). A word whose meaning was chosen by hand and whose own sentence is no place's is
+    // left as it is (the meaning in its own sentence isn't known then).
+    struct Unused {
+        int wordId = 0;
+        QString word, shown;
+        QStringList before, after, removed;   // its other meanings now, the ones it keeps, the ones taken away
+    };
+    QList<Unused> unusedMeanings();
+    // Takes them away (not while a run goes on): the library copied first to `backupFile`, each word as it was to
+    // `undoFile` (Undo Last Run puts them back). Returns how many words changed; -1: the copy failed (nothing changed).
+    int removeUnused(const QList<Unused>& words, const QString& undoFile, const QString& backupFile);
 
     // A run over everything left, or a trial: kTrialWords words (the ten with the most sentences, then the newest),
     // asked but written nowhere (changes() says what would change). One at a time.
@@ -131,7 +160,10 @@ private:
         int tries = 0;
         bool simple = false;   // without the answer's shape and the thinking level (a model that refuses them)
     };
-    bool begin(QList<Word> words, bool trial);
+    bool begin(QList<Word> words, bool trial, bool automatic = false);
+    void runWaiting();
+    bool backUp(const QString& file);
+    QString undoFileNow() const;
     void askNext();
     void send(Question q);
     void answered(const Question& q, const QJsonObject& answer);
@@ -143,7 +175,10 @@ private:
     Library* m_library;
     QNetworkAccessManager* m_net;
     QTimer* m_resume;
-    QString m_key, m_undoFile, m_backupFile;
+    QTimer* m_soon;            // the new words saved, asked after a moment
+    QSet<int> m_pending;       // the new words waiting
+    bool m_auto = false;       // the run (or the one waiting for the daily allowance) is of new words
+    QString m_key, m_undoFile, m_backupFile, m_autoFolder;
     QUrl m_base;
     QList<Question> m_queue;
     int m_onTheWay = 0;
@@ -156,6 +191,7 @@ private:
     QString m_status;
     QList<Change> m_changes;
     static inline int s_retryMs = 5000;
+    static inline int s_autoDelayMs = kAutoDelayMs;
 };
 
 }  // namespace core

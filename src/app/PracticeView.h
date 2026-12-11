@@ -193,6 +193,7 @@ public:
 
 signals:
     void contextRequested();      // Redefine in Context… (the main window's ContextDialog)
+    void wordSaved(int wordId);   // a word added from the Translate tool: defined in context soon
     void backRequested();
     void besideBookRequested();   // the full window's Show Beside the Book
     void showInBookRequested(int bookId, const QString& cfi, int spine, int start, int end);

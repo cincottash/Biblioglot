@@ -351,17 +351,66 @@ Page {
         title: qsTr("Redefine in Context")
         readonly property var c: words.app ? words.app.contextPass : ({})
         standardButtons: (c.left || 0) > 0 ? Dialog.Cancel | Dialog.Ok : Dialog.Close
-        contentItem: Label {
-            objectName: "contextAskText"
-            wrapMode: Text.Wrap
-            color: words.theme.fg
-            text: (contextAsk.c.left || 0) <= 0
-                  ? qsTr("Every word is defined in context already.")
-                  : qsTr("%1, %2: each sentence goes to Gemini Flash, which says what the word means in it. A meaning a word doesn't have yet is added to its meanings. A copy of the library is kept first.")
-                        .arg(contextAsk.c.left === 1 ? qsTr("1 word") : qsTr("%1 words").arg(contextAsk.c.left))
-                        .arg(contextAsk.c.sentences === 1 ? qsTr("1 sentence") : qsTr("%1 sentences").arg(contextAsk.c.sentences || 0))
+        contentItem: ColumnLayout {
+            spacing: 8
+            Label {
+                objectName: "contextAskText"
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                color: words.theme.fg
+                text: (contextAsk.c.left || 0) <= 0
+                      ? qsTr("Every word is defined in context already.")
+                      : qsTr("%1, %2: each sentence goes to Gemini Flash, which says what the word means in it. A meaning a word doesn't have yet is added to its meanings. A copy of the library is kept first.")
+                            .arg(contextAsk.c.left === 1 ? qsTr("1 word") : qsTr("%1 words").arg(contextAsk.c.left))
+                            .arg(contextAsk.c.sentences === 1 ? qsTr("1 sentence") : qsTr("%1 sentences").arg(contextAsk.c.sentences || 0))
+            }
+            // The meanings a word had before its sentences were asked that none of them uses (the owner's choice,
+            // 2026-12-10): what would go is shown first, then asked.
+            Button {
+                objectName: "contextUnused"
+                flat: true
+                text: qsTr("Remove Unused Meanings…")
+                onClicked: {
+                    unusedAsk.found = words.app.unusedMeanings()
+                    contextAsk.close()
+                    unusedAsk.open()
+                }
+            }
+            Button {
+                objectName: "contextUndo"
+                flat: true
+                visible: contextAsk.c.canUndo === true
+                text: qsTr("Undo Last Run")
+                onClicked: {
+                    words.app.undoContextRun()   // its result in the Word List's line under the buttons
+                    contextAsk.close()
+                }
+            }
         }
         onAccepted: words.app.startContextPass()
+    }
+    // Remove Unused Meanings: how many and a few of them, asked before anything goes.
+    Dialog {
+        id: unusedAsk
+        objectName: "unusedAsk"
+        anchors.centerIn: parent
+        width: parent.width - 32
+        modal: true
+        title: qsTr("Remove Unused Meanings")
+        property var found: ({})
+        standardButtons: (found.words || 0) > 0 ? Dialog.Cancel | Dialog.Ok : Dialog.Close
+        contentItem: Label {
+            objectName: "unusedAskText"
+            wrapMode: Text.Wrap
+            color: words.theme.fg
+            text: (unusedAsk.found.words || 0) <= 0
+                  ? qsTr("No word has a meaning its sentences don't use. Only words whose sentences were all asked are looked at.")
+                  : qsTr("Take away %1 from %2? The meaning shown stays. A copy of the library is kept first; Undo Last Run puts them back.\n\n%3")
+                        .arg(unusedAsk.found.meanings === 1 ? qsTr("1 meaning") : qsTr("%1 meanings").arg(unusedAsk.found.meanings))
+                        .arg(unusedAsk.found.words === 1 ? qsTr("1 word") : qsTr("%1 words").arg(unusedAsk.found.words))
+                        .arg(unusedAsk.found.examples || "")
+        }
+        onAccepted: words.app.removeUnusedMeanings()   // its result in the Word List's line under the buttons
     }
     // Add to Deck: the decks, with how many words each has, and New Deck… (named, then the words go in).
     Dialog {
@@ -1250,7 +1299,9 @@ Page {
                     Label {
                         objectName: "contextStatus"
                         Layout.fillWidth: true
-                        text: contextRow.running ? qsTr("Defining in context: %1 of %2 words").arg(contextRow.c.done || 0).arg(contextRow.c.total || 0)
+                        text: contextRow.running ? (contextRow.c.automatic === true
+                                                    ? qsTr("Defining new words in context: %1 of %2").arg(contextRow.c.done || 0).arg(contextRow.c.total || 0)
+                                                    : qsTr("Defining in context: %1 of %2 words").arg(contextRow.c.done || 0).arg(contextRow.c.total || 0))
                                                  : (contextRow.c.status || "")
                         visible: text !== ""
                         wrapMode: Text.Wrap

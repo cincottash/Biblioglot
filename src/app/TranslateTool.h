@@ -56,7 +56,7 @@ public:
 
 signals:
     void speakRequested(const QString& text, const QString& language);
-    void wordAdded();
+    void wordAdded(int wordId);
 
 protected:
     void showEvent(QShowEvent* e) override;

@@ -184,6 +184,7 @@ void SettingsDialog::reject()
         s.translateOnSelect = b.translateOnSelect;
         s.practiceHighlights = b.practiceHighlights;
         s.practiceLookups = b.practiceLookups;
+        s.defineInContext = b.defineInContext;
         s.offlineBooks = b.offlineBooks;
         s.useGemini = b.useGemini;
         s.geminiModel = b.geminiModel;
@@ -576,6 +577,13 @@ QWidget* SettingsDialog::buildTranslationTab()
     m_saveLookups->setToolTip(tr("Off: only highlighted words are saved for practice. On: every word or passage translated is saved too."));
     m_saveLookups->setProperty("testId", "practiceLookups");
     lay->addWidget(m_saveLookups);
+    // The new words defined as Redefine in Context does (the owner's choice, 2026-12-10), with Gemini Flash: on even
+    // when Gemini only explains sentences, since it asks in the background, never while a pop-up waits.
+    m_defineInContext = new QCheckBox(tr("Define New Words in Context"));
+    m_defineInContext->setToolTip(tr("A few seconds after a word joins the Word List, Gemini Flash says what it means in its "
+                                     "sentence, as Redefine in Context does. Needs a Gemini key."));
+    m_defineInContext->setProperty("testId", "defineInContext");
+    lay->addWidget(m_defineInContext);
 
     // At the bottom, after every engine is described (the owner's request, 2026-11-25: not in the middle of Gemini's
     // section). A book is let back online by opening it and clearing the box (no button empties the whole list).
@@ -631,6 +639,10 @@ QWidget* SettingsDialog::buildTranslationTab()
         m_settings.practiceLookups = on;
         emit translationChanged();
     });
+    connect(m_defineInContext, &QCheckBox::toggled, this, [this](bool on) {
+        m_settings.defineInContext = on;
+        emit translationChanged();
+    });
     connect(m_model, &QComboBox::currentTextChanged, this, [this](const QString& t) {
         const QString v = t.trimmed() == QLatin1String(core::GeminiProvider::kDefaultModel) ? QString() : t.trimmed();
         if (v == m_settings.geminiModel) return;
@@ -649,9 +661,10 @@ QWidget* SettingsDialog::buildTranslationTab()
 void SettingsDialog::refreshTranslation()
 {
     const QSignalBlocker b1(m_useGemini), b2(m_useLm), b3(m_auto), b5(m_model), b6(m_geminiWait), b7(m_lmWait),
-        b8(m_geminiExplainOnly), b9(m_saveHighlights), b10(m_saveLookups);
+        b8(m_geminiExplainOnly), b9(m_saveHighlights), b10(m_saveLookups), b11(m_defineInContext);
     m_saveHighlights->setChecked(m_settings.practiceHighlights);
     m_saveLookups->setChecked(m_settings.practiceLookups);
+    m_defineInContext->setChecked(m_settings.defineInContext);
     fillOrder();   // the settings put back (Cancel) or changed elsewhere
     m_geminiWait->setValue(m_settings.geminiWaitMs / 1000.0);
     m_lmWait->setValue(m_settings.lmStudioWaitMs / 1000.0);
