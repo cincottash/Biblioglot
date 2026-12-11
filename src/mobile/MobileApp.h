@@ -9,6 +9,7 @@
 #include "core/services/BookSearch.h"
 #include "core/practice/Session.h"
 #include "core/position/Position.h"
+#include "core/translate/ContextMeanings.h"
 #include "core/translate/Translation.h"
 
 #include <QAbstractListModel>
@@ -544,10 +545,18 @@ public:
     // Redefine in Context (core::ContextMeanings, as on the desktop: the owner's request, 2026-12-10): {running, status,
     // done, total (words), left, sentences (what countContextPass found)}. A run copies the library first and keeps an
     // undo list in the app's folder.
+    // Also: automatic (the run is of new words, Define New Words in Context), canUndo (an undo list not undone yet).
     QVariantMap contextPass() const;
     Q_INVOKABLE void countContextPass();
     Q_INVOKABLE bool startContextPass();
     Q_INVOKABLE void stopContextPass();
+    // Remove Unused Meanings: {words, meanings, examples (a few "word: meanings" lines)} of what would be taken away,
+    // then taking it away (a copy of the library and an undo list first); Undo Last Run puts the words back.
+    Q_INVOKABLE QVariantMap unusedMeanings();
+    Q_INVOKABLE int removeUnusedMeanings();
+    Q_INVOKABLE int undoContextRun();
+    // A word saved: defined in context a moment later (Settings: Define New Words in Context, with a Gemini key).
+    void defineInContext(int wordId);
     // Practice (flashcards, the same cards and schedule as the desktop)
     QVariantMap practice() const;
     Q_INVOKABLE void refreshPractice();   // the counts on the start screen
@@ -738,6 +747,9 @@ private:
     core::ContextMeanings* m_context = nullptr;         // Redefine in Context
     int m_contextLeft = -1, m_contextSentences = 0;     // what is left (-1: not counted)
     void ensureContextPass();
+    QString lastContextUndo() const;                   // the newest undo list not undone yet (empty: none)
+    QList<core::ContextMeanings::Unused> m_unused;     // what unusedMeanings() found
+    QString m_contextNote;                             // what Remove Unused Meanings or Undo Last Run did
     BookListModel* m_model = nullptr;
     core::BookEngine* m_engine;
     core::Importer* m_importer;

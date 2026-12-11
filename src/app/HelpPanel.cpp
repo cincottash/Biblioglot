@@ -249,7 +249,9 @@ QString HelpPanel::html() const
           tr("<b>Decks:</b> select words in the Word List (Ctrl+Click for several), then <b>Decks ▾</b>: practice only "
              "them now, or keep them in a deck, then chosen in <b>Words From</b>."),
           tr("<b>Redefine in Context…</b> (under the Word List): each word's meaning in every sentence it was read in, from "
-             "Gemini Flash; new meanings are added. Try 20 Words first: nothing is changed."),
+             "Gemini Flash; new meanings are added. Try 20 Words first: nothing is changed. New words are defined by "
+             "themselves a few seconds after they join (Settings ▸ Translation: Define New Words in Context). "
+             "<b>Remove Unused Meanings…</b> takes away the meanings none of a word's sentences uses."),
           tr("<b>Cards:</b> click the card to turn it, left of it for the card before, right of it for the next."),
           tr("<b>Statistics:</b> %1: time read, days in a row, words and reviews.").arg(link(QStringLiteral("statistics"), tr("Open Statistics")))});
 

@@ -309,7 +309,10 @@ PracticeView::PracticeView(core::WordLog* log, Settings& settings, QWidget* pare
     m_translateTool = new TranslateTool(m_settings);
     m_translateTool->setWordLog(m_log);
     connect(m_translateTool, &TranslateTool::speakRequested, this, &PracticeView::speakRequested);
-    connect(m_translateTool, &TranslateTool::wordAdded, this, [this] { m_listDirty = true; });
+    connect(m_translateTool, &TranslateTool::wordAdded, this, [this](int id) {
+        m_listDirty = true;
+        emit wordSaved(id);
+    });
     m_pages->addWidget(m_translateTool);
     lay->addWidget(m_pages, 1);
 

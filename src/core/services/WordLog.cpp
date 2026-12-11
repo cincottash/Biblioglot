@@ -529,20 +529,24 @@ int WordLog::save(const TranslationResult& r, const WordPlace& place, const QDat
 
     int found = 0;
     bool wasEdited = false, hasMeaning = false;
-    q.prepare(QStringLiteral("SELECT id, edited, translation FROM words WHERE language=? AND word_key=?"));
+    // A meaning chosen by hand, or found in context (Redefine in Context: the word's own sentence or a place asked),
+    // isn't replaced by a lookup's answer. `edited` itself stays for the meanings chosen by hand.
+    const QString kept = QStringLiteral("(w.edited<>0 OR COALESCE(w.context_checked, '')<>'' OR COALESCE(w.places, '') LIKE '%\"ctx\":\"_%')");
+    q.prepare(QStringLiteral("SELECT id, %1, translation FROM words w WHERE language=? AND word_key=?").arg(kept));
     q.addBindValue(bindable(language));
     q.addBindValue(bindable(key));
     bool hit = q.exec() && q.next();
     if (!hit && !lookup && !passage) {
         // Highlighted again: the entry of the same word as read, whatever dictionary form a lookup gave it.
-        q.prepare(QStringLiteral("SELECT id, edited, translation FROM words WHERE language=? AND text=? AND passage=0 ORDER BY last_seen DESC LIMIT 1"));
+        q.prepare(QStringLiteral("SELECT id, %1, translation FROM words w WHERE language=? AND text=? AND passage=0 ORDER BY last_seen DESC LIMIT 1")
+                      .arg(kept));
         q.addBindValue(bindable(language));
         q.addBindValue(bindable(text));
         hit = q.exec() && q.next();
     }
     if (!hit && !match.isEmpty()) {
         // The same word read another way ("los tobillos", "tobillo", "Tobillos"): its entry.
-        q.prepare(QStringLiteral("SELECT w.id, w.edited, w.translation FROM word_norms n JOIN words w ON w.id=n.word_id "
+        q.prepare(QStringLiteral("SELECT w.id, %1, w.translation FROM word_norms n JOIN words w ON w.id=n.word_id ").arg(kept) + QStringLiteral(
                                  "WHERE n.language=? AND n.norm=? AND w.passage=0 ORDER BY w.lookups DESC, w.id ASC LIMIT 1"));
         q.addBindValue(bindable(language));
         q.addBindValue(bindable(match));
@@ -661,7 +665,7 @@ bool WordLog::fillMeaning(int wordId, const TranslationResult& r, bool countsAsL
 {
     if (!isOpen() || wordId <= 0 || r.translation.trimmed().isEmpty()) return false;
     const WordEntry w = word(wordId);
-    if (w.id == 0 || w.edited) return false;
+    if (w.id == 0 || w.edited || !w.contextChecked.isEmpty()) return false;   // chosen by hand, or found in context
     QSqlQuery q(QSqlDatabase::database(m_connection));
     q.prepare(QStringLiteral("UPDATE words SET translation=?, alternatives=?, part_of_speech=?, definition=?, note=?, lookups=lookups+%1, "
                              "sentence_translation=CASE WHEN ?='' THEN sentence_translation ELSE ? END, meaning_language=? WHERE id=?")
@@ -1066,16 +1070,18 @@ bool WordLog::applyContext(int wordId, const ContextUpdate& u, const QString& un
     w.prepare(QStringLiteral("UPDATE words SET translation=CASE WHEN ?='' THEN translation ELSE ? END, alternatives=?, "
                              "part_of_speech=CASE WHEN ?='' THEN part_of_speech ELSE ? END, "
                              "sentence_translation=CASE WHEN ?='' THEN sentence_translation ELSE ? END, "
-                             "context_checked=CASE WHEN ?='' THEN context_checked ELSE ? END, edited=1, places=? WHERE id=?"));
-    w.addBindValue(u.translation);
-    w.addBindValue(u.translation);
+                             "context_checked=CASE WHEN ?='' THEN context_checked ELSE ? END, places=? WHERE id=?"));
+    // An empty value means unchanged: bound as '' (a null QString would be SQL's NULL, and the NOT NULL columns would
+    // fail the whole update, as a word with only new places did before 2026-12-10).
+    w.addBindValue(bindable(u.translation));
+    w.addBindValue(bindable(u.translation));
     w.addBindValue(QString::fromUtf8(QJsonDocument(QJsonArray::fromStringList(alternatives)).toJson(QJsonDocument::Compact)));
-    w.addBindValue(u.partOfSpeech);
-    w.addBindValue(u.partOfSpeech);
-    w.addBindValue(u.sentenceTranslation);
-    w.addBindValue(u.sentenceTranslation);
-    w.addBindValue(u.checked);
-    w.addBindValue(u.checked);
+    w.addBindValue(bindable(u.partOfSpeech));
+    w.addBindValue(bindable(u.partOfSpeech));
+    w.addBindValue(bindable(u.sentenceTranslation));
+    w.addBindValue(bindable(u.sentenceTranslation));
+    w.addBindValue(bindable(u.checked));
+    w.addBindValue(bindable(u.checked));
     w.addBindValue(placesJson(list));
     w.addBindValue(wordId);
     return w.exec() && w.numRowsAffected() == 1;

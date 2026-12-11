@@ -153,7 +153,10 @@ struct Settings {
     bool practiceHighlights = true;   // highlighted words (up to 4) join the word log, without a lookup
     // Looked-up words join the word log too (off: only highlights do, the owner's choice of 2026-11-26).
     bool practiceLookups = false;
-    int practiceNewPerDay = 20;       // no longer offered (every card is practised); kept so old files still read
+    // Each word saved to the word log is asked of Gemini Flash with its sentence a moment later (Redefine in Context for
+    // the new words; the owner's choice, 2026-12-10). Nothing without a Gemini key.
+    bool defineInContext = true;
+    int practiceNewPerDay = 20;      // no longer offered (every card is practised); kept so old files still read
     QString practiceOrder = QStringLiteral("random");   // random, alphabetical, newest, oldest, book
     // How long a word or passage waits for Gemini, and for LM Studio, before the next engine answers (ms; 0: as
     // long as it takes). Settings > Translation.

@@ -100,6 +100,14 @@ Page {
                 checked: settings.app.options.practiceLookups === true
                 onToggled: settings.app.setOption("practiceLookups", checked)
             }
+            // New words defined as Redefine in Context does, a moment after they join (the owner's choice, 2026-12-10).
+            Switch {
+                objectName: "defineInContext"
+                text: qsTr("Define New Words in Context")
+                checked: settings.app.options.defineInContext === true
+                onToggled: settings.app.setOption("defineInContext", checked)
+            }
+            Note { text: qsTr("A few seconds after a word joins the Word List, Gemini Flash says what it means in its sentence. Needs a Gemini key.") }
             // The theme: one line with the current one, folded by default; a tap opens every theme (the owner's
             // request, 2026-11-27: the whole list was in the way of the settings below it).
             ItemDelegate {

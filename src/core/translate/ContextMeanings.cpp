@@ -26,6 +26,7 @@
 #include <algorithm>
 #include <map>
 #include <memory>
+#include <utility>
 
 namespace core {
 
@@ -45,16 +46,104 @@ QString fold(const QString& s) { return s.simplified().toCaseFolded(); }
 }  // namespace
 
 ContextMeanings::ContextMeanings(WordLog* words, Library* library, QObject* parent)
-    : QObject(parent), m_words(words), m_library(library), m_net(new QNetworkAccessManager(this)), m_resume(new QTimer(this))
+    : QObject(parent), m_words(words), m_library(library), m_net(new QNetworkAccessManager(this)), m_resume(new QTimer(this)),
+      m_soon(new QTimer(this))
 {
     m_base = ai::localOverride("FREEREADER_GEMINI_URL");
     if (!m_base.isValid()) m_base = QUrl(QStringLiteral("https://generativelanguage.googleapis.com"));
     m_resume->setSingleShot(true);
     connect(m_resume, &QTimer::timeout, this, [this] {
-        // The daily allowance renewed: on with what was left.
+        // The daily allowance renewed: on with what was left (the new words waiting, or the whole run).
         m_resumesAt = {};
-        start();
+        if (m_auto) runWaiting();
+        else start();
     });
+    m_soon->setSingleShot(true);
+    connect(m_soon, &QTimer::timeout, this, &ContextMeanings::runWaiting);
+}
+
+void ContextMeanings::defineSoon(int wordId)
+{
+    if (wordId <= 0) return;
+    m_pending.insert(wordId);
+    // Saved again before the moment is over: the moment starts again (the words of a page asked together).
+    if (!m_running && !m_resume->isActive()) m_soon->start(s_autoDelayMs);
+}
+
+void ContextMeanings::runWaiting()
+{
+    if (m_running || m_resume->isActive() || m_pending.isEmpty()) return;   // after the run, or the allowance renewed
+    if (m_key.isEmpty()) {
+        m_pending.clear();
+        return;
+    }
+    const QSet<int> ids = std::exchange(m_pending, {});
+    const QList<Word> words = collect(-1, ids);
+    if (!words.isEmpty()) begin(words, false, true);
+}
+
+QString ContextMeanings::undoFileNow() const
+{
+    if (!m_auto) return m_undoFile;
+    if (m_autoFolder.isEmpty()) return {};
+    return m_autoFolder + QStringLiteral("/context-auto-undo-%1.jsonl").arg(QDate::currentDate().toString(QStringLiteral("yyyyMMdd")));
+}
+
+bool ContextMeanings::backUp(const QString& file)
+{
+    // SQLite's own copy of the whole library (never over a file there).
+    if (file.isEmpty() || QFileInfo::exists(file)) return true;
+    QSqlQuery v(QSqlDatabase::database(m_library ? m_library->connectionName() : QString()));
+    v.prepare(QStringLiteral("VACUUM INTO ?"));
+    v.addBindValue(file);
+    return v.exec();
+}
+
+QList<ContextMeanings::Unused> ContextMeanings::unusedMeanings()
+{
+    QList<Unused> out;
+    if (!m_words || !m_words->isOpen()) return out;
+    // Only words with nothing left to ask: a sentence not asked yet may use a meaning.
+    QSet<int> left;
+    for (const Word& w : collect()) left.insert(w.id);
+    for (const WordEntry& e : m_words->words()) {
+        if (e.passage || e.alternatives.isEmpty() || left.contains(e.id)) continue;
+        const QList<WordSeenAt> places = m_words->places(e.id);
+        bool asked = !e.contextChecked.isEmpty(), ownIsPlace = false;
+        QSet<QString> used;
+        for (const WordSeenAt& p : places) {
+            if (p.contextChecked.isEmpty()) continue;
+            asked = true;
+            if (!p.meaning.trimmed().isEmpty()) used.insert(fold(p.meaning));
+            if (p.sentence.simplified() == e.sentence.simplified()) ownIsPlace = true;
+        }
+        if (!asked) continue;                            // never asked: its meanings are all it has
+        if (e.edited && !ownIsPlace && !e.sentence.trimmed().isEmpty()) continue;   // its own sentence's meaning unknown
+        Unused u;
+        u.wordId = e.id;
+        u.word = e.text;
+        u.shown = e.translation;
+        u.before = e.alternatives;
+        for (const QString& m : e.alternatives) {
+            if (used.contains(fold(m)) || fold(m) == fold(e.translation)) u.after << m;
+            else u.removed << m;
+        }
+        if (!u.removed.isEmpty()) out << u;
+    }
+    return out;
+}
+
+int ContextMeanings::removeUnused(const QList<Unused>& words, const QString& undoFile, const QString& backupFile)
+{
+    if (m_running || !m_words || words.isEmpty()) return 0;
+    if (!backUp(backupFile)) return -1;
+    int changed = 0;
+    for (const Unused& u : words) {
+        ContextUpdate c;
+        c.alternatives = u.after;   // the meaning shown, its part of speech and its places stay as they are
+        if (m_words->applyContext(u.wordId, c, undoFile)) ++changed;
+    }
+    return changed;
 }
 
 int ContextMeanings::undo(const QString& undoFile)
@@ -70,7 +159,7 @@ QString ContextMeanings::stamp() const
 
 // ---------------------------------------------------------------- what is left
 
-QList<ContextMeanings::Word> ContextMeanings::collect(int limit)
+QList<ContextMeanings::Word> ContextMeanings::collect(int limit, const QSet<int>& only)
 {
     QList<Word> out;
     m_unreadable = 0;
@@ -97,7 +186,14 @@ QList<ContextMeanings::Word> ContextMeanings::collect(int limit)
         if (f == flows.end()) f = flows.emplace(std::make_pair(hash, spine), layout::buildFlow(*b->second, spine, layout::FlowOptions())).first;
         return f->second ? layout::sentenceAt(*f->second, start, qMax(start + 1, end)) : QString();
     };
-    for (const WordEntry& e : m_words->words()) {
+    QList<WordEntry> entries;
+    if (only.isEmpty()) {
+        entries = m_words->words();
+    } else {
+        for (int id : only)
+            if (const WordEntry e = m_words->word(id); e.id > 0) entries << e;
+    }
+    for (const WordEntry& e : std::as_const(entries)) {
         if (e.passage) continue;
         Word w;
         w.id = e.id;
@@ -106,7 +202,7 @@ QList<ContextMeanings::Word> ContextMeanings::collect(int limit)
         w.language = e.language.isEmpty() ? QStringLiteral("es") : e.language;
         w.shown = e.translation;
         w.others = e.alternatives;
-        w.edited = e.edited && !e.contextChecked.isEmpty() ? false : e.edited;   // chosen by hand, not by a run before
+        w.edited = e.edited;   // chosen by hand (a run leaves it as it was)
         auto add = [&w](const QString& text, bool own, const Sentence::At* at) {
             const QString t = text.simplified();
             if (t.isEmpty()) return;
@@ -123,10 +219,15 @@ QList<ContextMeanings::Word> ContextMeanings::collect(int limit)
             w.sentences << s;
         };
         const QList<WordSeenAt> places = m_words->places(e.id);
-        // Its own sentence, unless asked before (on the word, or as one of its places).
-        bool ownAsked = !e.contextChecked.isEmpty();
+        // Its own sentence, unless asked before: as one of its places, or on the word when it is no place's (a word
+        // looked up again has the new place's sentence as its own: asked with that place, so its meaning shown follows).
+        bool ownAsked = false, ownIsPlace = false;
         for (const WordSeenAt& p : places)
-            if (!p.contextChecked.isEmpty() && p.sentence.simplified() == e.sentence.simplified()) ownAsked = true;
+            if (p.sentence.simplified() == e.sentence.simplified()) {
+                ownIsPlace = true;
+                ownAsked = ownAsked || !p.contextChecked.isEmpty();
+            }
+        if (!ownIsPlace && !e.contextChecked.isEmpty()) ownAsked = true;
         if (!ownAsked) add(e.sentence, true, nullptr);
         for (const WordSeenAt& p : places) {
             if (!p.contextChecked.isEmpty()) continue;
@@ -327,7 +428,11 @@ ContextMeanings::Applied ContextMeanings::applied(const Word& w, const QJsonObje
 
 bool ContextMeanings::start()
 {
+    if (m_running) return false;
+    // Everything left: the new words waiting too.
     QList<Word> words = collect();
+    m_pending.clear();
+    m_soon->stop();
     return begin(words, false);
 }
 
@@ -351,11 +456,13 @@ bool ContextMeanings::startTrial(int count)
     return begin(chosen, true);
 }
 
-bool ContextMeanings::begin(QList<Word> words, bool trial)
+bool ContextMeanings::begin(QList<Word> words, bool trial, bool automatic)
 {
     if (m_running) return false;
-    m_changes.clear();
+    m_resume->stop();
+    if (!automatic) m_changes.clear();   // new words: added to what the last run changed
     m_trial = trial;
+    m_auto = automatic;
     m_totalWords = int(words.size());
     m_doneWords = m_doneSentences = m_failedWords = m_failuresInARow = 0;
     m_totalSentences = 0;
@@ -371,16 +478,11 @@ bool ContextMeanings::begin(QList<Word> words, bool trial)
         emit finished(true, m_status);
         return false;
     }
-    // A copy of the whole library before anything changes (once a run; never over a file there).
-    if (!trial && !m_backupFile.isEmpty() && !QFileInfo::exists(m_backupFile) && m_words) {
-        QSqlQuery v(QSqlDatabase::database(m_library ? m_library->connectionName() : QString()));
-        v.prepare(QStringLiteral("VACUUM INTO ?"));
-        v.addBindValue(m_backupFile);
-        if (!v.exec()) {
-            m_status = tr("Couldn't copy the library first, so nothing was changed.");
-            emit finished(false, m_status);
-            return false;
-        }
+    // A copy of the whole library before anything changes (once a run started by hand; never over a file there).
+    if (!trial && !automatic && m_words && !backUp(m_backupFile)) {
+        m_status = tr("Couldn't copy the library first, so nothing was changed.");
+        emit finished(false, m_status);
+        return false;
     }
     // Questions of about kSentencesPerQuestion sentences, each word whole, one language each.
     std::stable_sort(words.begin(), words.end(), [](const Word& a, const Word& b) { return a.language < b.language; });
@@ -400,7 +502,7 @@ bool ContextMeanings::begin(QList<Word> words, bool trial)
     if (!q.words.isEmpty()) m_queue << q;
     m_running = true;
     ++m_runId;
-    m_status = tr("Asking Gemini Flash…");
+    m_status = automatic ? tr("Defining new words in context…") : tr("Asking Gemini Flash…");
     emit progress();
     askNext();
     return true;
@@ -414,6 +516,8 @@ void ContextMeanings::stop()
     ++m_runId;   // what is on its way is dropped
     m_onTheWay = 0;
     m_queue.clear();
+    m_pending.clear();   // the new words waiting too (Start asks them with the others)
+    m_soon->stop();
     end(false, tr("Stopped. Start again to go on with the words left."));
 }
 
@@ -423,6 +527,8 @@ void ContextMeanings::end(bool completed, const QString& why)
     m_status = why;
     emit progress();
     emit finished(completed, why);
+    // New words saved meanwhile: asked after a moment.
+    if (!m_pending.isEmpty() && !m_running && !m_resume->isActive()) m_soon->start(s_autoDelayMs);
 }
 
 void ContextMeanings::askNext()
@@ -434,8 +540,9 @@ void ContextMeanings::askNext()
     if (m_running && m_onTheWay == 0 && m_queue.isEmpty()) {
         auto counted = [](int n, const char* one, const char* many) { return n == 1 ? tr(one) : tr(many).arg(QLocale().toString(n)); };
         const QString done = m_trial ? tr("Trial done: %1 asked. Nothing was changed.").arg(counted(m_doneWords, "1 word", "%1 words"))
-                                     : tr("Done: %1 defined in context, %2.")
-                                           .arg(counted(m_doneWords, "1 word", "%1 words"), counted(m_doneSentences, "1 sentence", "%1 sentences"));
+                             : m_auto ? tr("New words defined in context: %1.").arg(counted(m_doneWords, "1 word", "%1 words"))
+                                      : tr("Done: %1 defined in context, %2.")
+                                            .arg(counted(m_doneWords, "1 word", "%1 words"), counted(m_doneSentences, "1 sentence", "%1 sentences"));
         end(true, m_failedWords > 0 ? done + QLatin1Char(' ') + tr("%1 words got no answer: start again for them.").arg(m_failedWords) : done);
     }
 }
@@ -502,8 +609,14 @@ void ContextMeanings::send(Question q)
         }
         if (status == 429) {
             if (raw.contains("PerDay")) {
-                // The free allowance for today is used up: everything waits for midnight Pacific time.
+                // The free allowance for today is used up: everything waits for midnight Pacific time (new words: with
+                // the ones saved meanwhile).
                 m_queue.prepend(q);
+                if (m_auto) {
+                    for (const Question& waiting : std::as_const(m_queue))
+                        for (const Word& w : waiting.words) m_pending.insert(w.id);
+                    m_queue.clear();
+                }
                 ++m_runId;
                 m_onTheWay = 0;
                 const QDateTime at = nextPacificMidnight(QDateTime::currentDateTimeUtc()).addSecs(120);
@@ -605,9 +718,10 @@ void ContextMeanings::answered(const Question& q, const QJsonObject& answer)
             place.checked = checked;
             u.places << place;
         }
-        if (!m_words->applyContext(w.id, u, m_undoFile)) ++m_failedWords;
+        if (!m_words->applyContext(w.id, u, undoFileNow())) ++m_failedWords;
     }
     m_status = m_trial ? tr("Trying: %1 of %2 words…").arg(m_doneWords).arg(m_totalWords)
+             : m_auto  ? tr("Defining new words in context: %1 of %2…").arg(m_doneWords).arg(m_totalWords)
                        : tr("Defining in context: %1 of %2 words…").arg(m_doneWords).arg(m_totalWords);
     emit progress();
 }

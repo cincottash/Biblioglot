@@ -74,7 +74,11 @@ ContextDialog::ContextDialog(core::ContextMeanings* pass, const QString& folder,
     m_start->setObjectName(QStringLiteral("Primary"));
     m_stop = button(tr("Stop"), "contextStop");
     m_undo = button(tr("Undo Last Run…"), "contextUndo");
-    m_undo->setToolTip(tr("Puts back every word the last run changed, as it was before"));
+    m_undo->setToolTip(tr("Puts back every word the last run (or Remove Unused Meanings) changed, as it was before"));
+    // The meanings a word had before its sentences were asked that none of them uses (the owner's choice, 2026-12-10).
+    m_unused = button(tr("Remove Unused Meanings…"), "contextUnused");
+    m_unused->setToolTip(tr("Takes away the other meanings no sentence of the word uses, for the words whose sentences were "
+                            "all asked. The meaning shown stays. The words are listed first."));
     buttons->addStretch(1);
     QPushButton* close = button(tr("Close"), "contextClose");
     close->setToolTip(tr("A run goes on while Biblioglot is open"));
@@ -83,6 +87,7 @@ ContextDialog::ContextDialog(core::ContextMeanings* pass, const QString& folder,
     connect(m_start, &QPushButton::clicked, this, &ContextDialog::startRun);
     connect(m_stop, &QPushButton::clicked, m_pass, &core::ContextMeanings::stop);
     connect(m_undo, &QPushButton::clicked, this, &ContextDialog::undoLastRun);
+    connect(m_unused, &QPushButton::clicked, this, &ContextDialog::removeUnused);
     connect(close, &QPushButton::clicked, this, &QDialog::accept);
     connect(m_pass, &core::ContextMeanings::progress, this, [this] {
         update();
@@ -132,6 +137,7 @@ void ContextDialog::update()
     m_trial->setEnabled(!running);
     m_start->setEnabled(!running);
     m_undo->setEnabled(!running && !lastUndoFile().isEmpty());
+    m_unused->setEnabled(!running);
     m_bar->setRange(0, qMax(1, m_pass->totalWords()));
     m_bar->setValue(m_pass->doneWords());
     m_bar->setFormat(m_pass->totalWords() ? tr("%1 of %2 words").arg(m_pass->doneWords()).arg(m_pass->totalWords()) : QString());
@@ -143,6 +149,12 @@ void ContextDialog::showChanges()
 {
     // The words changed (a trial: that would change), the latest first.
     const QList<core::ContextMeanings::Change> changes = m_pass->changes();
+    if (m_showingUnused) {
+        // Back from the meanings to take away: a run's changes again.
+        m_showingUnused = false;
+        m_table->setHeaderLabels({tr("Word"), tr("Meanings Before"), tr("Meanings After"), tr("In Its Sentences")});
+        m_table->clear();
+    }
     if (m_table->topLevelItemCount() == int(changes.size())) return;
     m_table->clear();
     for (int i = int(changes.size()) - 1; i >= 0; --i) {
@@ -178,6 +190,58 @@ void ContextDialog::startRun()
     m_table->clear();
     m_pass->start();
     update();
+}
+
+void ContextDialog::removeUnused()
+{
+    if (m_pass->isRunning()) return;
+    m_status->setText(tr("Looking for meanings no sentence uses…"));
+    const QList<core::ContextMeanings::Unused> words = m_pass->unusedMeanings();
+    // The table lists them first: each word's meanings now and after, and the ones taken away.
+    m_showingUnused = true;
+    m_table->clear();
+    m_table->setHeaderLabels({tr("Word"), tr("Meanings Now"), tr("Meanings After"), tr("Taken Away")});
+    int meanings = 0;
+    for (const auto& u : words) {
+        meanings += int(u.removed.size());
+        QStringList now{u.shown}, after{u.shown};
+        now += u.before;
+        after += u.after;
+        auto* it = new QTreeWidgetItem(m_table, {u.word, now.join(QStringLiteral(" · ")), after.join(QStringLiteral(" · ")),
+                                                 u.removed.join(QStringLiteral(" · "))});
+        it->setData(0, Qt::UserRole, u.wordId);
+        for (int col = 1; col < 4; ++col) it->setToolTip(col, it->text(col));
+    }
+    if (words.isEmpty()) {
+        m_status->setText(tr("No word has a meaning its sentences don't use. Only words whose sentences were all asked are "
+                             "looked at."));
+        return;
+    }
+    auto counted = [](int n, const QString& one, const QString& many) { return QStringLiteral("%1 %2").arg(QLocale().toString(n), n == 1 ? one : many); };
+    const QString what = tr("%1 from %2").arg(counted(meanings, tr("meaning"), tr("meanings")), counted(int(words.size()), tr("word"), tr("words")));
+    m_status->setText(tr("Would take away %1 (listed below).").arg(what));
+    if (m_interactive &&
+        QMessageBox::question(this, tr("Remove Unused Meanings"),
+                              tr("Take away %1? A copy of the library is saved first, and each word as it was goes to an undo "
+                                 "list (Undo Last Run).").arg(what)) != QMessageBox::Yes) {
+        m_status->setText(tr("Nothing was taken away."));
+        return;
+    }
+    const QString stamp = QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss"));
+    QDir().mkpath(m_folder);
+    const int n = m_pass->removeUnused(words, QDir(m_folder).filePath(QStringLiteral("context-undo-%1.jsonl").arg(stamp)),
+                                       QDir(m_folder).filePath(QStringLiteral("library-before-cleanup-%1.sqlite").arg(stamp)));
+    if (n < 0) {
+        m_status->setText(tr("Couldn't copy the library first, so nothing was changed."));
+        return;
+    }
+    emit wordsChanged();
+    update();
+    if (n < int(words.size()))
+        m_status->setText(tr("Took away the unused meanings of %1 of %2 words; the others couldn't be changed. Undo Last Run puts "
+                             "them back.").arg(n).arg(words.size()));
+    else
+        m_status->setText(tr("Took away %1. Undo Last Run puts them back.").arg(what));
 }
 
 QString ContextDialog::lastUndoFile() const

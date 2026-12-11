@@ -260,6 +260,7 @@ signals:
     void moreThemesRequested(const QPoint& windowPos);   // below-right corner of the button, window coordinates
     void translationSettingsRequested();
     void wordLogged();
+    void wordSaved(int wordId);   // a word saved to the word log (or a new place of one): defined in context soon
     void recentlyDeletedRequested();   // the Notebook's Recently Deleted
     void placeSaved();   // a new place read or jumped to was saved (the other devices get it soon)
 

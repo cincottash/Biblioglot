@@ -2169,11 +2169,12 @@ void MobileApp::addTranslationToWordList()
     core::WordPlace place;
     place.language = m_translation.value(QStringLiteral("from")).toString();
     place.sentence = m_translation.value(QStringLiteral("text")).toString();
-    if (m_words->record(m_translated, place) > 0) {
+    if (const int id = m_words->record(m_translated, place); id > 0) {
         haptic(QStringLiteral("confirm"));
         m_translation[QStringLiteral("added")] = true;
         emit typedTranslationChanged();
         emit wordsChanged();
+        defineInContext(id);
     }
 }
 
@@ -2278,12 +2279,16 @@ void MobileApp::onTranslated(int id, const core::TranslationResult& r, const QSt
             return place;
         };
         if (m_words && m_bookId && m_settings.practiceLookups) {
-            m_words->record(r, lookedUpAt());
+            const int id = m_words->record(r, lookedUpAt());
             emit wordsChanged();
+            defineInContext(id);
         } else if (m_words && m_bookId && !explaining && !r.translation.isEmpty()) {
             // Not added to the Word List, but counted when the word is there (Looked Up), as on the desktop (the
             // owner's report, 2026-12-07), with its place.
-            if (m_words->countLookup(r, languageCode(), QDateTime::currentDateTimeUtc(), lookedUpAt())) emit wordsChanged();
+            if (const int id = m_words->countLookup(r, languageCode(), QDateTime::currentDateTimeUtc(), lookedUpAt())) {
+                emit wordsChanged();
+                defineInContext(id);
+            }
         }
         if (!explaining && !r.translation.isEmpty()) m_lastLookupResult = r;   // its meaning, if it's highlighted next
     }
@@ -2567,7 +2572,9 @@ void MobileApp::ensureContextPass()
 {
     if (m_context || !m_words) return;
     m_context = new core::ContextMeanings(m_words.get(), m_library.get(), this);
+    m_context->setAutoFolder(m_folder);
     connect(m_context, &core::ContextMeanings::progress, this, [this] {
+        m_contextNote.clear();
         emit contextPassChanged();
         if (!m_context->isTrial()) emit wordsChanged();
     });
@@ -2585,11 +2592,82 @@ QVariantMap MobileApp::contextPass() const
                   {QStringLiteral("left"), m_contextLeft},
                   {QStringLiteral("sentences"), m_contextSentences}};
     if (m_context) {
-        m.insert(QStringLiteral("status"), m_context->status());
+        // What Remove Unused Meanings or Undo Last Run did, until a run says more.
+        m.insert(QStringLiteral("status"), !m_contextNote.isEmpty() && !m_context->isRunning() ? m_contextNote : m_context->status());
         m.insert(QStringLiteral("done"), m_context->doneWords());
         m.insert(QStringLiteral("total"), m_context->totalWords());
+        m.insert(QStringLiteral("automatic"), m_context->isAuto());
     }
+    m.insert(QStringLiteral("canUndo"), !lastContextUndo().isEmpty());
     return m;
+}
+
+void MobileApp::defineInContext(int wordId)
+{
+    // A word saved (a highlight, a lookup, a typed translation): defined in context a moment later (Settings: Define
+    // New Words in Context; the owner's choice, 2026-12-10), when a Gemini key is saved.
+    if (!m_settings.defineInContext || wordId <= 0 || !m_words) return;
+    ensureContextPass();
+    if (!m_context) return;
+    m_context->setKey(core::secrets::read(kGeminiKey));
+    if (m_context->hasKey()) m_context->defineSoon(wordId);
+}
+
+QString MobileApp::lastContextUndo() const
+{
+    const QStringList files = QDir(m_folder).entryList({QStringLiteral("context-undo-*.jsonl")}, QDir::Files, QDir::Name);
+    return files.isEmpty() ? QString() : QDir(m_folder).filePath(files.last());
+}
+
+QVariantMap MobileApp::unusedMeanings()
+{
+    // What Remove Unused Meanings would take away (nothing changed yet): kept for removeUnusedMeanings().
+    ensureContextPass();
+    m_unused.clear();
+    if (!m_context || m_context->isRunning()) return {};
+    m_unused = m_context->unusedMeanings();
+    int meanings = 0;
+    QStringList examples;
+    for (const auto& u : std::as_const(m_unused)) {
+        meanings += int(u.removed.size());
+        if (examples.size() < 5) examples << QStringLiteral("%1: %2").arg(u.word, u.removed.join(QStringLiteral(" · ")));
+    }
+    return {{QStringLiteral("words"), int(m_unused.size())}, {QStringLiteral("meanings"), meanings},
+            {QStringLiteral("examples"), examples.join(QLatin1Char('\n'))}};
+}
+
+int MobileApp::removeUnusedMeanings()
+{
+    if (!m_context || m_context->isRunning() || m_unused.isEmpty()) return 0;
+    const QString stamp = QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss"));
+    const int n = m_context->removeUnused(m_unused, QDir(m_folder).filePath(QStringLiteral("context-undo-%1.jsonl").arg(stamp)),
+                                          QDir(m_folder).filePath(QStringLiteral("library-before-cleanup-%1.sqlite").arg(stamp)));
+    m_unused.clear();
+    if (n > 0) {
+        emit wordsChanged();
+        refreshPractice();
+    }
+    m_contextNote = n < 0   ? tr("Couldn't copy the library first, so nothing was changed.")
+                    : n == 1 ? tr("Unused meanings taken away from 1 word. Undo Last Run puts it back.")
+                             : tr("Unused meanings taken away from %1 words. Undo Last Run puts them back.").arg(n);
+    emit contextPassChanged();
+    return n;
+}
+
+int MobileApp::undoContextRun()
+{
+    // Undo Last Run: every word the last run (or Remove Unused Meanings) changed, as it was; its list kept, renamed.
+    const QString file = lastContextUndo();
+    ensureContextPass();
+    if (file.isEmpty() || !m_context || m_context->isRunning()) return 0;
+    const int n = m_context->undo(file);
+    QFile::rename(file, file + QStringLiteral(".undone"));
+    m_contextLeft = -1;
+    emit wordsChanged();
+    refreshPractice();
+    m_contextNote = n == 1 ? tr("1 word put back as it was.") : tr("%1 words put back as they were.").arg(n);
+    emit contextPassChanged();
+    return n;
 }
 
 void MobileApp::countContextPass()
@@ -3123,6 +3201,7 @@ QVariantMap MobileApp::options() const
             {QStringLiteral("bookOffline"), bookOffline()},
             {QStringLiteral("practiceHighlights"), s.practiceHighlights},
             {QStringLiteral("practiceLookups"), s.practiceLookups},
+            {QStringLiteral("defineInContext"), s.defineInContext},
             {QStringLiteral("practiceTyped"), s.practiceTyped},
             {QStringLiteral("tapSelectsWord"), s.tapSelectsWord},
             {QStringLiteral("lookupSheetPct"), s.lookupSheetPct},
@@ -3320,6 +3399,7 @@ void MobileApp::setOption(const QString& key, const QVariant& value)
         return;
     } else if (key == QLatin1String("practiceHighlights")) s.practiceHighlights = value.toBool();
     else if (key == QLatin1String("practiceLookups")) s.practiceLookups = value.toBool();
+    else if (key == QLatin1String("defineInContext")) s.defineInContext = value.toBool();
     else if (key == QLatin1String("useLmStudio")) s.useLmStudio = value.toBool();
     else if (key == QLatin1String("translationOrder")) {
         s.translationOrder = value.toStringList();
@@ -3896,7 +3976,10 @@ int MobileApp::highlight(QObject* object, const QString& color)
             place.cfi = m_engine->cfiFor(at);
             if (const auto ix = m_engine->index()) place.pageLabel = ix->pageLabel(at);
             place.chapter = chapterTitleAt(at);
-            if (m_words->mark(meaning, place, QDateTime::currentDateTimeUtc(), fromLookup)) emit wordsChanged();
+            if (const int id = m_words->mark(meaning, place, QDateTime::currentDateTimeUtc(), fromLookup)) {
+                emit wordsChanged();
+                defineInContext(id);
+            }
         }
     }
     // A color used (not one tapped again to take a highlight away) moves to the front of the dots.

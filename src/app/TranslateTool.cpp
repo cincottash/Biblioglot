@@ -225,10 +225,10 @@ TranslateTool::TranslateTool(Settings& settings, QWidget* parent) : QWidget(pare
         core::WordPlace place;
         place.language = fromLanguage();
         place.sentence = m_asked;
-        if (m_log->record(m_result, place) > 0) {
+        if (const int id = m_log->record(m_result, place); id > 0) {
             m_add->setText(tr("Added"));
             m_add->setEnabled(false);
-            emit wordAdded();
+            emit wordAdded(id);
         }
     });
 

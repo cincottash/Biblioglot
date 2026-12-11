@@ -49,7 +49,8 @@ Page {
             qsTr("Choose which words (from a book, starred), which kind of card, whether to type the answer, and the order on the start screen."),
             qsTr("Tap a word in the Word List for Show in Book, Change Meaning or Start Over."),
             qsTr("Hold a word in the Word List to select words, then Practice only them or Add to Deck; decks are chosen in Words From."),
-            qsTr("Redefine in Context (in the Word List) asks Gemini Flash what each word means in every sentence it was read in, and adds the new meanings.") ] },
+            qsTr("Redefine in Context (in the Word List) asks Gemini Flash what each word means in every sentence it was read in, and adds the new meanings."),
+            qsTr("New words are defined that way by themselves a few seconds after they join (Settings: Define New Words in Context). Remove Unused Meanings, in the same place, takes away the meanings none of a word's sentences uses; Undo Last Run puts them back.") ] },
         { title: qsTr("Your Notes"), lines: [
             qsTr("Notebook > Export… shares the Notebook (to email, Drive, Keep…) or saves it as Markdown, text, CSV, TSV or JSON."),
             qsTr("Notebook > Import Highlights… brings in a Kindle export (Bookcision's JSON or My Clippings.txt) or a Biblioglot Notebook export. What would come in is shown first."),
