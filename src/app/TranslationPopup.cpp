@@ -277,7 +277,10 @@ void TranslationPopup::setTheme(const Theme& t)
     m_voiceButton->setIcon(icons::icon("tune", t.fg));
     m_rule->setStyleSheet(QStringLiteral("background: %1;").arg(t.line.name()));
     m_grips->setColor(t.muted);
+    colorPopupScrollBar(m_scroll, t.muted);
 }
+
+void TranslationPopup::wheelEvent(QWheelEvent* e) { keepPopupWheel(e, m_scroll); }
 
 void TranslationPopup::setHead(const QString& word, const QString& detail)
 {

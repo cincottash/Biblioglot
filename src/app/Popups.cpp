@@ -71,7 +71,13 @@ NotePopup::NotePopup(QWidget* parent) : QFrame(parent)
     hide();
 }
 
-void NotePopup::setTheme(const Theme& t) { m_grips->setColor(t.muted); }
+void NotePopup::setTheme(const Theme& t)
+{
+    m_grips->setColor(t.muted);
+    colorPopupScrollBar(m_scroll, t.muted);
+}
+
+void NotePopup::wheelEvent(QWheelEvent* e) { keepPopupWheel(e, m_scroll); }
 
 void NotePopup::setChosenSize(const QSize& s) { m_chosen = s.isValid() && !s.isEmpty() ? s : QSize(); }
 

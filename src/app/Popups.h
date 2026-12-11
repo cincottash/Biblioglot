@@ -33,6 +33,7 @@ signals:
 
 protected:
     void keyPressEvent(QKeyEvent*) override;
+    void wheelEvent(QWheelEvent* e) override;   // scrolls the note; never turns the page behind (keepPopupWheel)
 
 private:
     QLabel* m_text;
