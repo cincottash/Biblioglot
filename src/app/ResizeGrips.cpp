@@ -1,9 +1,13 @@
 #include "ResizeGrips.h"
 
+#include <QAbstractScrollArea>
 #include <QContextMenuEvent>
+#include <QCoreApplication>
 #include <QEvent>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QScrollBar>
+#include <QWheelEvent>
 
 // ---------------------------------------------------------------- PanelEdge
 
@@ -213,4 +217,23 @@ bool PopupGrips::eventFilter(QObject* o, QEvent* e)
 {
     if (o == m_popup && (e->type() == QEvent::Resize || e->type() == QEvent::Show || e->type() == QEvent::ChildAdded)) place();
     return QObject::eventFilter(o, e);
+}
+
+// ---------------------------------------------------------------- a pop-up's wheel and scroll bar
+
+void keepPopupWheel(QWheelEvent* e, QAbstractScrollArea* text)
+{
+    // Here when the wheel was over the pop-up's own parts, or its text was at an end and left it: its text scrolls
+    // (nothing at an end), and the event stops at the pop-up.
+    if (text && text->verticalScrollBar()->maximum() > 0 && !(e->modifiers() & Qt::ControlModifier))
+        QCoreApplication::sendEvent(text->verticalScrollBar(), e);
+    e->accept();
+}
+
+void colorPopupScrollBar(QAbstractScrollArea* text, const QColor& handle)
+{
+    if (!text) return;
+    text->verticalScrollBar()->setStyleSheet(
+        QStringLiteral("QScrollBar::handle:vertical { background: %1; } QScrollBar::handle:vertical:hover { background: %2; }")
+            .arg(handle.name(QColor::HexArgb), handle.lighter(130).name(QColor::HexArgb)));
 }

@@ -205,6 +205,8 @@ void DictionaryPopup::setChosenSize(const QSize& s)
     if (isVisible()) place();
 }
 
+void DictionaryPopup::wheelEvent(QWheelEvent* e) { keepPopupWheel(e, m_scroll); }
+
 void DictionaryPopup::setTheme(const Theme& t)
 {
     m_theme = t;
@@ -215,6 +217,7 @@ void DictionaryPopup::setTheme(const Theme& t)
     m_speak->setIcon(icons::icon("speaker", t.fg));
     m_voiceButton->setIcon(icons::icon("tune", t.fg));
     m_grips->setColor(t.muted);
+    colorPopupScrollBar(m_scroll, t.muted);
     if (!m_card.isEmpty()) {
         m_html = toHtml(m_card, m_theme);
         m_body->setText(m_html);

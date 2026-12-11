@@ -95,6 +95,9 @@ public:
     void setVoiceOptions(QWidget* options);
     class QToolButton* voiceButton() const { return m_voiceButton; }
 
+protected:
+    void wheelEvent(QWheelEvent* e) override;   // scrolls the card; never turns the page behind (keepPopupWheel)
+
 private:
     void place();
     void showSide(const Side& s);

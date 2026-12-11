@@ -80,6 +80,9 @@ public:
     void setVoiceOptions(QWidget* options);
     QToolButton* voiceButton() const { return m_voiceButton; }
 
+protected:
+    void wheelEvent(QWheelEvent* e) override;   // scrolls the answer; never turns the page behind (keepPopupWheel)
+
 private:
     void applySide();
     QString copyText() const;

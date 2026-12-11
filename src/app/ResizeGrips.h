@@ -66,3 +66,11 @@ private:
     QWidget* m_popup;
     QList<class PopupGrip*> m_grips;
 };
+
+// The wheel over a pop-up on the page (its wheelEvent): it scrolls the pop-up's text from anywhere on it, and never goes
+// on to the page behind (the owner's report, 2026-12-11: "make sure the scroll doesn't accidently turn the page"); past
+// the text's ends it stops there too (the page turned and closed the pop-up before).
+void keepPopupWheel(class QWheelEvent* e, class QAbstractScrollArea* text);
+// The pop-up's scroll bar in a color that shows on its background (the usual one hardly shows in a dark theme, so a
+// long explanation looked cut off rather than scrollable: the same report).
+void colorPopupScrollBar(class QAbstractScrollArea* text, const QColor& handle);
