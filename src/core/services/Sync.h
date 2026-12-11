@@ -52,6 +52,9 @@ namespace sync {
 bool installSchema(QSqlDatabase& db, QString* error);
 // The guards' tables and triggers (schema version 11).
 bool installGuards(QSqlDatabase& db, QString* error);
+// Decks synced (schema version 20; the owner's request, 2026-12-10: "yes decks should sync"): change times and
+// tombstones for decks (by name, any capitals) and the words in them (by deck name and word key).
+bool installDeckSync(QSqlDatabase& db, QString* error);
 // Every time the library opens: a merge cut short (the app closed half-way) never leaves changes untracked.
 void resetApplying(QSqlDatabase& db);
 

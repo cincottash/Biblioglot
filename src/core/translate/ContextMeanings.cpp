@@ -1,0 +1,615 @@
+#include "ContextMeanings.h"
+
+#include "AiProviders.h"
+#include "LanguagePacks.h"
+#include "TranslationService.h"
+
+#include "core/format/Book.h"
+#include "core/format/FormatPlugin.h"
+#include "core/layout/Flow.h"
+#include "core/layout/Sentence.h"
+#include "core/services/Library.h"
+#include "core/services/WordLog.h"
+
+#include <QCoreApplication>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QLocale>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
+#include <QSqlDatabase>
+#include <QSqlQuery>
+#include <QTimer>
+
+#include <algorithm>
+#include <map>
+#include <memory>
+
+namespace core {
+
+namespace {
+
+QString tr(const char* text) { return QCoreApplication::translate("ContextMeanings", text); }
+
+QString englishName(const QString& code)
+{
+    const QString name = QLocale::languageToString(QLocale(code).language());
+    return name.isEmpty() || name == QLatin1String("C") ? code : name;
+}
+
+// The same meaning, whatever its capitals and spaces.
+QString fold(const QString& s) { return s.simplified().toCaseFolded(); }
+
+}  // namespace
+
+ContextMeanings::ContextMeanings(WordLog* words, Library* library, QObject* parent)
+    : QObject(parent), m_words(words), m_library(library), m_net(new QNetworkAccessManager(this)), m_resume(new QTimer(this))
+{
+    m_base = ai::localOverride("FREEREADER_GEMINI_URL");
+    if (!m_base.isValid()) m_base = QUrl(QStringLiteral("https://generativelanguage.googleapis.com"));
+    m_resume->setSingleShot(true);
+    connect(m_resume, &QTimer::timeout, this, [this] {
+        // The daily allowance renewed: on with what was left.
+        m_resumesAt = {};
+        start();
+    });
+}
+
+int ContextMeanings::undo(const QString& undoFile)
+{
+    if (m_running || !m_words) return 0;
+    return m_words->undoContext(undoFile);
+}
+
+QString ContextMeanings::stamp() const
+{
+    return QStringLiteral("%1 %2").arg(QLatin1String(kModel), QDateTime::currentDateTimeUtc().toString(QStringLiteral("yyyy-MM-dd")));
+}
+
+// ---------------------------------------------------------------- what is left
+
+QList<ContextMeanings::Word> ContextMeanings::collect(int limit)
+{
+    QList<Word> out;
+    m_unreadable = 0;
+    if (!m_words || !m_words->isOpen()) return out;
+    // The books here by fingerprint (their files), opened when a place needs its sentence; their chapters' text once.
+    QHash<QString, QString> paths;
+    if (m_library) {
+        QSqlQuery q(QSqlDatabase::database(m_library->connectionName()));
+        if (q.exec(QStringLiteral("SELECT content_hash, path FROM books WHERE content_hash<>'' AND path NOT LIKE 'sync:%' ORDER BY id")))
+            while (q.next())
+                if (!paths.contains(q.value(0).toString())) paths.insert(q.value(0).toString(), q.value(1).toString());
+    }
+    std::map<QString, std::shared_ptr<Book>> books;
+    std::map<std::pair<QString, int>, std::shared_ptr<layout::ChapterFlow>> flows;
+    auto sentenceIn = [&](const QString& hash, int spine, int start, int end) -> QString {
+        if (hash.isEmpty() || spine < 0 || !paths.contains(hash)) return {};
+        auto b = books.find(hash);
+        if (b == books.end()) {
+            QString error;
+            b = books.emplace(hash, FormatRegistry::instance().open(paths.value(hash), &error)).first;
+        }
+        if (!b->second || spine >= int(b->second->spine.size())) return {};
+        auto f = flows.find({hash, spine});
+        if (f == flows.end()) f = flows.emplace(std::make_pair(hash, spine), layout::buildFlow(*b->second, spine, layout::FlowOptions())).first;
+        return f->second ? layout::sentenceAt(*f->second, start, qMax(start + 1, end)) : QString();
+    };
+    for (const WordEntry& e : m_words->words()) {
+        if (e.passage) continue;
+        Word w;
+        w.id = e.id;
+        w.text = e.text;
+        w.headword = e.headword();
+        w.language = e.language.isEmpty() ? QStringLiteral("es") : e.language;
+        w.shown = e.translation;
+        w.others = e.alternatives;
+        w.edited = e.edited && !e.contextChecked.isEmpty() ? false : e.edited;   // chosen by hand, not by a run before
+        auto add = [&w](const QString& text, bool own, const Sentence::At* at) {
+            const QString t = text.simplified();
+            if (t.isEmpty()) return;
+            for (Sentence& s : w.sentences)
+                if (s.text == t) {
+                    s.own = s.own || own;
+                    if (at) s.places << *at;
+                    return;
+                }
+            Sentence s;
+            s.text = t;
+            s.own = own;
+            if (at) s.places << *at;
+            w.sentences << s;
+        };
+        const QList<WordSeenAt> places = m_words->places(e.id);
+        // Its own sentence, unless asked before (on the word, or as one of its places).
+        bool ownAsked = !e.contextChecked.isEmpty();
+        for (const WordSeenAt& p : places)
+            if (!p.contextChecked.isEmpty() && p.sentence.simplified() == e.sentence.simplified()) ownAsked = true;
+        if (!ownAsked) add(e.sentence, true, nullptr);
+        for (const WordSeenAt& p : places) {
+            if (!p.contextChecked.isEmpty()) continue;
+            Sentence::At at;
+            at.book = p.bookHash;
+            at.spine = p.spine;
+            at.start = p.start;
+            QString text = p.sentence;
+            if (text.trimmed().isEmpty()) {
+                text = sentenceIn(p.bookHash, p.spine, p.start, p.end);
+                at.read = true;
+            }
+            if (text.trimmed().isEmpty()) {
+                ++m_unreadable;
+                continue;
+            }
+            add(text, false, &at);
+        }
+        if (w.sentences.isEmpty()) continue;
+        out << w;
+        if (limit > 0 && int(out.size()) >= limit) break;
+    }
+    return out;
+}
+
+// ---------------------------------------------------------------- the question and its answer
+
+QString ContextMeanings::systemPrompt(const QString& to)
+{
+    return QStringLiteral("You are a careful bilingual dictionary and translator. You help a reader whose language is %1 read books. "
+                          "Answer only with the requested JSON object.")
+        .arg(englishName(to));
+}
+
+QString ContextMeanings::question(const QList<Word>& words, const QString& to)
+{
+    const QString from = englishName(words.isEmpty() ? QStringLiteral("es") : words.first().language), lang = englishName(to);
+    QJsonArray items;
+    for (const Word& w : words) {
+        QStringList saved;
+        if (!w.shown.trimmed().isEmpty()) saved << w.shown;
+        for (const QString& o : w.others)
+            if (!o.trimmed().isEmpty() && !saved.contains(o)) saved << o;
+        QJsonArray sentences;
+        for (int i = 0; i < int(w.sentences.size()); ++i)
+            sentences.append(QJsonObject{{QStringLiteral("n"), i + 1}, {QStringLiteral("text"), w.sentences[i].text}});
+        items.append(QJsonObject{{QStringLiteral("id"), w.id},
+                                 {QStringLiteral("word"), w.text},
+                                 {QStringLiteral("dictionary_form"), w.headword},
+                                 {QStringLiteral("meanings_saved"), QJsonArray::fromStringList(saved)},
+                                 {QStringLiteral("sentences"), sentences}});
+    }
+    QString p;
+    p += QStringLiteral("Below are %1 words from the reader's word list, each with the sentences from books it was read in, numbered. "
+                        "In a sentence the word may be in another form of the same word (another tense or person of a verb, a plural, "
+                        "a feminine). meanings_saved are the meanings the reader's list already has for it; some may be wrong.\n\n")
+             .arg(from);
+    p += QStringLiteral("Words:\n") + QString::fromUtf8(QJsonDocument(items).toJson(QJsonDocument::Indented)) + QStringLiteral("\n");
+    p += QStringLiteral("Fill in this JSON: words, one object per word above, in the same order, each with:\n");
+    p += QStringLiteral("- id: the word's id above.\n");
+    p += QStringLiteral("- dictionary_form: its dictionary form in %1 (the infinitive of a verb; the masculine singular of a noun or "
+                        "adjective).\n").arg(from);
+    p += QStringLiteral("- sentences: one per sentence above, each with n (its number); meaning: what the word means in that sentence, "
+                        "in %1, 1 to 4 words as a dictionary gloss gives that sense (a verb as \"to ...\"); part_of_speech: its part "
+                        "of speech there in %1, with gender for nouns and tense for verbs; translation: the whole sentence in natural "
+                        "%1.\n").arg(lang);
+    p += QStringLiteral("- senses: the word's distinct meanings in these sentences, each once, with meaning (worded as in sentences: two "
+                        "sentences that use the word in the same sense give one sense, worded the same), sentences (their numbers), "
+                        "and same_as: the one of meanings_saved that has this same sense, copied exactly, or \"\" when none has it.\n");
+    return p;
+}
+
+QJsonObject ContextMeanings::answerSchema()
+{
+    const QJsonObject str{{QStringLiteral("type"), QStringLiteral("string")}};
+    const QJsonObject integer{{QStringLiteral("type"), QStringLiteral("integer")}};
+    auto object = [](const QJsonObject& props) {
+        QJsonArray required;
+        for (auto it = props.begin(); it != props.end(); ++it) required.append(it.key());
+        return QJsonObject{{QStringLiteral("type"), QStringLiteral("object")},
+                           {QStringLiteral("properties"), props},
+                           {QStringLiteral("required"), required},
+                           {QStringLiteral("additionalProperties"), false}};
+    };
+    auto array = [](const QJsonObject& item) { return QJsonObject{{QStringLiteral("type"), QStringLiteral("array")}, {QStringLiteral("items"), item}}; };
+    const QJsonObject sentence = object({{QStringLiteral("n"), integer}, {QStringLiteral("meaning"), str},
+                                         {QStringLiteral("part_of_speech"), str}, {QStringLiteral("translation"), str}});
+    const QJsonObject sense = object({{QStringLiteral("meaning"), str}, {QStringLiteral("sentences"), array(integer)}, {QStringLiteral("same_as"), str}});
+    const QJsonObject word = object({{QStringLiteral("id"), integer}, {QStringLiteral("dictionary_form"), str},
+                                     {QStringLiteral("sentences"), array(sentence)}, {QStringLiteral("senses"), array(sense)}});
+    return object({{QStringLiteral("words"), array(word)}});
+}
+
+ContextMeanings::Applied ContextMeanings::applied(const Word& w, const QJsonObject& answer)
+{
+    Applied a;
+    a.change.wordId = w.id;
+    a.change.word = w.text;
+    a.change.shownBefore = w.shown;
+    a.change.othersBefore = w.others;
+    // The meanings it has, as written (Gemini says which is the same sense: same_as).
+    QStringList saved;
+    if (!w.shown.trimmed().isEmpty()) saved << w.shown;
+    for (const QString& o : w.others)
+        if (!o.trimmed().isEmpty()) saved << o;
+    auto savedAs = [&saved](const QString& m) {
+        for (const QString& s : saved)
+            if (fold(s) == fold(m)) return s;
+        return QString();
+    };
+    // Each sentence's answer, by its number.
+    QHash<int, QJsonObject> byN;
+    for (const QJsonValue& v : answer.value(QLatin1String("sentences")).toArray()) {
+        const QJsonObject s = v.toObject();
+        const int n = s.value(QLatin1String("n")).toInt();
+        if (n >= 1 && n <= int(w.sentences.size())) byN.insert(n, s);
+    }
+    // Its distinct senses: one it has already keeps its wording; a new one comes as Gemini words it.
+    struct Sense {
+        QString text;
+        QSet<int> sentences;
+    };
+    QList<Sense> senses;
+    auto senseFor = [&senses](const QString& text) -> Sense& {
+        for (Sense& s : senses)
+            if (fold(s.text) == fold(text)) return s;
+        senses.append(Sense{text, {}});
+        return senses.last();
+    };
+    for (const QJsonValue& v : answer.value(QLatin1String("senses")).toArray()) {
+        const QJsonObject s = v.toObject();
+        const QString same = savedAs(s.value(QLatin1String("same_as")).toString());
+        const QString text = !same.isEmpty() ? same : s.value(QLatin1String("meaning")).toString().simplified();
+        if (text.isEmpty()) continue;
+        Sense& sense = senseFor(text);
+        for (const QJsonValue& n : s.value(QLatin1String("sentences")).toArray()) sense.sentences.insert(n.toInt());
+    }
+    // A sentence no sense lists: its own meaning (one the word has, as written).
+    for (auto it = byN.cbegin(); it != byN.cend(); ++it) {
+        bool listed = false;
+        for (const Sense& s : std::as_const(senses)) listed = listed || s.sentences.contains(it.key());
+        if (listed) continue;
+        const QString m = it.value().value(QLatin1String("meaning")).toString().simplified();
+        if (m.isEmpty()) continue;
+        const QString same = savedAs(m);
+        senseFor(same.isEmpty() ? m : same).sentences.insert(it.key());
+    }
+    auto senseOf = [&senses](int n) {
+        for (const Sense& s : senses)
+            if (s.sentences.contains(n)) return s.text;
+        return QString();
+    };
+    // The meaning shown: the one in its own sentence (its flashcard's), unless chosen by hand.
+    int own = 0;
+    for (int i = 0; i < int(w.sentences.size()); ++i)
+        if (w.sentences[i].own && byN.contains(i + 1)) own = i + 1;
+    a.ownAsked = own > 0;
+    QString shown = w.shown;
+    if (own && !w.edited && !senseOf(own).isEmpty()) shown = senseOf(own);
+    if (own) {
+        a.partOfSpeech = byN.value(own).value(QLatin1String("part_of_speech")).toString().simplified();
+        a.sentenceTranslation = byN.value(own).value(QLatin1String("translation")).toString().simplified();
+    }
+    // The others: every sense found (the most sentences first), then the meanings it had; each once.
+    std::stable_sort(senses.begin(), senses.end(), [](const Sense& x, const Sense& y) { return x.sentences.size() > y.sentences.size(); });
+    QStringList others;
+    auto addOther = [&](const QString& m) {
+        if (m.trimmed().isEmpty() || fold(m) == fold(shown)) return;
+        for (const QString& o : std::as_const(others))
+            if (fold(o) == fold(m)) return;
+        others << m.trimmed();
+    };
+    for (const Sense& s : std::as_const(senses)) addOther(s.text);
+    for (const QString& s : std::as_const(saved)) addOther(s);
+    a.change.shownAfter = shown;
+    a.change.othersAfter = others;
+    // Each place: what the word means in its sentence.
+    for (int i = 0; i < int(w.sentences.size()); ++i) {
+        const Sentence& s = w.sentences[i];
+        if (!byN.contains(i + 1)) continue;
+        const QJsonObject o = byN.value(i + 1);
+        const QString meaning = senseOf(i + 1);
+        a.change.inSentences << QStringLiteral("%1 · «%2»").arg(meaning, s.text);
+        for (const Sentence::At& at : s.places) {
+            Applied::PlaceMeaning p;
+            p.at = at;
+            p.sentence = s.text;
+            p.meaning = meaning;
+            p.partOfSpeech = o.value(QLatin1String("part_of_speech")).toString().simplified();
+            p.translation = o.value(QLatin1String("translation")).toString().simplified();
+            a.places << p;
+        }
+    }
+    return a;
+}
+
+// ---------------------------------------------------------------- running
+
+bool ContextMeanings::start()
+{
+    QList<Word> words = collect();
+    return begin(words, false);
+}
+
+bool ContextMeanings::startTrial(int count)
+{
+    // The ten with the most sentences (where meanings differ most), then the newest.
+    QList<Word> all = collect();
+    QList<Word> most = all;
+    std::stable_sort(most.begin(), most.end(), [](const Word& a, const Word& b) { return a.sentences.size() > b.sentences.size(); });
+    QList<Word> chosen;
+    QSet<int> ids;
+    for (const Word& w : std::as_const(most)) {
+        if (int(chosen.size()) >= qMin(10, count / 2)) break;
+        chosen << w;
+        ids.insert(w.id);
+    }
+    for (const Word& w : std::as_const(all)) {
+        if (int(chosen.size()) >= count) break;
+        if (!ids.contains(w.id)) chosen << w;
+    }
+    return begin(chosen, true);
+}
+
+bool ContextMeanings::begin(QList<Word> words, bool trial)
+{
+    if (m_running) return false;
+    m_changes.clear();
+    m_trial = trial;
+    m_totalWords = int(words.size());
+    m_doneWords = m_doneSentences = m_failedWords = m_failuresInARow = 0;
+    m_totalSentences = 0;
+    for (const Word& w : std::as_const(words)) m_totalSentences += int(w.sentences.size());
+    m_resumesAt = {};
+    if (m_key.isEmpty()) {
+        m_status = tr("No Gemini key is saved (Settings > Translation).");
+        emit finished(false, m_status);
+        return false;
+    }
+    if (words.isEmpty()) {
+        m_status = tr("Every word is defined in context already.");
+        emit finished(true, m_status);
+        return false;
+    }
+    // A copy of the whole library before anything changes (once a run; never over a file there).
+    if (!trial && !m_backupFile.isEmpty() && !QFileInfo::exists(m_backupFile) && m_words) {
+        QSqlQuery v(QSqlDatabase::database(m_library ? m_library->connectionName() : QString()));
+        v.prepare(QStringLiteral("VACUUM INTO ?"));
+        v.addBindValue(m_backupFile);
+        if (!v.exec()) {
+            m_status = tr("Couldn't copy the library first, so nothing was changed.");
+            emit finished(false, m_status);
+            return false;
+        }
+    }
+    // Questions of about kSentencesPerQuestion sentences, each word whole, one language each.
+    std::stable_sort(words.begin(), words.end(), [](const Word& a, const Word& b) { return a.language < b.language; });
+    m_queue.clear();
+    Question q;
+    int sentences = 0;
+    for (const Word& w : std::as_const(words)) {
+        const bool otherLanguage = !q.words.isEmpty() && q.words.first().language != w.language;
+        if (!q.words.isEmpty() && (otherLanguage || sentences + int(w.sentences.size()) > kSentencesPerQuestion)) {
+            m_queue << q;
+            q = Question();
+            sentences = 0;
+        }
+        q.words << w;
+        sentences += int(w.sentences.size());
+    }
+    if (!q.words.isEmpty()) m_queue << q;
+    m_running = true;
+    ++m_runId;
+    m_status = tr("Asking Gemini Flash…");
+    emit progress();
+    askNext();
+    return true;
+}
+
+void ContextMeanings::stop()
+{
+    if (!m_running && !m_resume->isActive()) return;
+    m_resume->stop();
+    m_resumesAt = {};
+    ++m_runId;   // what is on its way is dropped
+    m_onTheWay = 0;
+    m_queue.clear();
+    end(false, tr("Stopped. Start again to go on with the words left."));
+}
+
+void ContextMeanings::end(bool completed, const QString& why)
+{
+    m_running = false;
+    m_status = why;
+    emit progress();
+    emit finished(completed, why);
+}
+
+void ContextMeanings::askNext()
+{
+    while (m_running && m_onTheWay < kAtOnce && !m_queue.isEmpty()) {
+        const Question q = m_queue.takeFirst();
+        send(q);
+    }
+    if (m_running && m_onTheWay == 0 && m_queue.isEmpty()) {
+        auto counted = [](int n, const char* one, const char* many) { return n == 1 ? tr(one) : tr(many).arg(QLocale().toString(n)); };
+        const QString done = m_trial ? tr("Trial done: %1 asked. Nothing was changed.").arg(counted(m_doneWords, "1 word", "%1 words"))
+                                     : tr("Done: %1 defined in context, %2.")
+                                           .arg(counted(m_doneWords, "1 word", "%1 words"), counted(m_doneSentences, "1 sentence", "%1 sentences"));
+        end(true, m_failedWords > 0 ? done + QLatin1Char(' ') + tr("%1 words got no answer: start again for them.").arg(m_failedWords) : done);
+    }
+}
+
+void ContextMeanings::putBack(const Question& q, int delayMs)
+{
+    // Asked again after a moment, first in line.
+    m_queue.prepend(q);
+    const qint64 run = m_runId;
+    QTimer::singleShot(delayMs, this, [this, run] {
+        if (run == m_runId) askNext();
+    });
+}
+
+void ContextMeanings::send(Question q)
+{
+    ++m_onTheWay;
+    ++q.tries;
+    const QString to = languages::readerLanguage();
+    QUrl url = m_base;
+    url.setPath(QStringLiteral("/v1beta/models/%1:generateContent").arg(QLatin1String(kModel)));
+    QNetworkRequest req(url);
+    req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+    req.setRawHeader("x-goog-api-key", m_key.toUtf8());
+    req.setTransferTimeout(kTimeoutMs);
+    QJsonObject gen{{QStringLiteral("responseMimeType"), QStringLiteral("application/json")}, {QStringLiteral("maxOutputTokens"), 16384}};
+    if (!q.simple) {
+        gen[QStringLiteral("responseJsonSchema")] = answerSchema();
+        // A little thinking: the senses are told apart better (the owner wants accuracy; measured 2026-12-10).
+        gen[QStringLiteral("thinkingConfig")] = QJsonObject{{QStringLiteral("thinkingLevel"), QStringLiteral("low")}};
+    }
+    const QJsonObject body{
+        {QStringLiteral("systemInstruction"), QJsonObject{{QStringLiteral("parts"), QJsonArray{QJsonObject{{QStringLiteral("text"), systemPrompt(to)}}}}}},
+        {QStringLiteral("contents"), QJsonArray{QJsonObject{{QStringLiteral("role"), QStringLiteral("user")},
+                                                            {QStringLiteral("parts"), QJsonArray{QJsonObject{{QStringLiteral("text"), question(q.words, to)}}}}}}},
+        {QStringLiteral("generationConfig"), gen},
+    };
+    QNetworkReply* reply = m_net->post(req, QJsonDocument(body).toJson(QJsonDocument::Compact));
+    const qint64 run = m_runId;
+    connect(reply, &QNetworkReply::finished, this, [this, reply, q, run] {
+        reply->deleteLater();
+        if (run != m_runId) return;   // stopped meanwhile
+        --m_onTheWay;
+        const QByteArray raw = reply->readAll();
+        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const QJsonObject o = QJsonDocument::fromJson(raw).object();
+        const QString message = o.value(QLatin1String("error")).toObject().value(QLatin1String("message")).toString();
+        auto failedAgain = [&](const QString& what) {
+            // Asked again after a growing pause; after many failures in a row, the run stops (what's done stays).
+            ++m_failuresInARow;
+            if (m_failuresInARow > 8) {
+                m_queue.clear();
+                if (m_onTheWay == 0) end(false, tr("Google isn't answering (%1). What was done is kept: start again later.").arg(what));
+                else m_status = what;
+                return;
+            }
+            m_status = tr("Google is busy (%1): asking again in a moment…").arg(what);
+            emit progress();
+            putBack(q, qMin(60000, s_retryMs * m_failuresInARow));
+        };
+        if (status == 0) {
+            failedAgain(reply->errorString());
+            return;
+        }
+        if (status == 429) {
+            if (raw.contains("PerDay")) {
+                // The free allowance for today is used up: everything waits for midnight Pacific time.
+                m_queue.prepend(q);
+                ++m_runId;
+                m_onTheWay = 0;
+                const QDateTime at = nextPacificMidnight(QDateTime::currentDateTimeUtc()).addSecs(120);
+                m_resumesAt = at;
+                m_running = false;
+                m_status = tr("Google's free allowance for Gemini Flash is used up for today. It goes on by itself at %1 while "
+                              "Biblioglot is open, or press Start then. What was done is kept.")
+                               .arg(QLocale().toString(at.toLocalTime(), QLocale::ShortFormat));
+                m_resume->start(int(qMin<qint64>(QDateTime::currentDateTimeUtc().msecsTo(at), 24LL * 3600 * 1000)));
+                emit progress();
+                emit finished(false, m_status);
+                return;
+            }
+            // The per-minute limit: a pause, then on.
+            m_status = tr("Asking too fast for Google's free allowance: waiting a minute…");
+            emit progress();
+            putBack(q, qMax(s_retryMs, 60000 / qMax(1, 12000 / qMax(1, s_retryMs))));
+            return;
+        }
+        if (status == 500 || status == 502 || status == 503 || status == 504) {
+            failedAgain(QStringLiteral("HTTP %1").arg(status));
+            return;
+        }
+        if (status == 401 || status == 403 || raw.contains("API_KEY_INVALID")) {
+            m_queue.clear();
+            ++m_runId;
+            m_onTheWay = 0;
+            end(false, tr("Google didn't accept the Gemini key: %1").arg(message));
+            return;
+        }
+        if (status == 400 && !q.simple) {
+            Question again = q;
+            again.simple = true;   // without the answer's shape and the thinking level
+            putBack(again, 0);
+            return;
+        }
+        QJsonObject answer;
+        if (status == 200) {
+            QString text;
+            for (const QJsonValue& p : o.value(QLatin1String("candidates")).toArray().first().toObject().value(QLatin1String("content")).toObject().value(QLatin1String("parts")).toArray())
+                if (!p.toObject().value(QLatin1String("thought")).toBool()) text += p.toObject().value(QLatin1String("text")).toString();
+            const int a = text.indexOf(QLatin1Char('{')), b = text.lastIndexOf(QLatin1Char('}'));
+            if (a >= 0 && b > a) answer = QJsonDocument::fromJson(text.mid(a, b - a + 1).toUtf8()).object();
+        }
+        if (answer.value(QLatin1String("words")).toArray().isEmpty()) {
+            // An unreadable answer (or an error that won't pass): once more, then its words are left for another run.
+            if (q.tries < 3) {
+                failedAgain(status == 200 ? QStringLiteral("unreadable answer") : QStringLiteral("HTTP %1").arg(status));
+                return;
+            }
+            m_failedWords += int(q.words.size());
+            m_doneWords += int(q.words.size());
+            emit progress();
+            askNext();
+            return;
+        }
+        m_failuresInARow = 0;
+        answered(q, answer);
+        askNext();
+    });
+}
+
+void ContextMeanings::answered(const Question& q, const QJsonObject& answer)
+{
+    QHash<int, QJsonObject> byId;
+    for (const QJsonValue& v : answer.value(QLatin1String("words")).toArray()) byId.insert(v.toObject().value(QLatin1String("id")).toInt(), v.toObject());
+    const QString checked = stamp();
+    for (const Word& w : q.words) {
+        ++m_doneWords;
+        if (!byId.contains(w.id)) {
+            ++m_failedWords;   // left out of the answer: another run asks it
+            continue;
+        }
+        const Applied a = applied(w, byId.value(w.id));
+        if (a.places.isEmpty() && !a.ownAsked) {
+            ++m_failedWords;
+            continue;
+        }
+        m_doneSentences += int(a.change.inSentences.size());
+        m_changes << a.change;
+        if (m_trial) continue;
+        ContextUpdate u;
+        u.translation = a.change.shownAfter;
+        u.alternatives = a.change.othersAfter;
+        if (a.ownAsked) {
+            u.partOfSpeech = a.partOfSpeech;
+            u.sentenceTranslation = a.sentenceTranslation;
+            u.checked = checked;
+        }
+        for (const Applied::PlaceMeaning& p : a.places) {
+            ContextUpdate::Place place;
+            place.book = p.at.book;
+            place.spine = p.at.spine;
+            place.start = p.at.start;
+            place.sentence = p.at.read ? p.sentence : QString();
+            place.meaning = p.meaning;
+            place.partOfSpeech = p.partOfSpeech;
+            place.sentenceTranslation = p.translation;
+            place.checked = checked;
+            u.places << place;
+        }
+        if (!m_words->applyContext(w.id, u, m_undoFile)) ++m_failedWords;
+    }
+    m_status = m_trial ? tr("Trying: %1 of %2 words…").arg(m_doneWords).arg(m_totalWords)
+                       : tr("Defining in context: %1 of %2 words…").arg(m_doneWords).arg(m_totalWords);
+    emit progress();
+}
+
+}  // namespace core

@@ -17,7 +17,14 @@ Drawer {
     edge: Qt.BottomEdge
     bottomPadding: app ? app.safeBottom : 0
     width: parent ? parent.width : 400
-    height: Math.min(content.implicitHeight + 48, (parent ? parent.height : 800) * 0.7) + bottomPadding
+    // As tall as its entry (at most 70% of the screen), or the height it was dragged to at its top edge (the owner's
+    // request, 2026-12-10, as the translation sheet's), kept for the next card; while dragging, the finger's height.
+    readonly property real screenHeight: parent ? parent.height : 800
+    property real dragHeight: -1
+    readonly property int chosenPct: app ? (app.options.cardSheetPct || 0) : 0
+    height: (dragHeight > 0 ? dragHeight
+             : chosenPct > 0 ? screenHeight * chosenPct / 100
+             : Math.min(content.implicitHeight + 48, screenHeight * 0.7)) + bottomPadding
     interactive: opened
     onOpened: cardHighlight.refresh()
     onClosed: if (app) app.closeCard()
@@ -38,6 +45,37 @@ Drawer {
             color: sheet.theme.muted
             opacity: 0.5
         }
+    }
+
+    // The top edge (the handle): pull up for a taller card, down for a shorter one; pulled down past a fifth of the
+    // screen, the card closes. A double tap: as tall as its entry again.
+    MouseArea {
+        objectName: "cardResizer"
+        z: 5
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
+        height: 26
+        preventStealing: true
+        onDoubleClicked: { sheet.dragHeight = -1; sheet.app.setOption("cardSheetPct", 0) }
+        property real startY: 0
+        property real startHeight: 0
+        onPressed: (mouse) => {
+            startY = mapToItem(null, mouse.x, mouse.y).y
+            startHeight = sheet.height - sheet.bottomPadding
+        }
+        onPositionChanged: (mouse) => {
+            const dy = mapToItem(null, mouse.x, mouse.y).y - startY
+            sheet.dragHeight = Math.max(80, Math.min(sheet.screenHeight * 0.92, startHeight - dy))
+        }
+        onReleased: {
+            const h = sheet.dragHeight
+            sheet.dragHeight = -1
+            if (h < 0) return   // a tap
+            if (h < sheet.screenHeight * 0.2) { sheet.close(); return }
+            sheet.app.setOption("cardSheetPct", Math.round(h * 100 / sheet.screenHeight))
+        }
+        onCanceled: sheet.dragHeight = -1
     }
 
     Flickable {

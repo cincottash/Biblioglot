@@ -12,6 +12,8 @@
 
 #include <QLineEdit>
 #include "SettingsDialog.h"
+#include "ContextDialog.h"
+#include "core/translate/ContextMeanings.h"
 #include "KindleImportDialog.h"
 #include "core/services/KindleImport.h"
 #include "ThemePicker.h"
@@ -170,6 +172,7 @@ MainWindow::MainWindow(Settings& settings, core::Library* library, bool interact
         v->setDictionaries({m_definitionsEs, m_dictionaryEn, m_dictionary, m_dictionaryEnEs});
         connect(v, &PracticeView::speakRequested, m_reader, &ReaderView::speak);
         connect(v, &PracticeView::translationSettingsRequested, this, [this] { showSettings(SettingsDialog::TranslationTab); });
+        connect(v, &PracticeView::contextRequested, this, &MainWindow::showContextDialog);
         // Each flashcard gone through counts in Statistics (Flashcards Gone Through).
         connect(v, &PracticeView::cardGoneThrough, this, [this] { core::ReadingLog(m_library).addPractised(QDate::currentDate()); });
     }
@@ -1563,3 +1566,23 @@ void MainWindow::previewTheme(const QString& key)
 }
 
 SettingsDialog* MainWindow::settingsDialog() const { return m_settingsDialog.data(); }
+
+void MainWindow::showContextDialog()
+{
+    // One run for the whole window (it goes on while its window is closed); the key as saved now.
+    if (!m_context) m_context = new core::ContextMeanings(m_words.get(), m_library, this);
+    m_context->setKey(core::secrets::read(QStringLiteral("gemini-api-key")));
+    if (!m_contextDialog) {
+        m_contextDialog = new ContextDialog(m_context, appdata::folder(), m_interactive, this);
+        if (!m_interactive) m_contextDialog->setAttribute(Qt::WA_DontShowOnScreen);   // tests: never on the screen
+        // The words it changed (or put back): the Word Lists and flashcards show them.
+        connect(m_contextDialog, &ContextDialog::wordsChanged, this, [this] {
+            m_practice->refresh();
+            m_practiceSide->refresh();
+        });
+    } else {
+        m_contextDialog->count();
+    }
+    m_contextDialog->show();
+    m_contextDialog->raise();
+}

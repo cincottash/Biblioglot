@@ -3,6 +3,7 @@
 #include "FlipAnimation.h"
 #include "HeadButtons.h"
 #include "Icons.h"
+#include "ResizeGrips.h"
 
 #include <QLocale>
 
@@ -177,7 +178,31 @@ DictionaryPopup::DictionaryPopup(QWidget* parent) : QFrame(parent)
         hide();
         emit settingsRequested();
     });
+    // Its edges and corner, dragged to make it bigger or smaller (the owner's request, 2026-12-10, as the translation
+    // pop-up's); the size is kept for the next cards (the reader saves it).
+    m_grips = new PopupGrips(this, "dcResize");
+    m_grips->apply = [this](const QRect& r) {
+        m_held = r;
+        place();
+    };
+    m_grips->done = [this](const QSize& s) {
+        m_chosen = s;
+        emit sizeChosen(s);
+    };
+    m_grips->reset = [this] {
+        m_chosen = QSize();
+        m_held = QRect();
+        if (isVisible()) place();
+        emit sizeChosen(QSize());
+    };
     hide();
+}
+
+void DictionaryPopup::setChosenSize(const QSize& s)
+{
+    m_chosen = s.isValid() && !s.isEmpty() ? s : QSize();
+    m_held = QRect();
+    if (isVisible()) place();
 }
 
 void DictionaryPopup::setTheme(const Theme& t)
@@ -189,6 +214,7 @@ void DictionaryPopup::setTheme(const Theme& t)
     m_title->setStyleSheet(QStringLiteral("color: %1; font-size: 11px; letter-spacing: 1px;").arg(t.muted.name()));
     m_speak->setIcon(icons::icon("speaker", t.fg));
     m_voiceButton->setIcon(icons::icon("tune", t.fg));
+    m_grips->setColor(t.muted);
     if (!m_card.isEmpty()) {
         m_html = toHtml(m_card, m_theme);
         m_body->setText(m_html);
@@ -306,6 +332,7 @@ void DictionaryPopup::showCard(const core::DictionaryCard& card, const QString& 
     m_card = card;
     m_url = fullDefinition;
     m_anchor = anchor;
+    m_held = QRect();   // another word: the size chosen, beside it
     m_title->setText(title.toUpper());
     m_html = toHtml(card, m_theme);
     m_body->setText(m_html);
@@ -325,6 +352,7 @@ void DictionaryPopup::showSides(const Side& front, const Side& back, const QRect
     m_sides[1] = back;
     m_front = true;
     m_anchor = anchor;
+    m_held = QRect();
     m_twoSides = true;
     showSide(m_sides[0]);
     m_scroll->verticalScrollBar()->setValue(0);
@@ -379,7 +407,13 @@ void DictionaryPopup::place()
 {
     QWidget* p = parentWidget();
     if (!p) return;
-    const int w = qMin(460, p->width() - 32);
+    const int roomW = p->width() - 32, roomH = p->height() - 32;
+    // Dragged at its edges while showing: as dragged, where dragged (until the next card). Else the width chosen before
+    // (dragged, kept in the settings), or the usual 460 px.
+    const bool held = m_held.isValid();
+    const int w = held                ? qMin(m_held.width(), p->width())
+                  : m_chosen.isValid() ? qMax(qMin(m_chosen.width(), roomW), qMin(m_grips->minimum.width(), roomW))
+                                       : qMin(460, roomW);
     setFixedWidth(w);
     {
         // Ask Gemini and Highlight beside the title when they fit beside its longest word, else on the line below.
@@ -403,7 +437,15 @@ void DictionaryPopup::place()
     // Shown before it is measured: a hidden widget's new size reaches its children only once shown, so the first
     // card's measures were stale (too tall, then cut short, 2026-11-25). Nothing is painted before it is moved.
     if (!isVisible()) show();
-    // As tall as the entry needs, up to two thirds of the page (then it scrolls).
+    if (held) {
+        const int h = qMin(m_held.height(), p->height());
+        setFixedHeight(h);
+        m_lay->activate();
+        move(qBound(0, m_held.x(), qMax(0, p->width() - w)), qBound(0, m_held.y(), qMax(0, p->height() - h)));
+        raise();
+        return;
+    }
+    // As tall as the entry needs, up to two thirds of the page or the height chosen (then it scrolls).
     const int bodyWidth = w - 40 - m_scroll->verticalScrollBar()->sizeHint().width();
     // The label's own estimate runs short for rich text: lay the text out as the label will.
     QTextDocument doc;
@@ -419,14 +461,16 @@ void DictionaryPopup::place()
                        (m_speechNote->isVisibleTo(this) ? m_speechNote->heightForWidth(w - 40) + m_lay->spacing() : 0) +
                        (m_speechSettings->isVisibleTo(this) ? m_speechSettings->sizeHint().height() + m_lay->spacing() : 0) +
                        (m_voiceOptions && m_voiceOptions->isVisibleTo(this) ? m_voiceOptions->sizeHint().height() + m_lay->spacing() : 0);
-    const int cap = qMin(qMax(160, p->height() * 2 / 3), p->height() - 32);
-    int h = qMax(120, qMin(cap, chrome + bodyHeight + 4 + 2 * frameWidth()));
+    const int cap = m_chosen.isValid() ? qMax(qMin(m_chosen.height(), roomH), qMin(m_grips->minimum.height(), roomH))
+                                       : qMin(qMax(160, p->height() * 2 / 3), roomH);
+    const int least = qMin(120, cap);
+    int h = qMax(least, qMin(cap, chrome + bodyHeight + 4 + 2 * frameWidth()));
     setFixedHeight(h);
     // The estimate of the rest can run long (the first card shown had a hand's width of empty space and covered the
     // word, 2026-11-25): as really laid out, the entry gets what it needs and no more.
     m_lay->activate();
     if (const int slack = m_scroll->viewport()->height() - bodyHeight; slack > 16) {
-        h = qMax(120, h - slack + 12);   // a little to spare: the label lays rich text out a few pixels taller
+        h = qMax(least, h - slack + 12);   // a little to spare: the label lays rich text out a few pixels taller
         setFixedHeight(h);
     }
     // As really laid out: while the entry still scrolls and there is room, the card grows by what is hidden.

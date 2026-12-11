@@ -72,8 +72,15 @@ public:
     static QString toHtml(const core::DictionaryCard& card, const Theme& theme);
     // Highlight (beside Translate): the word in the color used last; Remove Highlight once it is.
     void setHighlight(bool available, bool highlighted, const QColor& color);
+    // The size dragged at its edges or corner (the owner's request, 2026-12-10): the width it takes, and the height it
+    // takes at most (a shorter entry: shorter; a longer one scrolls). Empty: fitted to the entry, as before. Kept for
+    // every later card (the reader saves it).
+    void setChosenSize(const QSize& s);
+    QSize chosenSize() const { return m_chosen; }
+    class PopupGrips* grips() const { return m_grips; }
 
 signals:
+    void sizeChosen(const QSize& size);   // dragged to this size; empty: the automatic size again (a double-click)
     void translateRequested();
     void askGeminiRequested();
     void highlightRequested();
@@ -91,6 +98,9 @@ public:
 private:
     void place();
     void showSide(const Side& s);
+    QSize m_chosen;   // see setChosenSize
+    QRect m_held;     // dragged while showing: kept as it is until the next card
+    class PopupGrips* m_grips;
 
     bool m_twoSides = false, m_front = true;
     Side m_sides[2];

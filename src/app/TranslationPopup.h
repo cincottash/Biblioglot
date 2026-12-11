@@ -59,8 +59,15 @@ public:
     void setAskGemini(bool on) { setGeminiButton(on ? GeminiButton::Ask : GeminiButton::Hidden); }
     // The same button after Gemini answered: Show Original / Show Gemini (`original`: who gave the first answer).
     void setGeminiButton(GeminiButton mode, const QString& original = QString());
+    // The size dragged at its edges or corner (the owner's request, 2026-12-10: "I want to be able to resize the
+    // translation box"): the width it takes, and the height it takes at most (a shorter answer: shorter; a longer one
+    // scrolls). Empty: fitted to the answer, as before. Kept for every later lookup (the reader saves it).
+    void setChosenSize(const QSize& s);
+    QSize chosenSize() const { return m_chosen; }
+    class PopupGrips* grips() const { return m_grips; }
 
 signals:
+    void sizeChosen(const QSize& size);   // dragged to this size; empty: the automatic size again (a double-click)
     void settingsRequested();
     void askGeminiRequested();
     void highlightRequested();
@@ -78,7 +85,14 @@ private:
     QString copyText() const;
     void setHead(const QString& word, const QString& detail);
     void place();
+    int naturalHeight(int w);   // at this width, with all of the answer showing
     QLabel* label(const char* testId, const char* object = nullptr);
+    QSize m_chosen;                // see setChosenSize
+    QRect m_held;                  // dragged while showing: kept as it is until the next lookup
+    class PopupGrips* m_grips;
+    class QScrollArea* m_scroll;   // the answer's part (it scrolls when the pop-up is shorter than it)
+    QWidget* m_body;
+    QVBoxLayout* m_bodyLay;
 
     Theme m_theme = Theme::midnight();
     QString m_text, m_language;

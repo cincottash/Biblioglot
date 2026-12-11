@@ -1,6 +1,7 @@
 #include "Session.h"
 
 #include <QObject>
+#include <QRegularExpression>
 
 #include <algorithm>
 
@@ -19,6 +20,21 @@ QString withGap(const QString& sentence, const QString& word)
     const int at = int(sentence.indexOf(word, 0, Qt::CaseInsensitive));
     if (at < 0) return sentence;
     return sentence.left(at) + QStringLiteral("_____") + sentence.mid(at + int(word.size()));
+}
+
+QStringList otherMeanings(const WordEntry& w)
+{
+    // Its other meanings, each once, without one the meaning shown already has ("to feel" beside "to feel, to touch").
+    QStringList shown;
+    for (const QString& part : w.translation.split(QRegularExpression(QStringLiteral("[,;/]")), Qt::SkipEmptyParts)) shown << part.simplified().toCaseFolded();
+    QStringList out, seen;
+    for (const QString& a : w.alternatives) {
+        const QString k = a.simplified().toCaseFolded();
+        if (k.isEmpty() || seen.contains(k) || k == w.translation.simplified().toCaseFolded() || shown.contains(k)) continue;
+        seen << k;
+        out << a.simplified();
+    }
+    return out;
 }
 
 CardFace cardFace(const WordEntry& w, const QString& d, bool sentenceFrontOption, bool typedOption, const QColor& muted)
@@ -56,8 +72,11 @@ CardFace cardFace(const WordEntry& w, const QString& d, bool sentenceFrontOption
         f.back = QObject::tr("No meaning saved yet.");
         f.backDetail << QObject::tr("Look it up, or type a meaning in the Word List.");
     } else if (d == QLatin1String("recognize")) {
+        // Every other meaning it has (the owner's request, 2026-12-10: "the card should show me alternate definitions I
+        // have stored").
         f.back = w.translation;
-        if (!w.alternatives.isEmpty()) f.backDetail << QObject::tr("Also: %1").arg(w.alternatives.join(QStringLiteral(", ")));
+        if (const QStringList others = otherMeanings(w); !others.isEmpty())
+            f.backDetail << QObject::tr("Other Meanings: %1").arg(others.join(QStringLiteral(" · ")));
         if (!w.definition.isEmpty()) f.backDetail << w.definition;
     } else {
         f.back = d == QLatin1String("cloze") ? w.text : w.headword();
@@ -66,6 +85,10 @@ CardFace cardFace(const WordEntry& w, const QString& d, bool sentenceFrontOption
         if (!w.partOfSpeech.isEmpty()) f.backDetail << w.partOfSpeech;
         if (d != QLatin1String("recall")) f.backDetail << w.translation;
         else if (!w.definition.isEmpty()) f.backDetail << w.definition;
+        // The word's other meanings too (it was asked by one of them).
+        if (d == QLatin1String("recall"))
+            if (const QStringList others = otherMeanings(w); !others.isEmpty())
+                f.backDetail << QObject::tr("Other Meanings: %1").arg(others.join(QStringLiteral(" · ")));
     }
     if (!w.sentence.isEmpty() && !w.passage) {
         // What the front already showed isn't repeated.

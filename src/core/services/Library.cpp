@@ -17,7 +17,7 @@ namespace core {
 
 namespace {
 
-constexpr int kSchemaVersion = 18;
+constexpr int kSchemaVersion = 21;
 
 QString nowIso() { return QDateTime::currentDateTimeUtc().toString(Qt::ISODate); }
 
@@ -287,6 +287,28 @@ bool Library::open(const QString& databaseFile, QString* error)
         if (q.exec(QStringLiteral("PRAGMA table_info(words)")))
             while (q.next()) has = has || q.value(1).toString() == QLatin1String("places");
         if (!has && !run("ALTER TABLE words ADD COLUMN places TEXT NOT NULL DEFAULT '[]'")) return false;
+    }
+    if (version < 19) {
+        // Decks: words chosen in the Word List, practised on their own (the owner's request, 2026-12-10: "highlight words
+        // from my word list ... and make a flashcard set out of it ... a card deck which I can either save or just use
+        // temporarily"). Synced since schema 20.
+        if (!run("CREATE TABLE IF NOT EXISTS decks (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, created TEXT NOT NULL)"))
+            return false;
+        if (!run("CREATE TABLE IF NOT EXISTS deck_words (deck_id INTEGER NOT NULL REFERENCES decks(id) ON DELETE CASCADE,"
+                 " word_id INTEGER NOT NULL REFERENCES words(id) ON DELETE CASCADE, added TEXT NOT NULL, PRIMARY KEY (deck_id, word_id))"))
+            return false;
+    }
+    if (version < 20) {
+        // Decks synced (the owner's request, 2026-12-10: "yes decks should sync"): by name, and their words by key.
+        if (!sync::installDeckSync(db, error)) return false;
+    }
+    if (version < 21) {
+        // Redefine in Context (ContextMeanings): a word whose own sentence was asked, with the model and day. May be
+        // NULL (from a device that doesn't know it): not asked.
+        bool has = false;
+        if (q.exec(QStringLiteral("PRAGMA table_info(words)")))
+            while (q.next()) has = has || q.value(1).toString() == QLatin1String("context_checked");
+        if (!has && !run("ALTER TABLE words ADD COLUMN context_checked TEXT")) return false;
     }
     if (version < kSchemaVersion) {
         q.exec(QStringLiteral("PRAGMA user_version=%1").arg(kSchemaVersion));

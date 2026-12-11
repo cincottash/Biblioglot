@@ -37,6 +37,7 @@
 #include <QLocale>
 #include <QMenu>
 #include <QMessageBox>
+#include <QInputDialog>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSet>
@@ -63,8 +64,10 @@ const char* kDirections[4] = {"recognize", "recall", "definition", "cloze"};
 
 // The Word List's other meanings (the owner's request, 2026-12-08: "the ability to show multiple meanings in the
 // wordlist page, some sort of dropdown to see alternate meanings"): a small "+2 ▾" button at the right of the Meaning
-// cell, opening the word's meanings to choose from.
-constexpr int kMeaningsRole = Qt::UserRole + 1;   // how many other meanings the row's word has
+// cell, opening the word's meanings to choose from. The same button in the Page cell opens every place the word was
+// looked up in, in every book (the owner's request, 2026-12-10: "I can have highlighted the word in multiple books and in
+// multiple locations, currently I can only go to the most recent lookup location").
+constexpr int kChipRole = Qt::UserRole + 1;   // how many more the cell has: other meanings, other places
 // The word has no meaning yet: its cell offers to find one (Change Meaning), in the link color (the owner's report,
 // 2026-12-08: "some of the meanings in my word list are still empty").
 constexpr int kNoMeaningRole = Qt::UserRole + 2;
@@ -79,8 +82,8 @@ QRect meaningsChipRect(const QRect& cell, const QFontMetrics& fm, int count)
     return QRect(cell.right() - w - 3, cell.center().y() - h / 2 + 1, w, h);
 }
 
-// The Meaning cell: its text, ended before the button when the word has other meanings.
-class MeaningDelegate : public QStyledItemDelegate {
+// The Meaning and Page cells: the text, ended before the button when the word has other meanings or places.
+class ChipDelegate : public QStyledItemDelegate {
 public:
     using QStyledItemDelegate::QStyledItemDelegate;
     void paint(QPainter* p, const QStyleOptionViewItem& option, const QModelIndex& index) const override
@@ -103,7 +106,7 @@ public:
             p->restore();
             return;
         }
-        const int count = index.data(kMeaningsRole).toInt();
+        const int count = index.data(kChipRole).toInt();
         if (count <= 0) {
             QStyledItemDelegate::paint(p, option, index);
             return;
@@ -528,11 +531,28 @@ QWidget* PracticeView::buildStart()
     m_book->setProperty("testId", "practiceBook");
     bookRow->addWidget(m_book, 1);
     lay->addLayout(bookRow);
+    // The words chosen in the Word List (Practice Selected Words): kept as a deck (the owner's request, 2026-12-10: "a
+    // card deck which I can either save or just use temporarily").
+    m_saveChosen = new QPushButton(tr("Save as Deck…"));
+    m_saveChosen->setObjectName(QStringLiteral("Link"));
+    m_saveChosen->setCursor(Qt::PointingHandCursor);
+    m_saveChosen->setProperty("testId", "practiceSaveChosen");
+    m_saveChosen->setToolTip(tr("Keep these words as a deck, to practice them again later"));
+    m_saveChosen->hide();
+    lay->addWidget(m_saveChosen, 0, Qt::AlignRight);
+    connect(m_saveChosen, &QPushButton::clicked, this, &PracticeView::saveChosenAsDeck);
+    // The kinds of card. Sentence With a Gap isn't offered any more (the owner's request, 2026-12-10, crossed out): its
+    // box is made but never shown, and a choice saved before is dropped at the next change here.
     for (int i = 0; i < 4; ++i) {
         m_dir[i] = new QCheckBox;
         m_dir[i]->setProperty("testId", (QStringLiteral("dir-") + QLatin1String(kDirections[i])).toLatin1().constData());
         m_dir[i]->setProperty("direction", QString::fromLatin1(kDirections[i]));
-        lay->addWidget(m_dir[i]);
+        if (QLatin1String(kDirections[i]) == QLatin1String("cloze")) {
+            m_dir[i]->setParent(col);
+            m_dir[i]->hide();
+        } else {
+            lay->addWidget(m_dir[i]);
+        }
     }
     m_passages = new QCheckBox(tr("Include Passages (Longer Selections)"));
     m_passages->setProperty("testId", "practicePassages");
@@ -540,28 +560,32 @@ QWidget* PracticeView::buildStart()
     m_starred = new QCheckBox(tr("Starred Words Only"));
     m_starred->setProperty("testId", "practiceStarred");
     lay->addWidget(m_starred);
-    m_highlights = new QCheckBox(tr("Add Highlighted Words to the Word Log"));
-    m_highlights->setToolTip(tr("Words and short phrases (up to 4 words) you highlight are saved here without looking them up. "
-                                "The offline dictionary fills in the meaning when it knows the word."));
-    m_highlights->setProperty("testId", "practiceHighlights");
-    lay->addWidget(m_highlights);
-    // Off at first: the Word List is what was highlighted, not everything looked up (the owner's choice, 2026-11-26).
-    m_lookups = new QCheckBox(tr("Add Looked-Up Words to the Word Log"));
-    m_lookups->setToolTip(tr("Off: only highlighted words are saved for practice. On: every word or passage translated "
-                             "is saved too."));
-    m_lookups->setProperty("testId", "practiceLookups");
-    lay->addWidget(m_lookups);
 
+    // How: answer by turning the card or typing, the card's front, the order (the owner's request, 2026-12-10: two long
+    // check boxes were confusing; Add Highlighted / Looked-Up Words moved to Settings > Translation).
     lay->addWidget(sectionTitle(tr("HOW")));
-    m_typed = new QCheckBox(tr("Type the Answer (Instead of Flipping the Card)"));
-    m_typed->setProperty("testId", "practiceTyped");
-    lay->addWidget(m_typed);
-    m_sentenceFront = new QCheckBox(tr("Show the Sentence on the Front"));
-    m_sentenceFront->setProperty("testId", "practiceSentenceFront");
-    lay->addWidget(m_sentenceFront);
+    auto* how = new QGridLayout;
+    how->setHorizontalSpacing(10);
+    how->setVerticalSpacing(8);
+    how->setColumnStretch(2, 1);
+    m_answerBy = new QComboBox;
+    m_answerBy->setProperty("testId", "practiceAnswer");
+    m_answerBy->addItem(tr("Turn the Card"), QStringLiteral("turn"));
+    m_answerBy->addItem(tr("Type It"), QStringLiteral("type"));
+    m_answerBy->setToolTip(tr("Turn the card over to see the answer, or type the answer and check it"));
+    m_cardFront = new QComboBox;
+    m_cardFront->setProperty("testId", "practiceFront");
+    m_cardFront->addItem(tr("The Word Alone"), QStringLiteral("word"));
+    m_cardFront->addItem(tr("The Word in Its Sentence"), QStringLiteral("sentence"));
+    m_cardFront->setToolTip(tr("What the card shows before it is turned: the word, or the word with the sentence it was read in"));
+    how->addWidget(new QLabel(tr("Answer")), 0, 0);
+    how->addWidget(m_answerBy, 0, 1);
+    how->addWidget(new QLabel(tr("Card Front")), 1, 0);
+    how->addWidget(m_cardFront, 1, 1);
+    lay->addLayout(how);
     // The order the cards come in; every card is practised (no daily limits).
-    auto* orderRow = new QHBoxLayout;
-    orderRow->addWidget(new QLabel(tr("Order")));
+    auto* orderRow = how;
+    orderRow->addWidget(new QLabel(tr("Order")), 2, 0);
     m_order = new QComboBox;
     m_order->setProperty("testId", "practiceOrder");
     m_order->addItem(tr("Random"), QStringLiteral("random"));
@@ -570,9 +594,7 @@ QWidget* PracticeView::buildStart()
     m_order->addItem(tr("Oldest First"), QStringLiteral("oldest"));
     m_order->addItem(tr("Book Order"), QStringLiteral("book"));
     m_order->setToolTip(tr("Book Order: each book's words in the order they come in the book."));
-    orderRow->addWidget(m_order);
-    orderRow->addStretch(1);
-    lay->addLayout(orderRow);
+    orderRow->addWidget(m_order, 2, 1);
 
     // The card turning over and the next card coming, as the page turns are set (the owner's request, 2026-12-09:
     // "with options to change the animation style and speed, or turn them off").
@@ -667,20 +689,18 @@ QWidget* PracticeView::buildStart()
     auto saveOptions = [this] {
         QStringList dirs;
         for (QCheckBox* c : m_dir)
-            if (c->isChecked()) dirs << c->property("direction").toString();
+            if (c->isChecked() && c->property("direction").toString() != QLatin1String("cloze")) dirs << c->property("direction").toString();
         m_settings.practiceDirections = dirs.isEmpty() ? QStringList{QStringLiteral("recognize")} : dirs;
-        m_settings.practiceTyped = m_typed->isChecked();
-        m_settings.practiceSentenceFront = m_sentenceFront->isChecked();
+        m_settings.practiceTyped = m_answerBy->currentData().toString() == QLatin1String("type");
+        m_settings.practiceSentenceFront = m_cardFront->currentData().toString() == QLatin1String("sentence");
         m_settings.practicePassages = m_passages->isChecked();
         m_settings.practiceOrder = m_order->currentData().toString();
-        m_settings.practiceHighlights = m_highlights->isChecked();
-        m_settings.practiceLookups = m_lookups->isChecked();
         emit settingsChanged();
         refreshCounts();
     };
     for (QCheckBox* c : m_dir) connect(c, &QCheckBox::toggled, this, saveOptions);
-    for (QCheckBox* c : {m_passages, m_starred, m_typed, m_sentenceFront, m_highlights, m_lookups}) connect(c, &QCheckBox::toggled, this, saveOptions);
-    connect(m_order, &QComboBox::currentIndexChanged, this, saveOptions);
+    for (QCheckBox* c : {m_passages, m_starred}) connect(c, &QCheckBox::toggled, this, saveOptions);
+    for (QComboBox* b : {m_order, m_answerBy, m_cardFront}) connect(b, &QComboBox::currentIndexChanged, this, saveOptions);
     connect(m_book, &QComboBox::currentIndexChanged, this, [this] { refreshCounts(); });
     connect(m_start, &QPushButton::clicked, this, [this] { startSession(); });
     return scroll;
@@ -690,7 +710,16 @@ core::WordLog::Filter PracticeView::filter() const
 {
     core::WordLog::Filter f;
     f.directions = m_settings.practiceDirections;
-    f.bookId = m_book->currentData().toInt();
+    const int choice = m_book->currentData().toInt();
+    if (choice == kChosenWords) {
+        f.onlyWords = true;
+        f.words = QSet<int>(m_chosenWords.begin(), m_chosenWords.end());
+    } else if (choice <= kDeckBase) {
+        f.onlyWords = true;
+        f.words = m_log->deckWords(kDeckBase - choice);
+    } else {
+        f.bookId = choice;
+    }
     f.passages = m_settings.practicePassages;
     f.starredOnly = m_starred->isChecked();
     return f;
@@ -705,11 +734,9 @@ void PracticeView::showStart()
         c->setChecked(m_settings.practiceDirections.contains(c->property("direction").toString()));
     }
     {
-        const QSignalBlocker b1(m_typed), b2(m_sentenceFront), b3(m_passages), b4(m_order), b5(m_book), b6(m_highlights), b7(m_lookups);
-        m_highlights->setChecked(m_settings.practiceHighlights);
-        m_lookups->setChecked(m_settings.practiceLookups);
-        m_typed->setChecked(m_settings.practiceTyped);
-        m_sentenceFront->setChecked(m_settings.practiceSentenceFront);
+        const QSignalBlocker b1(m_answerBy), b2(m_cardFront), b3(m_passages), b4(m_order), b5(m_book);
+        m_answerBy->setCurrentIndex(m_settings.practiceTyped ? 1 : 0);
+        m_cardFront->setCurrentIndex(m_settings.practiceSentenceFront ? 1 : 0);
         m_passages->setChecked(m_settings.practicePassages);
         m_order->setCurrentIndex(qMax(0, m_order->findData(m_settings.practiceOrder)));
         fillBookChoices(m_book, false);
@@ -766,6 +793,7 @@ void PracticeView::refreshCounts()
     // Every card is practised, in the order chosen: no "due" or "new today".
     const int cards = m_log->practisableCount(filter());
     const int words = m_log->count();
+    m_saveChosen->setVisible(m_book->currentData().toInt() == kChosenWords);
     m_empty->setVisible(words == 0);
     m_counts->setText(tr("%1 to practice · %2 in the word log").arg(count(cards, tr("card"), tr("cards")), count(words, tr("word"), tr("words"))));
     m_start->setEnabled(cards > 0);
@@ -907,15 +935,17 @@ QWidget* PracticeView::buildCard()
     auto* bottom = new QHBoxLayout;
     // The practice's start page, this card kept for Continue Practice (the owner's request, 2026-12-09: "an option to
     // return to main menu of the cards").
+    // Buttons as the card's own (the owner's request, 2026-12-10: "the same style as the other buttons ... show answer,
+    // previous card and next card"); they were links.
     auto* menu = new QPushButton(tr("Practice Menu"));
-    menu->setObjectName(QStringLiteral("Link"));
+    menu->setObjectName(QStringLiteral("Primary"));
     menu->setCursor(Qt::PointingHandCursor);
     menu->setProperty("testId", "practiceMenu");
     menu->setToolTip(tr("The practice options; Continue Practice comes back to this card"));
     connect(menu, &QPushButton::clicked, this, &PracticeView::showPracticeMenu);
     bottom->addWidget(menu);
     auto* end = new QPushButton(tr("End Session"));
-    end->setObjectName(QStringLiteral("Link"));
+    end->setObjectName(QStringLiteral("Primary"));
     end->setCursor(Qt::PointingHandCursor);
     end->setProperty("testId", "endSession");
     bottom->addWidget(end);
@@ -1308,7 +1338,8 @@ QWidget* PracticeView::buildList()
     // to the word in the book: before, any cell opened an editor, which looked broken there (2026-11-25).
     m_list->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_list->setContextMenuPolicy(Qt::CustomContextMenu);
-    m_list->setItemDelegateForColumn(1, new MeaningDelegate(m_list));   // the other meanings' button (eventFilter)
+    // The other meanings', books' and places' buttons (eventFilter).
+    for (int c : {1, 3}) m_list->setItemDelegateForColumn(c, new ChipDelegate(m_list));
     lay->addWidget(m_list, 1);
     // Pages, as many words on each as the list has room for, instead of a scroll bar easy to miss (the owner's
     // request, 2026-11-25: "there should be multiple pages ... if it doesn't fit all in one page").
@@ -1390,22 +1421,34 @@ QWidget* PracticeView::buildList()
     lay->addLayout(countRow);
     connect(m_prevPage, &QToolButton::clicked, this, [this] { showListPage(m_listPage - 1); });
     connect(m_nextPage, &QToolButton::clicked, this, [this] { showListPage(m_listPage + 1); });
-    auto* buttons = new QHBoxLayout;
+    m_buttonRows[0] = new QHBoxLayout;
+    m_buttonRows[1] = new QHBoxLayout;
     auto button = [&](const QString& text, const char* id, const QString& tip) {
         auto* b = new QPushButton(text);
         b->setProperty("testId", id);
         b->setToolTip(tip);
-        buttons->addWidget(b);
+        m_listButtons << b;
         return b;
     };
     QPushButton* star = button(tr("Star"), "wordStar", tr("Starred words can be practiced on their own."));
     QPushButton* show = button(tr("Show in Book"), "wordShow", tr("Opens the book where the word was last looked up."));
     QPushButton* reset = button(tr("Start Over"), "wordReset", tr("The word's cards become new again."));
     QPushButton* del = button(tr("Delete"), "wordDelete", tr("Removes the word and its cards from the word log."));
-    buttons->addStretch(1);
+    // The words selected: practised on their own now, or kept in a deck (the owner's request, 2026-12-10).
+    QPushButton* decks = button(tr("Decks ▾"), "wordDecks", tr("Practice the selected words on their own, or keep them in a deck"));
+    connect(decks, &QPushButton::clicked, this, [this, decks] {
+        std::unique_ptr<QMenu> menu(decksMenu());
+        if (m_interactive) menu->exec(decks->mapToGlobal(QPoint(0, decks->height())));
+    });
+    // Every word's meaning in each sentence it was read in, from Gemini Flash (the owner's request, 2026-12-10).
+    QPushButton* redefine = button(tr("Redefine in Context…"), "wordRedefine",
+                                   tr("Each word's meaning in every sentence it was read in, from Gemini Flash; new meanings are added"));
+    connect(redefine, &QPushButton::clicked, this, &PracticeView::contextRequested);
     QPushButton* exp = button(tr("Export…"), "wordExport", tr("A tab-separated file Anki can import (File > Import), also opens in a spreadsheet."));
     m_exportButton = exp;
-    lay->addLayout(buttons);
+    lay->addLayout(m_buttonRows[0]);
+    lay->addLayout(m_buttonRows[1]);
+    placeListButtons();
 
     // Another search or book: from the first page.
     connect(m_search, &QLineEdit::textChanged, this, [this] {
@@ -1512,34 +1555,12 @@ QMenu* PracticeView::wordMenu(QTreeWidgetItem* it)
     if (!go->isEnabled()) go->setToolTip(tr("This word wasn't looked up in a book of the library (or its book was removed)."));
     // Every place it was looked up or highlighted, the latest first (the owner's request, 2026-12-08: "reveal all the
     // locations, right now it only goes to the most recent location").
-    const QList<core::WordSeenAt> places = m_log->places(w.id);
-    QMenu* where = menu->addMenu(tr("Places (%1)").arg(places.size()));
+    QMenu* where = placesMenu(it, menu, false);
+    const int placeCount = int(where->property("places").toInt());
+    where->setTitle(tr("Places (%1)").arg(placeCount));
     where->menuAction()->setProperty("testId", "wordPlaces");
-    where->setEnabled(!places.isEmpty());
-    where->setToolTipsVisible(true);
-    int counted = 0;
-    for (const core::WordSeenAt& p : places) {
-        counted += p.times;
-        QStringList parts;
-        if (!p.pageLabel.isEmpty()) parts << tr("Page %1").arg(p.pageLabel);
-        else if (!p.chapter.isEmpty()) parts << p.chapter;
-        parts << p.bookTitle;
-        if (p.times > 1) parts << tr("%1 Times").arg(p.times);
-        const QString sentence = p.sentence.simplified();
-        if (!sentence.isEmpty()) parts << QStringLiteral("«%1»").arg(sentence.size() > 48 ? sentence.left(46).trimmed() + QStringLiteral("…") : sentence);
-        QAction* a = where->addAction(parts.join(QStringLiteral(" · ")));
-        a->setProperty("testId", "wordPlace");
-        a->setEnabled(p.bookId != 0);
-        a->setToolTip(p.bookId ? sentence : tr("This book isn't in the library on this device."));
-        connect(a, &QAction::triggered, this, [this, p] { emit showInBookRequested(p.bookId, p.cfi, p.spine, p.start, p.end); });
-    }
-    if (!places.isEmpty() && counted < w.lookups) {
-        // Looked up before every place was kept: those lookups' places are unknown.
-        where->addSeparator();
-        QAction* note = where->addAction(tr("Earlier Lookups: No Place Kept"));
-        note->setProperty("testId", "wordPlacesEarlier");
-        note->setEnabled(false);
-    }
+    where->setEnabled(placeCount > 0);
+    menu->addMenu(where);
     // Its meanings to choose from, as its Meaning cell's button gives them.
     QMenu* meanings = meaningsMenu(it, menu);
     const int meaningCount = int(meanings->actions().size()) - 2;   // without the separator and Change Meaning…
@@ -1551,6 +1572,18 @@ QMenu* PracticeView::wordMenu(QTreeWidgetItem* it)
     QAction* change = add(tr("Change Meaning…"), "wordChangeMeaning");
     change->setToolTip(tr("Type a meaning, or choose one from your Word List, the dictionaries or the translation engines."));
     QAction* copy = add(tr("Copy"), "wordCopy");
+    menu->addSeparator();
+    // The words selected, practised on their own or kept in a deck (the owner's request, 2026-12-10).
+    QAction* practiceThese = add(n > 1 ? tr("Practice These %1 Words").arg(n) : tr("Practice This Word"), "wordPracticeThese");
+    connect(practiceThese, &QAction::triggered, this, [this] { practiceWords(selectedWordIds()); });
+    QMenu* toDeck = addToDeckMenu(menu);
+    toDeck->setTitle(n > 1 ? tr("Add %1 Words to Deck").arg(n) : tr("Add to Deck"));
+    toDeck->menuAction()->setProperty("testId", "wordAddToDeck");
+    menu->addMenu(toDeck);
+    if (shownDeck()) {
+        QAction* out = add(tr("Remove From This Deck"), "wordRemoveFromDeck");
+        connect(out, &QAction::triggered, this, &PracticeView::removeSelectedFromDeck);
+    }
     menu->addSeparator();
     QAction* star = add(allStarred ? tr("Unstar") : tr("Star"), "wordMenuStar");
     QAction* again = add(tr("Start Over"), "wordMenuStartOver");
@@ -1590,20 +1623,317 @@ QMenu* PracticeView::meaningsMenuForRow(int row)
     return it ? meaningsMenu(it, this) : nullptr;
 }
 
-QRect PracticeView::meaningsButtonRect(int row) const
+QMenu* PracticeView::placesMenuForRow(int row)
 {
     QTreeWidgetItem* it = m_list->topLevelItem(row);
-    const int count = it ? it->data(1, kMeaningsRole).toInt() : 0;
-    if (count <= 0) return {};
-    return meaningsChipRect(m_list->visualItemRect(it).intersected(m_list->visualRect(m_list->indexFromItem(it, 1))), QFontMetrics(m_list->font()), count);
+    return it ? placesMenu(it, this, true) : nullptr;
 }
 
-QTreeWidgetItem* PracticeView::meaningsButtonAt(const QPoint& at) const
+QRect PracticeView::chipRect(int row, int column) const
+{
+    QTreeWidgetItem* it = m_list->topLevelItem(row);
+    const int count = it && column >= 1 && column <= 3 ? it->data(column, kChipRole).toInt() : 0;
+    if (count <= 0) return {};
+    return meaningsChipRect(m_list->visualItemRect(it).intersected(m_list->visualRect(m_list->indexFromItem(it, column))), QFontMetrics(m_list->font()), count);
+}
+
+QTreeWidgetItem* PracticeView::chipAt(const QPoint& at, int* column) const
 {
     const QModelIndex index = m_list->indexAt(at);
-    if (!index.isValid() || index.column() != 1 || index.data(kMeaningsRole).toInt() <= 0) return nullptr;
+    if (!index.isValid() || index.column() < 1 || index.column() > 3 || index.data(kChipRole).toInt() <= 0) return nullptr;
     QTreeWidgetItem* it = m_list->itemFromIndex(index);
-    return meaningsButtonRect(m_list->indexOfTopLevelItem(it)).contains(at) ? it : nullptr;
+    if (!chipRect(m_list->indexOfTopLevelItem(it), index.column()).contains(at)) return nullptr;
+    if (column) *column = index.column();
+    return it;
+}
+
+QMenu* PracticeView::placesMenu(QTreeWidgetItem* it, QWidget* parent, bool tickShown)
+{
+    // Every place the word was looked up or highlighted, the latest first (the owner's request, 2026-12-08: "reveal
+    // all the locations, right now it only goes to the most recent location"); one chosen opens its book there. From
+    // the Page cell's button (`tickShown`: the place the row shows ticked) and right-click > Places. How many: the
+    // menu's "places" property.
+    auto* menu = new QMenu(parent);
+    menu->setToolTipsVisible(true);
+    const core::WordEntry w = m_log->word(it->data(0, Qt::UserRole).toInt());
+    const QList<core::WordSeenAt> places = m_log->places(w.id);
+    menu->setProperty("places", int(places.size()));
+    int counted = 0;
+    for (const core::WordSeenAt& p : places) {
+        counted += p.times;
+        QStringList parts;
+        if (!p.pageLabel.isEmpty()) parts << tr("Page %1").arg(p.pageLabel);
+        else if (!p.chapter.isEmpty()) parts << p.chapter;
+        parts << p.bookTitle;
+        if (p.times > 1) parts << tr("%1 Times").arg(p.times);
+        const QString sentence = p.sentence.simplified();
+        if (!sentence.isEmpty()) parts << QStringLiteral("«%1»").arg(sentence.size() > 48 ? sentence.left(46).trimmed() + QStringLiteral("…") : sentence);
+        QAction* a = menu->addAction(parts.join(QStringLiteral(" · ")));
+        a->setProperty("testId", "wordPlace");
+        a->setEnabled(p.bookId != 0);
+        a->setToolTip(p.bookId ? sentence : tr("This book isn't in the library on this device."));
+        if (tickShown) {
+            a->setCheckable(true);
+            a->setChecked(w.isShownPlace(p));   // the one the row shows (not always the latest)
+        }
+        connect(a, &QAction::triggered, this, [this, p] { emit showInBookRequested(p.bookId, p.cfi, p.spine, p.start, p.end); });
+    }
+    if (!places.isEmpty() && counted < w.lookups) {
+        // Looked up before every place was kept: those lookups' places are unknown.
+        menu->addSeparator();
+        QAction* note = menu->addAction(tr("Earlier Lookups: No Place Kept"));
+        note->setProperty("testId", "wordPlacesEarlier");
+        note->setEnabled(false);
+    }
+    return menu;
+}
+
+PracticeView::CardZone PracticeView::cardZoneAt(const QPoint& inPage) const
+{
+    // The page in three (the owner's request, 2026-12-10, with a sketch: the left side, the middle, the right side):
+    // the middle is the card's own width, and at least the middle fifth to the fifth from each edge stays outside it
+    // (a card filling a narrow panel still leaves room on both sides for the card before and the next).
+    const QRect card(m_cardFrame->mapTo(m_cardPage, QPoint(0, 0)), m_cardFrame->size());
+    const int w = m_cardPage->width();
+    const int left = qMax(card.left(), w / 5), right = qMin(card.right(), w - w / 5);
+    if (inPage.x() < left) return CardZone::Previous;
+    if (inPage.x() > right) return CardZone::Next;
+    return CardZone::Turn;
+}
+
+void PracticeView::cardClicked(const QPoint& global)
+{
+    switch (cardZoneAt(m_cardPage->mapFromGlobal(global))) {
+    case CardZone::Previous: previousCard(); break;
+    case CardZone::Next: nextCard(); break;
+    case CardZone::Turn: turnCard(); break;
+    }
+}
+
+void PracticeView::placeListButtons()
+{
+    // Star, Show in Book, Start Over, Delete, Decks, then Export at the right; beside the book (a narrow panel), Decks
+    // and Export on a line of their own: all six on one line pushed the panel's narrowest width past 360 px.
+    if (!m_buttonRows[0]) return;   // the Word List isn't made yet
+    for (QHBoxLayout* row : m_buttonRows)
+        while (QLayoutItem* item = row->takeAt(0)) delete item;   // the widgets stay (their layout items go)
+    for (int i = 0; i < int(m_listButtons.size()); ++i) {
+        QHBoxLayout* row = i < 4 || !m_compact ? m_buttonRows[0] : m_buttonRows[1];
+        if (m_listButtons[i] == m_exportButton) row->addStretch(1);
+        row->addWidget(m_listButtons[i]);
+    }
+    if (m_compact) m_buttonRows[0]->addStretch(1);
+}
+
+// ---------------------------------------------------------------- decks
+
+QList<int> PracticeView::selectedWordIds() const
+{
+    // In the list's order.
+    QList<int> ids;
+    for (int i = 0; i < m_list->topLevelItemCount(); ++i)
+        if (QTreeWidgetItem* it = m_list->topLevelItem(i); it->isSelected()) ids << it->data(0, Qt::UserRole).toInt();
+    return ids;
+}
+
+int PracticeView::shownDeck() const
+{
+    const int choice = m_listBook ? m_listBook->currentData().toInt() : 0;
+    return choice <= kDeckBase ? kDeckBase - choice : 0;
+}
+
+void PracticeView::showDeckInList(int deckId)
+{
+    showList();
+    const int at = m_listBook->findData(kDeckBase - deckId);
+    if (at >= 0) m_listBook->setCurrentIndex(at);   // fills the list
+}
+
+QMenu* PracticeView::addToDeckMenu(QWidget* parent)
+{
+    // Every deck, with how many words it has; then New Deck… (named, then the words go in).
+    auto* menu = new QMenu(parent);
+    for (const core::Deck& d : m_log->decks()) {
+        QAction* a = menu->addAction(tr("%1 (%2)").arg(d.name).arg(d.words));
+        a->setProperty("testId", "deckChoice");
+        a->setProperty("deckId", d.id);
+        connect(a, &QAction::triggered, this, [this, id = d.id] { addSelectedToDeck(id); });
+    }
+    if (!menu->isEmpty()) menu->addSeparator();
+    QAction* fresh = menu->addAction(tr("New Deck…"));
+    fresh->setProperty("testId", "deckNew");
+    connect(fresh, &QAction::triggered, this, [this] { addSelectedToDeck(0); });
+    menu->setEnabled(!selectedWordIds().isEmpty());
+    return menu;
+}
+
+QMenu* PracticeView::decksMenu()
+{
+    // The Word List's Decks button: the words selected practised on their own now (a set of the moment) or added to a
+    // deck; the deck the list shows renamed, deleted, or its selected words taken out of it.
+    auto* menu = new QMenu(this);
+    menu->setToolTipsVisible(true);
+    const int n = int(selectedWordIds().size());
+    if (n == 0) {
+        QAction* note = menu->addAction(tr("Select Words First (Ctrl+Click or Shift+Click for Several)"));
+        note->setProperty("testId", "decksSelectFirst");
+        note->setEnabled(false);
+        menu->addSeparator();
+    }
+    QAction* practice = menu->addAction(n ? tr("Practice Selected Words (%1)").arg(n) : tr("Practice Selected Words"));
+    practice->setProperty("testId", "decksPractice");
+    practice->setToolTip(tr("Flashcards of only these words, now; Save as Deck… on the Practice page keeps them"));
+    practice->setEnabled(n > 0);
+    connect(practice, &QAction::triggered, this, [this] { practiceWords(selectedWordIds()); });
+    QMenu* add = addToDeckMenu(menu);
+    add->setTitle(n ? tr("Add Selected Words to Deck (%1)").arg(n) : tr("Add Selected Words to Deck"));
+    add->menuAction()->setProperty("testId", "decksAdd");
+    menu->addMenu(add);
+    if (const int deck = shownDeck()) {
+        const core::Deck d = m_log->deck(deck);
+        menu->addSeparator();
+        QAction* out = menu->addAction(n ? tr("Remove Selected From This Deck (%1)").arg(n) : tr("Remove Selected From This Deck"));
+        out->setProperty("testId", "decksRemove");
+        out->setEnabled(n > 0);
+        connect(out, &QAction::triggered, this, &PracticeView::removeSelectedFromDeck);
+        QAction* whole = menu->addAction(tr("Practice This Deck"));
+        whole->setProperty("testId", "decksPracticeDeck");
+        whole->setEnabled(d.words > 0);
+        connect(whole, &QAction::triggered, this, [this, deck] { practiceDeck(deck); });
+        QAction* rename = menu->addAction(tr("Rename This Deck…"));
+        rename->setProperty("testId", "decksRename");
+        connect(rename, &QAction::triggered, this, &PracticeView::renameShownDeck);
+        QAction* del = menu->addAction(tr("Delete This Deck…"));
+        del->setProperty("testId", "decksDelete");
+        del->setToolTip(tr("The deck goes; its words stay in the Word List"));
+        connect(del, &QAction::triggered, this, &PracticeView::deleteShownDeck);
+    }
+    return menu;
+}
+
+QString PracticeView::askDeckName(const QString& title, const QString& current)
+{
+    if (!m_interactive) return m_testDeckName;   // tests: never a dialog
+    bool ok = false;
+    const QString name = QInputDialog::getText(this, title, tr("Name"), QLineEdit::Normal, current, &ok);
+    return ok ? name.simplified() : QString();
+}
+
+int PracticeView::newDeck(const QString& title)
+{
+    // A name not taken (any capitals): asked again until one is free, or Cancel.
+    QString suggested = tr("Deck %1").arg(m_log->decks().size() + 1);
+    for (;;) {
+        const QString name = askDeckName(title, suggested);
+        if (name.isEmpty()) return 0;
+        if (const int id = m_log->createDeck(name)) return id;
+        if (!m_interactive) return 0;
+        QMessageBox::information(this, title, tr("There is already a deck named %1.").arg(name));
+        suggested = name;
+    }
+}
+
+void PracticeView::refreshDeckChoices()
+{
+    // Both boxes list the decks as they are now; the choice made stays.
+    const QSignalBlocker b1(m_book), b2(m_listBook);
+    fillBookChoices(m_book, false);
+    fillBookChoices(m_listBook, m_compact);
+}
+
+void PracticeView::addSelectedToDeck(int deckId)
+{
+    const QList<int> ids = selectedWordIds();
+    if (ids.isEmpty()) return;
+    if (!deckId) deckId = newDeck(tr("New Deck"));
+    if (!deckId) return;
+    const int added = m_log->addToDeck(deckId, ids);
+    const core::Deck d = m_log->deck(deckId);
+    m_deckNote = added == int(ids.size()) ? tr("Added to %1 (%2).").arg(d.name).arg(d.words)
+                 : added == 0             ? tr("Already in %1.").arg(d.name)
+                                          : tr("Added %1 to %2 (%3); the others were in it.").arg(added).arg(d.name).arg(d.words);
+    refreshDeckChoices();
+    fillList();
+}
+
+void PracticeView::removeSelectedFromDeck()
+{
+    const int deck = shownDeck();
+    const QList<int> ids = selectedWordIds();
+    if (!deck || ids.isEmpty()) return;
+    m_log->removeFromDeck(deck, ids);
+    refreshDeckChoices();
+    fillList();
+}
+
+void PracticeView::renameShownDeck()
+{
+    const int deck = shownDeck();
+    if (!deck) return;
+    const QString name = askDeckName(tr("Rename Deck"), m_log->deck(deck).name);
+    if (name.isEmpty()) return;
+    if (!m_log->renameDeck(deck, name) && m_interactive)
+        QMessageBox::information(this, tr("Rename Deck"), tr("There is already a deck named %1.").arg(name));
+    refreshDeckChoices();
+}
+
+void PracticeView::deleteShownDeck()
+{
+    const int deck = shownDeck();
+    if (!deck) return;
+    if (m_interactive &&
+        QMessageBox::question(this, tr("Delete Deck"), tr("Delete the deck %1? Its words stay in the Word List.").arg(m_log->deck(deck).name)) != QMessageBox::Yes)
+        return;
+    m_log->deleteDeck(deck);
+    {
+        const QSignalBlocker b(m_listBook);
+        m_listBook->setCurrentIndex(qMax(0, m_listBook->findData(0)));   // All Books
+    }
+    refreshDeckChoices();
+    m_listPage = 0;
+    fillList();
+}
+
+void PracticeView::practiceWords(const QList<int>& ids)
+{
+    // Practice Selected Words: only these, now. Words From says "Words Chosen (N)" until another choice; Save as Deck…
+    // keeps them.
+    if (ids.isEmpty()) return;
+    m_chosenWords = ids;
+    showStart();
+    {
+        const QSignalBlocker b(m_book);
+        m_book->setCurrentIndex(qMax(0, m_book->findData(kChosenWords)));
+    }
+    refreshCounts();
+    if (m_start->isEnabled()) startSession();
+}
+
+void PracticeView::practiceDeck(int deckId)
+{
+    showStart();
+    {
+        const QSignalBlocker b(m_book);
+        const int at = m_book->findData(kDeckBase - deckId);
+        if (at < 0) return;
+        m_book->setCurrentIndex(at);
+    }
+    refreshCounts();
+    if (m_start->isEnabled()) startSession();
+}
+
+void PracticeView::saveChosenAsDeck()
+{
+    if (m_chosenWords.isEmpty()) return;
+    const int deck = newDeck(tr("Save as Deck"));
+    if (!deck) return;
+    m_log->addToDeck(deck, m_chosenWords);
+    refreshDeckChoices();
+    {
+        const QSignalBlocker b(m_book);
+        m_book->setCurrentIndex(qMax(0, m_book->findData(kDeckBase - deck)));
+    }
+    refreshCounts();
 }
 
 QMenu* PracticeView::meaningsMenu(QTreeWidgetItem* it, QWidget* parent)
@@ -1660,6 +1990,13 @@ MeaningDialog* PracticeView::openMeaningDialog(QTreeWidgetItem* it)
     d->setAttribute(Qt::WA_DeleteOnClose);
     if (!m_interactive) d->setAttribute(Qt::WA_DontShowOnScreen);   // tests: never on the screen
     m_meaningDialog = d;
+    // Its lists folded as they were left last time.
+    d->setFoldedGroups(m_settings.meaningGroupsFolded);
+    connect(d, &MeaningDialog::foldedGroupsChanged, this, [this](const QStringList& keys) {
+        if (m_settings.meaningGroupsFolded == keys) return;
+        m_settings.meaningGroupsFolded = keys;
+        emit settingsChanged();
+    });
     connect(d, &MeaningDialog::meaningChosen, this, [this](int id, const QString& meaning, const QStringList& more) {
         m_keepCurrent = id;
         if (m_log->setMeaning(id, meaning, more)) fillList();
@@ -1728,7 +2065,16 @@ void PracticeView::showDictionary(QTreeWidgetItem* it)
         connect(m_dictCard, &DictionaryPopup::fullDefinitionRequested, this, [this](const QUrl& url) {
             if (m_interactive) QDesktopServices::openUrl(url);
         });
+        // Its size dragged at its edges or corner: the same as the reader's card, kept (the owner's request, 2026-12-10).
+        connect(m_dictCard, &DictionaryPopup::sizeChosen, this, [this](const QSize& s) {
+            const int width = s.isEmpty() ? 0 : s.width(), height = s.isEmpty() ? 0 : s.height();
+            if (m_settings.dictionaryCardWidth == width && m_settings.dictionaryCardHeight == height) return;
+            m_settings.dictionaryCardWidth = width;
+            m_settings.dictionaryCardHeight = height;
+            emit settingsChanged();
+        });
     }
+    m_dictCard->setChosenSize(QSize(m_settings.dictionaryCardWidth, m_settings.dictionaryCardHeight));
     const QString text = w.headword();
     const QString book = w.language.isEmpty() ? QStringLiteral("es") : w.language;
     const QString mine = core::languages::readerLanguage();
@@ -1833,7 +2179,15 @@ void PracticeView::fillList()
     m_listEntries.clear();
     m_naturalWidths.clear();
     const int choice = m_listBook->currentData().toInt();
-    QList<core::WordEntry> all = m_log->words(choice == kThisPage ? m_openBook : choice);
+    QList<core::WordEntry> all = m_log->words(choice == kThisPage ? m_openBook : qMax(0, choice));
+    if (choice <= kDeckBase) {
+        // A deck: its words.
+        const QSet<int> in = m_log->deckWords(kDeckBase - choice);
+        QList<core::WordEntry> kept;
+        for (const core::WordEntry& w : std::as_const(all))
+            if (in.contains(w.id)) kept << w;
+        all = kept;
+    }
     if (choice == kThisPage) {
         // Where each word was last looked up or highlighted: on the pages showing now.
         QList<core::WordEntry> here;
@@ -1856,6 +2210,10 @@ void PracticeView::fillList()
                                                    : tr("%1 of %2").arg(QLocale().toString(shown), count(int(all.size()), tr("word"), tr("words"))));
     if (choice == kThisPage && all.isEmpty())
         m_listCount->setText(tr("No words on this page yet. Translate or highlight one and it shows here."));
+    if (choice <= kDeckBase && all.isEmpty())
+        m_listCount->setText(tr("No words in this deck yet. Select words in All Books, then Decks > Add Selected Words to Deck."));
+    if (!m_deckNote.isEmpty()) m_listCount->setText(m_listCount->text() + QStringLiteral(" · ") + m_deckNote);
+    m_deckNote.clear();
     updateFindMeanings();
     m_listDirty = true;
     showListPage(m_listPage);
@@ -1936,11 +2294,19 @@ void PracticeView::buildListRows(int first, int count)
         auto* it = new QTreeWidgetItem(m_list, {wordLabel(w), w.translation, w.bookTitle, w.pageLabel, QLocale().toString(w.lookups)});
         it->setData(0, Qt::UserRole, w.id);
         it->setToolTip(0, w.text == w.headword() ? w.sentence : tr("As read: %1\n%2").arg(w.text, w.sentence));
-        // Its other meanings: the button in the cell (MeaningDelegate), and all of them when the mouse rests on it. No
+        // Its other meanings: the button in the cell (ChipDelegate), and all of them when the mouse rests on it. No
         // meaning yet: the cell offers to find one.
         const bool none = w.translation.trimmed().isEmpty();
         it->setData(1, kNoMeaningRole, none);
-        it->setData(1, kMeaningsRole, none ? 0 : int(w.alternatives.size()));
+        it->setData(1, kChipRole, none ? 0 : int(w.alternatives.size()));
+        // The other places it was looked up in (in any book): the same button in the Page cell.
+        // (Not in the Book cell: its places list every book too; the owner's request, 2026-12-10: "book dropdown doesnt
+        // need to be there".)
+        it->setData(3, kChipRole, w.otherPlaces);
+        if (w.otherPlaces > 0)
+            it->setToolTip(3, tr("Looked up in %1. Click +%2 to go to another.")
+                                  .arg(::count(w.placeCount, tr("place"), tr("places")))
+                                  .arg(w.otherPlaces));
         it->setToolTip(1, none                     ? tr("No meaning yet: click to type one or choose one from the dictionaries and engines.")
                           : w.alternatives.isEmpty() ? tr("Double-click to change the meaning.")
                                                      : tr("Also: %1\nClick +%2 to choose another meaning; double-click to change it.")
@@ -2055,6 +2421,15 @@ void PracticeView::fillBookChoices(QComboBox* box, bool thisPage)
     }
     // The book being read, even before it has words.
     if (m_openBook && !listed) addBook(m_openTitle.isEmpty() ? tr("This Book") : m_openTitle, m_openBook);
+    // The decks, and (Words From) the words chosen for practice (the owner's request, 2026-12-10).
+    const QList<core::Deck> decks = m_log->decks();
+    const bool chosen = box != m_listBook && !m_chosenWords.isEmpty();
+    if (!decks.isEmpty() || chosen) box->insertSeparator(box->count());
+    if (chosen) {
+        box->addItem(tr("Words Chosen (%1)").arg(m_chosenWords.size()), kChosenWords);
+        box->setItemData(box->count() - 1, tr("The words chosen in the Word List (Practice Selected Words)"), Qt::ToolTipRole);
+    }
+    for (const core::Deck& d : decks) addBook(tr("Deck: %1 (%2)").arg(d.name).arg(d.words), kDeckBase - d.id);
     int want = keep;
     if (box->property("chooseOpen").toBool()) {
         want = m_openBook;
@@ -2067,6 +2442,7 @@ void PracticeView::fillBookChoices(QComboBox* box, bool thisPage)
 void PracticeView::setCompact(bool on)
 {
     m_compact = on;
+    placeListButtons();
     m_back->setVisible(!on);
     m_heading->setVisible(!on);
     m_beside->setVisible(!on && m_canShowBeside);
@@ -2159,7 +2535,12 @@ void PracticeView::fitListColumns()
         } else {
             // Too narrow for that beside the book: word, (meaning), book, page and looked up at small fixed widths, so
             // all five fit a narrow panel (narrower still, the list scrolls sideways).
-            const QList<int> n{96, 0, 88, 40, 54};
+            QList<int> n{96, 0, 88, 40, 54};
+            // Room for the other places' button, when a word has one (a page number beside it).
+            const QFontMetrics fm(m_list->font());
+            int places = 0;
+            for (const core::WordEntry& e : std::as_const(m_listEntries)) places = qMax(places, e.otherPlaces);
+            if (places > 0) n[3] += meaningsChipWidth(fm, places);
             int others = 0;
             for (int c = 0; c < m_list->columnCount(); ++c)
                 if (c != 1) {
@@ -2217,6 +2598,8 @@ QList<int> PracticeView::naturalColumnWidths() const
         if (!e.alternatives.isEmpty() && !e.translation.trimmed().isEmpty()) want[1] = qMax(want[1], fm.horizontalAdvance(e.translation) + pad + meaningsChipWidth(fm, int(e.alternatives.size())));
         widen(2, e.bookTitle);
         widen(3, e.pageLabel);
+        // The other places' button after the page.
+        if (e.otherPlaces > 0) want[3] = qMax(want[3], fm.horizontalAdvance(e.pageLabel) + pad + meaningsChipWidth(fm, e.otherPlaces));
     }
     widen(4, QStringLiteral("9999"));
     const QList<int> most{260, 420, 260};   // word, meaning, book: longer ones end in "…"
@@ -2297,10 +2680,11 @@ bool PracticeView::eventFilter(QObject* o, QEvent* e)
             }
         }
     }
-    // A click on the card's own space, or on the page around it: turned over, or back.
+    // A click on the card's own space, or on the page around it: turned over, or back; left of the card the card before,
+    // right of it the next one (cardClicked).
     if ((o == m_cardFrame || o == m_cardPage) && e->type() == QEvent::MouseButtonPress && static_cast<QMouseEvent*>(e)->button() == Qt::LeftButton &&
         page() == CardPage && m_card.id && !m_answer->isVisible()) {
-        turnCard();
+        cardClicked(static_cast<QMouseEvent*>(e)->globalPosition().toPoint());
         return true;
     }
     // A click on one of the card's texts does the same; a drag over it still selects some of it (a selectable text
@@ -2314,21 +2698,24 @@ bool PracticeView::eventFilter(QObject* o, QEvent* e)
             m_cardPress = QPoint(-100000, -100000);   // a double-click selects a word: its release turns nothing
         } else if (e->type() == QEvent::MouseButtonRelease && m->button() == Qt::LeftButton) {
             const bool click = (m->globalPosition().toPoint() - m_cardPress).manhattanLength() < QApplication::startDragDistance();
-            if (click && !label->hasSelectedText()) turnCard();
+            if (click && !label->hasSelectedText()) cardClicked(m->globalPosition().toPoint());
         }
         return QWidget::eventFilter(o, e);
     }
     if (m_list && o == m_list->viewport()) {
-        // The other meanings' button in a Meaning cell: their list drops down under it (not a selection, not an edit).
+        // The "+N ▾" button in a Meaning, Book or Page cell: the other meanings, books or places drop down under it (not a
+        // selection, not an edit).
         if ((e->type() == QEvent::MouseButtonPress || e->type() == QEvent::MouseButtonDblClick) &&
             static_cast<QMouseEvent*>(e)->button() == Qt::LeftButton) {
             const QPoint at = static_cast<QMouseEvent*>(e)->position().toPoint();
-            if (QTreeWidgetItem* it = meaningsButtonAt(at)) {
+            int column = -1;
+            if (QTreeWidgetItem* it = chipAt(at, &column)) {
                 if (e->type() == QEvent::MouseButtonPress) {
                     const int row = m_list->indexOfTopLevelItem(it);
                     m_meaningsShownRow = row;
-                    std::unique_ptr<QMenu> menu(meaningsMenu(it, this));
-                    const QRect button = meaningsButtonRect(row);
+                    m_chipShownColumn = column;
+                    std::unique_ptr<QMenu> menu(column == 1 ? meaningsMenu(it, this) : placesMenu(it, this, true));
+                    const QRect button = chipRect(row, column);
                     if (m_interactive) menu->exec(m_list->viewport()->mapToGlobal(QPoint(button.left(), button.bottom() + 2)));
                 }
                 return true;

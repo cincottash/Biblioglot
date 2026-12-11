@@ -99,6 +99,10 @@ Each section below has a short summary; click **More…** under it for the detai
   ![The Dictionary card for "ingenioso"](.github/readme/dictionary.png)
 - **Explain This Sentence** (right-click, or Ctrl+Shift+E): the sentence in your language with short notes on how
   it works (verb forms, pronouns, idioms, old words).
+- **Any size you like:** drag the translation pop-up's, the Dictionary card's or a footnote's edges or corner (the
+  grip at its bottom right) to make it bigger or smaller. It keeps that width, and takes at most that height (a short
+  answer stays small, a long one scrolls); double-click the grip for the automatic size again. On the phone, drag the
+  top edge of the translation sheet or the Dictionary card.
 - **Show English Alongside** (View menu, Ctrl+Shift+B; for a Spanish speaker, Spanish): your language for every
   paragraph on the page in a panel beside it, a page at a time; pages you've seen stay translated.
 - Prefer the pop-up as soon as you select? Turn on **Settings ▸ Translation ▸ Translate When Text Is Selected**.
@@ -189,16 +193,24 @@ Each section below has a short summary; click **More…** under it for the detai
 - **Practice Words** (at the bottom of the library's left column, or Ctrl+P there) turns the words you looked up or
   highlighted into flashcards (a highlighted word is never looked up for this: the offline dictionary fills in its
   meaning, or its card has a **Look Up Meaning** button). Each session goes through all your cards in the **Order**
-  you choose: Random, Alphabetical, Newest First, Oldest First, or Book Order. Click anywhere on a card or around it
-  (or press Space) to turn it, and again to turn it back; **Next Card** (→) and **Previous Card** (←), beside **Show
-  Answer**, go through them. Nothing is rated.
+  you choose: Random, Alphabetical, Newest First, Oldest First, or Book Order. Click the card or the space above and
+  below it (or press Space) to turn it, and again to turn it back; click left of the card for the card before, right
+  of it for the next (on the phone, tap the sides or swipe). **Next Card** (→) and **Previous Card** (←), beside **Show
+  Answer**, do the same. Nothing is rated. The back lists the word's **Other Meanings**.
 - The card turns over, and the next card comes in, with an animation you choose under **Animations** on the practice
   page: the same styles as the page turns (Card Flip, Slide, Page Curl and more, or None), how long each takes, and
   their **Motion**.
 - Your place is kept: go to the Word List, back to the book or the library, and Practice shows the same card again.
   **Practice Menu** goes back to the practice page with **Continue Practice**; on the phone, Back does the same.
-- Choose the directions: Spanish → English, English → Spanish, Definition → Word, or the book's sentence with a
-  gap. Turn the card, or type the answer (missing accents are accepted but pointed out).
+- Choose the directions: Spanish → English, English → Spanish, or Definition → Word. **Answer:** turn the card, or
+  type it (missing accents are accepted but pointed out). **Card Front:** the word alone, or the word in its sentence.
+  Whether highlighted and looked-up words join the Word List is in **Settings ▸ Translation**.
+- **Redefine in Context** (the Word List's button): every sentence each word was read in goes to Gemini Flash, which
+  says what the word means in that sentence (a place saved without its sentence gets it from the book). A meaning a
+  word doesn't have yet is added, so each word ends with its distinct meanings; the one shown becomes the meaning in its
+  own sentence, unless you chose it, and each place keeps its sentence's translation. **Try 20 Words** shows the before
+  and after without changing anything; a run copies the library first, can stop and go on later (or by itself after
+  Google's daily free limit renews), and **Undo Last Run** puts the words back.
 
   ![A flashcard with its answer shown](.github/readme/practice.png)
 - **Word List:** every word with its meaning, book and page, in pages as long as the list has room for, numbered
@@ -210,11 +222,17 @@ Each section below has a short summary; click **More…** under it for the detai
 - **A word's meanings:** a word with other meanings has a **+N ▾** button in its Meaning cell (on the phone, under
   its meaning) listing them all; pick one to show it instead. **Change Meaning…** (right-click, or double-click the
   meaning) lets you type your own or take one from your Word List, the offline dictionary, the offline translator,
-  Gemini or LM Studio, each asked as it opens. A word with no meaning yet says **Find a Meaning…**, and **Find
-  Missing Meanings** under the list looks up every such word at once.
+  Gemini or LM Studio, each asked as it opens; click a list's name to fold it (it stays folded). A word with no
+  meaning yet says **Find a Meaning…**, and **Find Missing Meanings** under the list looks up every such word at once.
 - **Every place you met a word:** right-click it ▸ **Places** (on the phone: tap it ▸ **Places…**) lists every page
   you looked it up or highlighted it on, in every book, the latest first, with how many times and the sentence; pick
-  one to go there. Places travel with sync, so the phone's lookups are on the computer too.
+  one to go there. Its **Page** cell has a **+N ▾** button too, for the other places in every book (on the phone,
+  after its book and page). Places travel with sync, so the phone's lookups are on the computer too.
+- **Decks:** select words in the Word List (Ctrl+Click or Shift+Click; on the phone, hold a word), then **Decks ▾**
+  (or right-click) ▸ **Practice Selected Words** to practise only them now (**Save as Deck…** on the practice page
+  keeps them), or **Add Selected Words to Deck** to keep them in a deck with a name. Decks are listed in **Words
+  From** and in the Word List's book box, where a deck can be practised, lose words, be renamed or deleted (its words
+  stay). Decks sync between your devices, with the words in them.
 - **One word however you read it:** "los tobillos" and "tobillo" are one word, and so are a verb's forms, filed
   under the infinitive: "aflojaron", "aflojando" and "se aflojó" are all **aflojar**, "aterrorizada" is
   **aterrorizar**.
@@ -330,6 +348,9 @@ in closed testing on Google Play.
 - **Text size:** Ctrl+wheel, Ctrl+= and Ctrl+-, or pinch on a touch screen or touchpad (apart: larger; together:
   smaller).
 - **Contents:** the list button in the header (Ctrl+T). The current chapter is marked.
+- **Panels your width:** drag the edge between the page and Contents, Search, the Notebook, English Alongside or
+  Practice to make the panel wider or narrower; each keeps its width, and a double-click on the edge gives the usual
+  one back.
 - **Go to a page or point:** Ctrl+G, then a page number or a percentage such as `45%`. Click the progress bar
   to jump there. **Back to Page …** (or Alt+Left) returns to where you were.
 - **One page or two:** the two-pages button in the header shows two pages side by side, like an open book, or one

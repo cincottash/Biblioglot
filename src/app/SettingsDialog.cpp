@@ -182,6 +182,8 @@ void SettingsDialog::reject()
         const Settings& b = *m_before;
         Settings& s = m_settings;
         s.translateOnSelect = b.translateOnSelect;
+        s.practiceHighlights = b.practiceHighlights;
+        s.practiceLookups = b.practiceLookups;
         s.offlineBooks = b.offlineBooks;
         s.useGemini = b.useGemini;
         s.geminiModel = b.geminiModel;
@@ -563,6 +565,17 @@ QWidget* SettingsDialog::buildTranslationTab()
     m_auto->setToolTip(tr("Off: selecting only selects. Right-click the selection and choose Translate, or press Ctrl+E."));
     m_auto->setProperty("testId", "translateOnSelect");
     lay->addWidget(m_auto);
+    // What joins the Word List (on the Practice page before 2026-12-10: the owner found that page confusing).
+    m_saveHighlights = new QCheckBox(tr("Add Highlighted Words to the Word List"));
+    m_saveHighlights->setToolTip(tr("Words and short phrases (up to 4 words) you highlight are saved in the Word List without looking "
+                                    "them up. The offline dictionary fills in the meaning when it knows the word."));
+    m_saveHighlights->setProperty("testId", "practiceHighlights");
+    lay->addWidget(m_saveHighlights);
+    // Off at first: the Word List is what was highlighted, not everything looked up (the owner's choice, 2026-11-26).
+    m_saveLookups = new QCheckBox(tr("Add Looked-Up Words to the Word List"));
+    m_saveLookups->setToolTip(tr("Off: only highlighted words are saved for practice. On: every word or passage translated is saved too."));
+    m_saveLookups->setProperty("testId", "practiceLookups");
+    lay->addWidget(m_saveLookups);
 
     // At the bottom, after every engine is described (the owner's request, 2026-11-25: not in the middle of Gemini's
     // section). A book is let back online by opening it and clearing the box (no button empties the whole list).
@@ -610,6 +623,14 @@ QWidget* SettingsDialog::buildTranslationTab()
         m_settings.translateOnSelect = on;
         emit translationChanged();
     });
+    connect(m_saveHighlights, &QCheckBox::toggled, this, [this](bool on) {
+        m_settings.practiceHighlights = on;
+        emit translationChanged();
+    });
+    connect(m_saveLookups, &QCheckBox::toggled, this, [this](bool on) {
+        m_settings.practiceLookups = on;
+        emit translationChanged();
+    });
     connect(m_model, &QComboBox::currentTextChanged, this, [this](const QString& t) {
         const QString v = t.trimmed() == QLatin1String(core::GeminiProvider::kDefaultModel) ? QString() : t.trimmed();
         if (v == m_settings.geminiModel) return;
@@ -628,7 +649,9 @@ QWidget* SettingsDialog::buildTranslationTab()
 void SettingsDialog::refreshTranslation()
 {
     const QSignalBlocker b1(m_useGemini), b2(m_useLm), b3(m_auto), b5(m_model), b6(m_geminiWait), b7(m_lmWait),
-        b8(m_geminiExplainOnly);
+        b8(m_geminiExplainOnly), b9(m_saveHighlights), b10(m_saveLookups);
+    m_saveHighlights->setChecked(m_settings.practiceHighlights);
+    m_saveLookups->setChecked(m_settings.practiceLookups);
     fillOrder();   // the settings put back (Cancel) or changed elsewhere
     m_geminiWait->setValue(m_settings.geminiWaitMs / 1000.0);
     m_lmWait->setValue(m_settings.lmStudioWaitMs / 1000.0);

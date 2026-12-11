@@ -6,6 +6,7 @@
 #include "core/services/WordLog.h"
 
 #include <QDialog>
+#include <QSet>
 
 class QLabel;
 class QLineEdit;
@@ -35,12 +36,21 @@ public:
     bool asking() const;
     QLineEdit* edit() const { return m_edit; }
     QTreeWidget* choices() const { return m_tree; }
+    // The groups folded (the owner's request, 2026-12-10: "I should be able to collapse these lists"): a click on a
+    // group's name (or its arrow) folds or unfolds it; folded, its name says how many meanings it has. By their source
+    // ("saved", an engine's name), kept between dialogs (the settings).
+    void setFoldedGroups(const QStringList& keys);
+    QStringList foldedGroups() const;
+    void toggleGroup(const QString& label);   // as a click on the group with this name (tests)
 
 signals:
     void meaningChosen(int wordId, const QString& meaning, const QStringList& more);
+    void foldedGroupsChanged(const QStringList& keys);
 
 private:
     void fill();
+    void updateGroupText(QTreeWidgetItem* g);
+    QSet<QString> m_folded;
     QString sourceLabel(const QString& engine) const;
     core::WordEntry m_word;
     core::MeaningChoices* m_lookups;

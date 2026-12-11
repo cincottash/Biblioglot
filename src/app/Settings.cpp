@@ -23,6 +23,17 @@ void fields(Settings& s, F&& f)
     f("show_practice", s.showPractice);
     f("practice_width", s.practiceWidth);
     f("practice_on_left", s.practiceOnLeft);
+    f("contents_width", s.contentsWidth);
+    f("search_width", s.searchWidth);
+    f("notebook_width", s.notebookWidth);
+    f("bilingual_width", s.bilingualWidth);
+    f("translation_popup_width", s.translationPopupWidth);
+    f("translation_popup_height", s.translationPopupHeight);
+    f("dictionary_card_width", s.dictionaryCardWidth);
+    f("dictionary_card_height", s.dictionaryCardHeight);
+    f("note_popup_width", s.notePopupWidth);
+    f("note_popup_height", s.notePopupHeight);
+    f("meaning_groups_folded", s.meaningGroupsFolded);
     f("text_size_pct", s.look.textSizePct);
     f("line_spacing_pct", s.look.lineSpacingPct);
     f("margin_px", s.look.marginPx);
@@ -77,6 +88,7 @@ void fields(Settings& s, F&& f)
     f("speech_voices", s.speechVoices);
     f("tap_selects_word", s.tapSelectsWord);
     f("lookup_sheet_pct", s.lookupSheetPct);
+    f("card_sheet_pct", s.cardSheetPct);
     f("practice_dock_pct", s.practiceDockPct);
     f("practice_translate_engine", s.practiceTranslateEngine);
     f("translation_order", s.translationOrder);

@@ -34,6 +34,7 @@
 #include "core/translate/SavedWords.h"
 #include "core/translate/LanguagePacks.h"
 #include "core/translate/MeaningLookups.h"
+#include "core/translate/ContextMeanings.h"
 #include "core/translate/TranslationService.h"
 #include "core/layout/PageTurn.h"
 #include "core/services/Dashboard.h"
@@ -2317,7 +2318,13 @@ QVariantList MobileApp::words() const
     QList<core::WordEntry> list;
     // Or the same word read another way ("los tobillos" finds "tobillo"), as on the desktop.
     const core::WordLog::Search search(m_wordSearch);
-    for (const core::WordEntry& w : m_words->words(m_wordBook)) {
+    // A deck, or the words chosen for practice: theirs only.
+    const bool limited = m_wordBook == kChosenWords || m_wordBook <= kDeckBase;
+    const QSet<int> only = m_wordBook == kChosenWords ? QSet<int>(m_chosenWords.begin(), m_chosenWords.end())
+                           : m_wordBook <= kDeckBase  ? m_words->deckWords(kDeckBase - m_wordBook)
+                                                      : QSet<int>();
+    for (const core::WordEntry& w : m_words->words(qMax(0, m_wordBook))) {
+        if (limited && !only.contains(w.id)) continue;
         if (!needle.isEmpty() && !search.matches(w)) continue;
         list << w;
     }
@@ -2358,7 +2365,10 @@ QVariantList MobileApp::words() const
                            {QStringLiteral("starred"), w.starred},
                            {QStringLiteral("lookups"), w.lookups},
                            {QStringLiteral("alternatives"), w.alternatives},
-                           {QStringLiteral("needsMeaning"), w.translation.isEmpty()}};
+                           {QStringLiteral("needsMeaning"), w.translation.isEmpty()},
+                           // The other places (and books) it was looked up in: "+N ▾" after its book and page.
+                           {QStringLiteral("otherPlaces"), w.otherPlaces},
+                           {QStringLiteral("otherBooks"), w.otherBooks}};
     }
     return out;
 }
@@ -2405,6 +2415,8 @@ QVariantList MobileApp::wordPlaces(int id) const
     // desktop's right-click > Places).
     QVariantList out;
     if (!m_words) return out;
+    const core::WordEntry w = m_words->word(id);
+    int index = 0;
     for (const core::WordSeenAt& p : m_words->places(id)) {
         QStringList where;
         if (!p.pageLabel.isEmpty()) where << tr("Page %1").arg(p.pageLabel);
@@ -2414,7 +2426,9 @@ QVariantList MobileApp::wordPlaces(int id) const
         out << QVariantMap{{QStringLiteral("where"), where.join(QStringLiteral(" · "))},
                            {QStringLiteral("sentence"), p.sentence.simplified()},
                            {QStringLiteral("here"), p.bookId != 0},
-                           {QStringLiteral("times"), p.times}};
+                           {QStringLiteral("times"), p.times},
+                           {QStringLiteral("index"), index++},             // for showWordPlace
+                           {QStringLiteral("shown"), w.isShownPlace(p)}};  // the place the list shows for the word
     }
     return out;
 }
@@ -2510,7 +2524,24 @@ QVariantList MobileApp::meaningChoices() const
                            {QStringLiteral("asking"), false},
                            {QStringLiteral("meanings"), QStringList()},
                            {QStringLiteral("why"), tr("No translation engine is on (Settings).")}};
+    // Each list folded or not as it was left (toggleMeaningGroup).
+    for (QVariant& v : out) {
+        QVariantMap m = v.toMap();
+        m.insert(QStringLiteral("folded"), m_settings.meaningGroupsFolded.contains(m.value(QStringLiteral("source")).toString()));
+        v = m;
+    }
     return out;
+}
+
+void MobileApp::toggleMeaningGroup(const QString& source)
+{
+    // Change Meaning's lists fold and unfold (the owner's request, 2026-12-10: "I should be able to collapse these
+    // lists"), kept as on the desktop.
+    QStringList& folded = m_settings.meaningGroupsFolded;
+    if (folded.contains(source)) folded.removeAll(source);
+    else folded << source;
+    saveSettings();
+    emit meaningChoicesChanged();
 }
 
 bool MobileApp::chooseMeaningFrom(int id, const QString& meaning, const QString& source)
@@ -2528,6 +2559,67 @@ bool MobileApp::chooseMeaningFrom(int id, const QString& meaning, const QString&
     emit wordsChanged();
     refreshPractice();
     return true;
+}
+
+// ---------------------------------------------------------------- Redefine in Context (as on the desktop)
+
+void MobileApp::ensureContextPass()
+{
+    if (m_context || !m_words) return;
+    m_context = new core::ContextMeanings(m_words.get(), m_library.get(), this);
+    connect(m_context, &core::ContextMeanings::progress, this, [this] {
+        emit contextPassChanged();
+        if (!m_context->isTrial()) emit wordsChanged();
+    });
+    connect(m_context, &core::ContextMeanings::finished, this, [this] {
+        m_contextLeft = -1;   // counted again when asked
+        emit contextPassChanged();
+        emit wordsChanged();
+        refreshPractice();
+    });
+}
+
+QVariantMap MobileApp::contextPass() const
+{
+    QVariantMap m{{QStringLiteral("running"), m_context && m_context->isRunning()},
+                  {QStringLiteral("left"), m_contextLeft},
+                  {QStringLiteral("sentences"), m_contextSentences}};
+    if (m_context) {
+        m.insert(QStringLiteral("status"), m_context->status());
+        m.insert(QStringLiteral("done"), m_context->doneWords());
+        m.insert(QStringLiteral("total"), m_context->totalWords());
+    }
+    return m;
+}
+
+void MobileApp::countContextPass()
+{
+    ensureContextPass();
+    if (!m_context || m_context->isRunning()) return;
+    const QList<core::ContextMeanings::Word> left = m_context->collect();
+    m_contextLeft = int(left.size());
+    m_contextSentences = 0;
+    for (const auto& w : left) m_contextSentences += int(w.sentences.size());
+    emit contextPassChanged();
+}
+
+bool MobileApp::startContextPass()
+{
+    ensureContextPass();
+    if (!m_context || m_context->isRunning()) return false;
+    m_context->setKey(core::secrets::read(kGeminiKey));
+    const QString stamp = QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss"));
+    m_context->setUndoFile(QDir(m_folder).filePath(QStringLiteral("context-undo-%1.jsonl").arg(stamp)));
+    m_context->setBackupFile(QDir(m_folder).filePath(QStringLiteral("library-before-context-%1.sqlite").arg(stamp)));
+    const bool ok = m_context->start();
+    emit contextPassChanged();
+    return ok;
+}
+
+void MobileApp::stopContextPass()
+{
+    if (m_context) m_context->stop();
+    emit contextPassChanged();
 }
 
 void MobileApp::findMissingMeanings()
@@ -2593,13 +2685,27 @@ QString directionName(const QString& d, const QString& language)
 
 }  // namespace
 
+core::WordLog::Filter MobileApp::practiceFilterNow() const
+{
+    // Words From: a book (or all), a deck, or the words chosen in the Word List (as on the desktop).
+    core::WordLog::Filter f = practiceFilter(m_settings, qMax(0, m_practiceBook), m_practiceStarred);
+    if (m_practiceBook == kChosenWords) {
+        f.onlyWords = true;
+        f.words = QSet<int>(m_chosenWords.begin(), m_chosenWords.end());
+    } else if (m_practiceBook <= kDeckBase && m_words) {
+        f.onlyWords = true;
+        f.words = m_words->deckWords(kDeckBase - m_practiceBook);
+    }
+    return f;
+}
+
 QVariantMap MobileApp::practice() const
 {
     QVariantMap m;
     if (!m_words) return m;
     const QDateTime now = QDateTime::currentDateTimeUtc();
     // Every card is practiced, in the order chosen (no "due" or "new today", as on the desktop).
-    m[QStringLiteral("cards")] = m_words->practisableCount(practiceFilter(m_settings, m_practiceBook, m_practiceStarred));
+    m[QStringLiteral("cards")] = m_words->practisableCount(practiceFilterNow());
     m[QStringLiteral("book")] = m_practiceBook;
     m[QStringLiteral("starredOnly")] = m_practiceStarred;
     m[QStringLiteral("typed")] = m_settings.practiceTyped;
@@ -2652,7 +2758,7 @@ bool MobileApp::startPractice()
     m_revealed = false;
     m_verdict.clear();
     m_suggested = 0;
-    const bool ok = m_session->start(practiceFilter(m_settings, m_practiceBook, m_practiceStarred), m_settings.practiceOrder, QDateTime::currentDateTimeUtc());
+    const bool ok = m_session->start(practiceFilterNow(), m_settings.practiceOrder, QDateTime::currentDateTimeUtc());
     if (!ok) m_practiceSummary = tr("Nothing to practice now. Highlight words while reading, then come back.");
     emit practiceChanged();
     return ok;
@@ -2699,7 +2805,100 @@ QVariantList MobileApp::wordBooks() const
     std::sort(out.begin(), out.end(), [](const QVariant& a, const QVariant& b) {
         return QString::localeAwareCompare(a.toMap().value(QStringLiteral("title")).toString(), b.toMap().value(QStringLiteral("title")).toString()) < 0;
     });
+    // Then the words chosen for practice and the decks (the owner's request, 2026-12-10, as on the desktop).
+    if (!m_chosenWords.isEmpty())
+        out << QVariantMap{{QStringLiteral("id"), kChosenWords}, {QStringLiteral("title"), tr("Words Chosen (%1)").arg(m_chosenWords.size())}};
+    for (const core::Deck& d : m_words->decks())
+        out << QVariantMap{{QStringLiteral("id"), kDeckBase - d.id}, {QStringLiteral("title"), tr("Deck: %1 (%2)").arg(d.name).arg(d.words)}};
     return out;
+}
+
+// ---------------------------------------------------------------- decks (as on the desktop)
+
+QVariantList MobileApp::decks() const
+{
+    QVariantList out;
+    if (!m_words) return out;
+    for (const core::Deck& d : m_words->decks())
+        out << QVariantMap{{QStringLiteral("id"), d.id}, {QStringLiteral("name"), d.name}, {QStringLiteral("words"), d.words}};
+    return out;
+}
+
+static QList<int> idsFrom(const QVariantList& ids)
+{
+    QList<int> out;
+    for (const QVariant& v : ids)
+        if (const int id = v.toInt(); id > 0 && !out.contains(id)) out << id;
+    return out;
+}
+
+int MobileApp::createDeck(const QString& name)
+{
+    const int id = m_words ? m_words->createDeck(name) : 0;
+    if (id) emit wordsChanged();   // the book choices list it
+    return id;
+}
+
+bool MobileApp::renameDeck(int deckId, const QString& name)
+{
+    if (!m_words || !m_words->renameDeck(deckId, name)) return false;
+    emit wordsChanged();
+    return true;
+}
+
+void MobileApp::deleteDeck(int deckId)
+{
+    if (!m_words) return;
+    m_words->deleteDeck(deckId);
+    // Shown or chosen: All Books again.
+    if (m_wordBook == kDeckBase - deckId) m_wordBook = 0;
+    if (m_practiceBook == kDeckBase - deckId) m_practiceBook = 0;
+    emit optionsChanged();
+    emit wordsChanged();
+    emit practiceChanged();
+}
+
+int MobileApp::addToDeck(int deckId, const QVariantList& wordIds)
+{
+    if (!m_words) return 0;
+    const int added = m_words->addToDeck(deckId, idsFrom(wordIds));
+    haptic(QStringLiteral("confirm"));
+    emit wordsChanged();
+    emit practiceChanged();
+    return added;
+}
+
+void MobileApp::removeFromDeck(int deckId, const QVariantList& wordIds)
+{
+    if (!m_words) return;
+    m_words->removeFromDeck(deckId, idsFrom(wordIds));
+    emit wordsChanged();
+    emit practiceChanged();
+}
+
+bool MobileApp::practiceWords(const QVariantList& wordIds)
+{
+    // Only these words, now (Words From: "Words Chosen (N)" until another choice; Save as Deck keeps them).
+    const QList<int> ids = idsFrom(wordIds);
+    if (ids.isEmpty()) return false;
+    m_chosenWords = ids;
+    m_practiceBook = kChosenWords;
+    emit optionsChanged();
+    emit wordsChanged();
+    return startPractice();
+}
+
+int MobileApp::saveChosenAsDeck(const QString& name)
+{
+    if (!m_words || m_chosenWords.isEmpty()) return 0;
+    const int id = m_words->createDeck(name);
+    if (!id) return 0;
+    m_words->addToDeck(id, m_chosenWords);
+    m_practiceBook = kDeckBase - id;
+    emit optionsChanged();
+    emit wordsChanged();
+    emit practiceChanged();
+    return id;
 }
 
 void MobileApp::turnCard()
@@ -2927,6 +3126,7 @@ QVariantMap MobileApp::options() const
             {QStringLiteral("practiceTyped"), s.practiceTyped},
             {QStringLiteral("tapSelectsWord"), s.tapSelectsWord},
             {QStringLiteral("lookupSheetPct"), s.lookupSheetPct},
+            {QStringLiteral("cardSheetPct"), s.cardSheetPct},
             {QStringLiteral("practiceDockPct"), s.practiceDockPct},
             {QStringLiteral("practiceOnLeft"), s.practiceOnLeft},
             {QStringLiteral("statsRangeDays"), s.statsRangeDays},
@@ -3136,6 +3336,7 @@ void MobileApp::setOption(const QString& key, const QVariant& value)
     else if (key == QLatin1String("practiceTyped")) s.practiceTyped = value.toBool();
     else if (key == QLatin1String("tapSelectsWord")) s.tapSelectsWord = value.toBool();
     else if (key == QLatin1String("lookupSheetPct")) s.lookupSheetPct = value.toInt() <= 0 ? 0 : qBound(20, value.toInt(), 92);
+    else if (key == QLatin1String("cardSheetPct")) s.cardSheetPct = value.toInt() <= 0 ? 0 : qBound(20, value.toInt(), 92);
     else if (key == QLatin1String("practiceDockPct")) s.practiceDockPct = qBound(20, value.toInt(), 80);
     else if (key == QLatin1String("practiceOnLeft")) s.practiceOnLeft = value.toBool();
     else if (key == QLatin1String("statsRangeDays")) s.statsRangeDays = qMax(0, value.toInt());

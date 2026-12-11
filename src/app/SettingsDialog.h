@@ -222,6 +222,8 @@ private:
     void installDownloaded(const QString& language, const QString& file, const QString& error);
     QCheckBox* m_useDict;
     QCheckBox* m_auto;
+    QCheckBox* m_saveHighlights;   // highlighted words join the Word List
+    QCheckBox* m_saveLookups;      // looked-up words join it too
 
     struct PackRow {
         QString language;

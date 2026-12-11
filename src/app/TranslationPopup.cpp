@@ -12,10 +12,14 @@
 #include <QLabel>
 #include <QLocale>
 #include <QPushButton>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QStyle>
 #include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
+
+#include "ResizeGrips.h"
 
 namespace {
 
@@ -36,6 +40,14 @@ QString languageTitle(const QString& code)
     if (name.trimmed().isEmpty()) name = QLocale::languageToString(l.language());
     return name.trimmed().toUpper();
 }
+
+// The answer's part: as tall as it is given (place() works out how tall that is); it asks for no room of its own, so
+// the pop-up's height decides, not the scroll area's usual size.
+class BodyScroll : public QScrollArea {
+public:
+    QSize sizeHint() const override { return QSize(QScrollArea::sizeHint().width(), 0); }
+    QSize minimumSizeHint() const override { return QSize(0, 0); }
+};
 
 }  // namespace
 
@@ -124,21 +136,28 @@ TranslationPopup::TranslationPopup(QWidget* parent) : QFrame(parent)
     m_lay->addWidget(m_speechSettings, 0, Qt::AlignLeft);
     connect(m_speechSettings, &QPushButton::clicked, this, &TranslationPopup::speechSettingsRequested);
 
+    // The answer, in a part of its own that scrolls when the pop-up is made shorter than it (its edges dragged) or the
+    // window is too short for it; the word above and the buttons below stay.
+    m_body = new QWidget;
+    m_body->setAutoFillBackground(false);
+    m_bodyLay = new QVBoxLayout(m_body);
+    m_bodyLay->setContentsMargins(0, 0, 0, 0);
+    m_bodyLay->setSpacing(6);
     m_translation = label("tpTranslation");
     m_translation->setStyleSheet(QStringLiteral("font-size: 17px;"));
-    m_lay->addWidget(m_translation);
+    m_bodyLay->addWidget(m_translation);
     m_alternatives = label("tpAlternatives", "Muted");
-    m_lay->addWidget(m_alternatives);
+    m_bodyLay->addWidget(m_alternatives);
     m_note = label("tpNote", "Muted");
     m_note->setStyleSheet(QStringLiteral("font-size: 13px;"));
-    m_lay->addWidget(m_note);
+    m_bodyLay->addWidget(m_note);
 
     m_rule = new QFrame;
     m_rule->setFixedHeight(1);
     m_rule->setObjectName(QStringLiteral("Rule"));
-    m_lay->addSpacing(2);
-    m_lay->addWidget(m_rule);
-    m_lay->addSpacing(2);
+    m_bodyLay->addSpacing(2);
+    m_bodyLay->addWidget(m_rule);
+    m_bodyLay->addSpacing(2);
 
     auto title = [this](const char* id) {
         QLabel* l = label(id, "PanelTitle");
@@ -146,9 +165,20 @@ TranslationPopup::TranslationPopup(QWidget* parent) : QFrame(parent)
         return l;
     };
     m_definitionTitle = title("tpDefinitionTitle");
-    m_lay->addWidget(m_definitionTitle);
+    m_bodyLay->addWidget(m_definitionTitle);
     m_definition = label("tpDefinition");
-    m_lay->addWidget(m_definition);
+    m_bodyLay->addWidget(m_definition);
+    m_bodyLay->setAlignment(Qt::AlignTop);   // a pop-up dragged taller than its answer: the room left stays below it
+    m_scroll = new BodyScroll;
+    m_scroll->setProperty("testId", "tpScroll");
+    m_scroll->setWidget(m_body);
+    m_scroll->setWidgetResizable(true);
+    m_scroll->setFrameShape(QFrame::NoFrame);
+    m_scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_scroll->setFocusPolicy(Qt::NoFocus);
+    m_scroll->viewport()->setAutoFillBackground(false);
+    m_scroll->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
+    m_lay->addWidget(m_scroll, 1);
     // No "in this sentence": the whole sentence translated is Explain This Sentence's job (the owner's request,
     // 2026-11-25). The answer still has it, for the Word List and Practice.
 
@@ -194,7 +224,31 @@ TranslationPopup::TranslationPopup(QWidget* parent) : QFrame(parent)
         m_voiceOptions->setVisible(on);
         if (isVisible()) place();
     });
+    // Its edges and corner, dragged to make it bigger or smaller (the owner's request, 2026-12-10); the size is kept
+    // for the next lookups (the reader saves it).
+    m_grips = new PopupGrips(this, "tpResize");
+    m_grips->apply = [this](const QRect& r) {
+        m_held = r;
+        place();
+    };
+    m_grips->done = [this](const QSize& s) {
+        m_chosen = s;
+        emit sizeChosen(s);
+    };
+    m_grips->reset = [this] {
+        m_chosen = QSize();
+        m_held = QRect();
+        if (isVisible()) place();
+        emit sizeChosen(QSize());
+    };
     hide();
+}
+
+void TranslationPopup::setChosenSize(const QSize& s)
+{
+    m_chosen = s.isValid() && !s.isEmpty() ? s : QSize();
+    m_held = QRect();
+    if (isVisible()) place();
 }
 
 void TranslationPopup::setVoiceOptions(QWidget* options)
@@ -222,6 +276,7 @@ void TranslationPopup::setTheme(const Theme& t)
     m_speak->setIcon(icons::icon("speaker", t.fg));
     m_voiceButton->setIcon(icons::icon("tune", t.fg));
     m_rule->setStyleSheet(QStringLiteral("background: %1;").arg(t.line.name()));
+    m_grips->setColor(t.muted);
 }
 
 void TranslationPopup::setHead(const QString& word, const QString& detail)
@@ -237,6 +292,8 @@ void TranslationPopup::showLoading(const QString& text, const QString& language,
     m_text = text.trimmed();
     m_language = language;
     m_anchor = anchor;
+    m_held = QRect();   // a new lookup: the size chosen, beside its words
+    m_scroll->verticalScrollBar()->setValue(0);
     m_result = {};
     m_loading = true;
     const bool word = !m_text.contains(QLatin1Char(' ')) && m_text.size() <= 40;
@@ -330,16 +387,16 @@ void TranslationPopup::showResult(const core::TranslationResult& r, bool diction
     m_rule->setVisible(showDefinition);
     if (dictionaryFirst && showDefinition) {
         // Dictionary: the definition comes right after the word.
-        m_lay->removeWidget(m_definitionTitle);
-        m_lay->removeWidget(m_definition);
-        m_lay->insertWidget(1, m_definitionTitle);
-        m_lay->insertWidget(2, m_definition);
-    } else if (m_lay->indexOf(m_definitionTitle) < m_lay->indexOf(m_rule)) {
-        m_lay->removeWidget(m_definitionTitle);
-        m_lay->removeWidget(m_definition);
-        const int at = m_lay->indexOf(m_rule) + 2;
-        m_lay->insertWidget(at, m_definitionTitle);
-        m_lay->insertWidget(at + 1, m_definition);
+        m_bodyLay->removeWidget(m_definitionTitle);
+        m_bodyLay->removeWidget(m_definition);
+        m_bodyLay->insertWidget(0, m_definitionTitle);
+        m_bodyLay->insertWidget(1, m_definition);
+    } else if (m_bodyLay->indexOf(m_definitionTitle) < m_bodyLay->indexOf(m_rule)) {
+        m_bodyLay->removeWidget(m_definitionTitle);
+        m_bodyLay->removeWidget(m_definition);
+        const int at = m_bodyLay->indexOf(m_rule) + 2;
+        m_bodyLay->insertWidget(at, m_definitionTitle);
+        m_bodyLay->insertWidget(at + 1, m_definition);
     }
     m_copy->setText(tr("Copy"));
     m_copy->setVisible(!r.translation.isEmpty());
@@ -349,6 +406,7 @@ void TranslationPopup::showResult(const core::TranslationResult& r, bool diction
     m_source->setText(source);
     m_source->show();
     if (m_twoSides) applySide();
+    m_scroll->verticalScrollBar()->setValue(0);
     place();
 }
 
@@ -449,12 +507,12 @@ void TranslationPopup::showExplanation(const core::TranslationResult& r)
     m_note->setText(r.note);
     m_note->setVisible(!r.note.isEmpty());
     // The notes below the rule, where the definition goes.
-    if (m_lay->indexOf(m_definitionTitle) < m_lay->indexOf(m_rule)) {
-        m_lay->removeWidget(m_definitionTitle);
-        m_lay->removeWidget(m_definition);
-        const int at = m_lay->indexOf(m_rule) + 2;
-        m_lay->insertWidget(at, m_definitionTitle);
-        m_lay->insertWidget(at + 1, m_definition);
+    if (m_bodyLay->indexOf(m_definitionTitle) < m_bodyLay->indexOf(m_rule)) {
+        m_bodyLay->removeWidget(m_definitionTitle);
+        m_bodyLay->removeWidget(m_definition);
+        const int at = m_bodyLay->indexOf(m_rule) + 2;
+        m_bodyLay->insertWidget(at, m_definitionTitle);
+        m_bodyLay->insertWidget(at + 1, m_definition);
     }
     m_definitionTitle->setText(tr("HOW IT WORKS"));
     m_canHighlight = false;
@@ -473,6 +531,7 @@ void TranslationPopup::showExplanation(const core::TranslationResult& r)
     if (r.fromCache) source += tr(" (explained before)");
     m_source->setText(source);
     m_source->show();
+    m_scroll->verticalScrollBar()->setValue(0);
     place();
 }
 
@@ -497,12 +556,40 @@ void TranslationPopup::showSpeechProblem(const QString& text, bool canOpenSettin
     place();
 }
 
+int TranslationPopup::naturalHeight(int w)
+{
+    // Labels wrap to the width; ask the layouts how tall that makes the pop-up with all of its answer showing. Their
+    // style sheets (font sizes) are applied first: measured before that, a wrapped meaning came out a line short (the
+    // owner's report, 2026-11-23). The border takes room too: the text has the inside of it, not the whole width.
+    ensurePolished();
+    for (QWidget* c : findChildren<QWidget*>()) c->ensurePolished();
+    m_bodyLay->invalidate();
+    m_lay->invalidate();
+    const int frame = 2 * frameWidth();
+    const int inner = w - frame;
+    const QMargins m = m_lay->contentsMargins();
+    // The answer's part asks for no room (BodyScroll): this is everything else.
+    const int chrome = m_lay->hasHeightForWidth() ? m_lay->heightForWidth(inner) : m_lay->sizeHint().height();
+    const int bodyWidth = inner - m.left() - m.right();
+    const int body = m_bodyLay->hasHeightForWidth() ? m_bodyLay->heightForWidth(bodyWidth) : m_bodyLay->sizeHint().height();
+    return chrome + body + frame;
+}
+
 void TranslationPopup::place()
 {
     QWidget* p = parentWidget();
     if (!p) return;
-    int w = qMin(420, p->width() - 32);
+    const int roomW = p->width() - 32, roomH = p->height() - 32;
+    // Dragged at its edges while showing: as dragged, where dragged (until the next lookup). Else the width chosen
+    // before (dragged, kept in the settings), or the usual 420 px.
+    const bool held = m_held.isValid();
+    int w = held                ? qMin(m_held.width(), p->width())
+            : m_chosen.isValid() ? qMax(qMin(m_chosen.width(), roomW), qMin(m_grips->minimum.width(), roomW))
+                                 : qMin(420, roomW);
     setFixedWidth(w);
+    // Shown before it is measured: a hidden widget's new size reaches its children only once shown. Nothing is painted
+    // before it is moved.
+    if (!isVisible()) show();
     {
         // Ask Gemini and Highlight beside the word when they fit, else on the line below it.
         const QMargins m = m_lay->contentsMargins();
@@ -523,42 +610,39 @@ void TranslationPopup::place()
         if (voice) need += m_head->spacing() + m_voiceButton->width();
         m_headButtons->fit(m_head, m_head->indexOf(m_speak), m_belowHead, need, available);
     }
-    // A long answer in a short window: wider (up to 640 px) before it is cut at the window's bottom (an explanation
-    // in a 640 px tall window lost its last line, 2026-11-24).
-    {
-        ensurePolished();
-        for (QWidget* c : findChildren<QWidget*>()) c->ensurePolished();
-        m_lay->invalidate();
+    if (held) {
+        // While dragging (and after, until the next lookup): the size and place the mouse gave it.
+        const int h = qMin(m_held.height(), p->height());
+        setFixedHeight(h);
         m_lay->activate();
-        const int room = p->height() - 32;
-        for (int wider = w + 110; m_lay->heightForWidth(w - 2 * frameWidth()) + 2 * frameWidth() > room && wider <= qMin(640, p->width() - 32);
-             wider += 110) {
+        move(qBound(0, m_held.x(), qMax(0, p->width() - w)), qBound(0, m_held.y(), qMax(0, p->height() - h)));
+        show();
+        raise();
+        return;
+    }
+    // A long answer in a short window, with no width chosen: wider (up to 640 px) before it scrolls (an explanation in a
+    // 640 px tall window lost its last line, 2026-11-24).
+    if (!m_chosen.isValid())
+        for (int wider = w + 110; naturalHeight(w) > roomH && wider <= qMin(640, roomW); wider += 110) {
             w = wider;
             setFixedWidth(w);
-            m_lay->invalidate();
-            m_lay->activate();
         }
-    }
-    // Labels wrap to the width; ask the layout how tall that makes the pop-up. Their style sheets (font sizes) are
-    // applied first: measured before that, a wrapped meaning came out a line short (the owner's report, 2026-11-23).
-    ensurePolished();
-    for (QWidget* c : findChildren<QWidget*>()) c->ensurePolished();
-    m_lay->invalidate();
-    m_lay->activate();
-    // The border takes room too: the text has the inside of it, not the whole width.
-    const int frame = 2 * frameWidth();
-    int h = qMin(p->height() - 32, qMax(80, m_lay->heightForWidth(w - frame) + frame));
+    // As tall as the answer, at most the height chosen (a longer answer scrolls) and the window's.
+    const int most = m_chosen.isValid() ? qMax(qMin(m_chosen.height(), roomH), qMin(m_grips->minimum.height(), roomH)) : roomH;
+    int h = qMin(most, qMax(80, naturalHeight(w)));
     setFixedHeight(h);
-    // Then each wrapped label is checked as it was really laid out; the pop-up grows when one needs more room.
-    for (int pass = 0; pass < 3 && h < p->height() - 32; ++pass) {
+    // Then checked as really laid out: the answer and each wrapped label around it; the pop-up grows when one needs
+    // more room.
+    for (int pass = 0; pass < 3 && h < most; ++pass) {
         m_lay->activate();
-        int missing = 0;
-        for (QLabel* l : findChildren<QLabel*>())
+        int missing = qMax(0, m_body->heightForWidth(m_scroll->width()) - m_scroll->height());
+        for (QLabel* l : {m_word, m_detail, m_speechNote, m_source})
             if (l->isVisibleTo(this) && l->wordWrap()) missing += qMax(0, l->heightForWidth(l->width()) - l->height());
         if (missing == 0) break;
-        h = qMin(p->height() - 32, h + missing);
+        h = qMin(most, h + missing);
         setFixedHeight(h);
     }
+    m_lay->activate();
     int x = qBound(16, m_anchor.center().x() - w / 2, qMax(16, p->width() - w - 16));
     int y = m_anchor.bottom() + 10;
     if (y + h > p->height() - 16) y = m_anchor.top() - h - 10;

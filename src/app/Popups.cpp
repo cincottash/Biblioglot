@@ -1,5 +1,7 @@
 #include "Popups.h"
 
+#include "ResizeGrips.h"
+
 #include <QApplication>
 #include <QGraphicsDropShadowEffect>
 #include <QKeyEvent>
@@ -49,20 +51,47 @@ NotePopup::NotePopup(QWidget* parent) : QFrame(parent)
     connect(qApp, &QApplication::focusChanged, this, [this](QWidget*, QWidget* now) {
         if (isVisible() && now && now != this && !isAncestorOf(now)) hide();
     });
+    // Its edges and corner, dragged to make it bigger or smaller (the owner's request, 2026-12-10, as the translation
+    // pop-up's); the size is kept for the next notes (the reader saves it).
+    m_grips = new PopupGrips(this, "noteResize");
+    m_grips->minimum = QSize(200, 96);
+    m_grips->apply = [this](const QRect& r) {
+        m_text->setFixedWidth(qMax(40, r.width() - 32 - 12));
+        setGeometry(r);
+    };
+    m_grips->done = [this](const QSize& s) {
+        m_chosen = s;
+        emit sizeChosen(s);
+    };
+    m_grips->reset = [this] {
+        m_chosen = QSize();
+        if (isVisible()) showNote(m_shown, m_anchor, m_goTo);
+        emit sizeChosen(QSize());
+    };
     hide();
 }
+
+void NotePopup::setTheme(const Theme& t) { m_grips->setColor(t.muted); }
+
+void NotePopup::setChosenSize(const QSize& s) { m_chosen = s.isValid() && !s.isEmpty() ? s : QSize(); }
 
 void NotePopup::showNote(const QString& text, const QRect& anchor, std::function<void()> goToNote)
 {
     m_goTo = std::move(goToNote);
+    m_shown = text;
+    m_anchor = anchor;
     m_text->setText(text.toHtmlEscaped().replace(QStringLiteral("\n\n"), QStringLiteral("<br><br>")));
     m_text->setTextFormat(Qt::RichText);
     QWidget* p = parentWidget();
-    const int w = qMin(420, p->width() - 32);
+    // The width chosen (dragged at its edges, kept in the settings), or the usual 420 px; as tall as the note, at most
+    // the height chosen or 360 px (then it scrolls).
+    const int roomW = p->width() - 32, roomH = p->height() - 32;
+    const int w = m_chosen.isValid() ? qMax(qMin(m_chosen.width(), roomW), qMin(m_grips->minimum.width(), roomW)) : qMin(420, roomW);
+    const int most = m_chosen.isValid() ? qMax(qMin(m_chosen.height(), roomH), qMin(m_grips->minimum.height(), roomH)) : qMin(360, roomH);
     m_text->setFixedWidth(w - 32 - 12);
     m_text->ensurePolished();
     const int textH = m_text->heightForWidth(w - 44);
-    const int h = qMin(qMin(360, p->height() - 32), textH + 90 + 2 * frameWidth());
+    const int h = qMin(most, textH + 90 + 2 * frameWidth());
     resize(w, h);
     int x = qBound(16, anchor.center().x() - w / 2, p->width() - w - 16);
     int y = anchor.bottom() + 10;

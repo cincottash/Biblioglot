@@ -47,7 +47,9 @@ Page {
         { title: qsTr("Practice"), lines: [
             qsTr("Every word you translate or highlight joins the Word List (Words, in the library). Practice shows them as flashcards, with the same schedule as the desktop."),
             qsTr("Choose which words (from a book, starred), which kind of card, whether to type the answer, and the order on the start screen."),
-            qsTr("Tap a word in the Word List for Show in Book, Change Meaning or Start Over.") ] },
+            qsTr("Tap a word in the Word List for Show in Book, Change Meaning or Start Over."),
+            qsTr("Hold a word in the Word List to select words, then Practice only them or Add to Deck; decks are chosen in Words From."),
+            qsTr("Redefine in Context (in the Word List) asks Gemini Flash what each word means in every sentence it was read in, and adds the new meanings.") ] },
         { title: qsTr("Your Notes"), lines: [
             qsTr("Notebook > Export… shares the Notebook (to email, Drive, Keep…) or saves it as Markdown, text, CSV, TSV or JSON."),
             qsTr("Notebook > Import Highlights… brings in a Kindle export (Bookcision's JSON or My Clippings.txt) or a Biblioglot Notebook export. What would come in is shown first."),

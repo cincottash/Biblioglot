@@ -10,6 +10,7 @@
 
 #include <QDateTime>
 #include <QHash>
+#include <QSet>
 
 #include <functional>
 #include <QList>
@@ -20,6 +21,8 @@ namespace core {
 
 class Library;
 struct TranslationResult;
+
+struct WordSeenAt;
 
 struct WordEntry {
     int id = 0;
@@ -37,6 +40,15 @@ struct WordEntry {
     int spine = -1, start = 0, end = 0;
     int lookups = 1;
     QDateTime added, lastSeen;
+    // Every place it was looked up or highlighted (WordLog::places): how many, and how many besides the place and the
+    // book above (bookTitle, pageLabel: not always the latest place, 2026-12-10). The Word List's Book and Page show
+    // "+N ▾" for the others (the owner's request, 2026-12-10).
+    int placeCount = 0, otherPlaces = 0, otherBooks = 0;
+    // Its own sentence redefined in context (ContextMeanings): the model and the day ("gemini-3.5-flash 2026-12-10");
+    // empty: not yet.
+    QString contextChecked;
+    // Whether one of its places (WordSeenAt) is the place above.
+    bool isShownPlace(const WordSeenAt& p) const;
 
     QString headword() const { return lemma.isEmpty() ? text : lemma; }
 };
@@ -58,6 +70,33 @@ struct WordSeenAt {
     int spine = -1, start = 0, end = 0;
     int times = 1;             // looked up or highlighted here this many times
     QDateTime seen;            // the last time
+    // What the word means in this place's sentence, its part of speech there and the sentence in the reader's language
+    // (Redefine in Context: ContextMeanings); `contextChecked` the model and day ("gemini-3.5-flash 2026-12-10"),
+    // empty when it wasn't asked yet.
+    QString meaning, partOfSpeech, sentenceTranslation, contextChecked;
+};
+
+// What Redefine in Context changes in one word (WordLog::applyContext).
+struct ContextUpdate {
+    QString translation;              // the meaning shown; empty: unchanged
+    QStringList alternatives;         // its other meanings, in order
+    QString partOfSpeech;             // empty: unchanged
+    QString sentenceTranslation;      // its own sentence in the reader's language; empty: unchanged
+    QString checked;                  // its own sentence asked: the model and day; empty: unchanged
+    struct Place {
+        QString book;                 // its book's fingerprint, spine and start: which of the word's places
+        int spine = -1, start = 0;
+        QString sentence;             // read from the book when the place had none; empty: unchanged
+        QString meaning, partOfSpeech, sentenceTranslation, checked;
+    };
+    QList<Place> places;
+};
+
+// A deck of words (WordLog::decks).
+struct Deck {
+    int id = 0;
+    QString name;
+    int words = 0;   // how many are in it
 };
 
 struct PracticeCard {
@@ -102,8 +141,16 @@ public:
     QList<WordSeenAt> places(int wordId) const;
     static constexpr int kMaxPlaces = 200;
     // Two lists of places as one (sync, and two entries of one word merged): one place each, the later time and the
-    // larger count of the two; the latest first. Either may be empty or not JSON.
+    // larger count of the two; the latest first. Either may be empty or not JSON. A place's sentence and what Redefine
+    // in Context found there come from either copy that has them.
     static QString combinedPlaces(const QString& a, const QString& b);
+    // Redefine in Context's result for one word, written at once (its meanings, its own sentence's translation, and
+    // each place asked). `undoFile`: the word as it was goes there first (one JSON line), for undoContext. Marked as a
+    // choice (edited): a later lookup doesn't replace it.
+    bool applyContext(int wordId, const ContextUpdate& u, const QString& undoFile = QString());
+    // Puts back every word an undo file has, as it was before (its meanings, part of speech, sentence translation,
+    // places). Returns how many.
+    int undoContext(const QString& undoFile);
     // Once on each device: the words saved before places were kept get their last place and the places of their
     // highlights. Returns how many words got places; -1 when done before.
     int fillPlacesOnce();
@@ -137,12 +184,27 @@ public:
     int count() const;
     QList<QPair<int, QString>> booksWithWords() const;   // (book id, title), by title
 
-    // Practice. `bookId` 0: all books. Passages are left out unless `passages`.
+    // Decks (the owner's request, 2026-12-10: "highlight words from my word list ... and make a flashcard set out of it,
+    // so I can study custom words ... a card deck which I can either save or just use temporarily"): words chosen in the
+    // Word List, under a name; one chosen in Practice's Words From gives only its words (Filter::words). Synced (by
+    // name, their words by key: sync::installDeckSync). Names are unique, whatever their capitals.
+    QList<Deck> decks() const;                         // by name
+    int createDeck(const QString& name);               // 0 when the name is empty or taken
+    bool renameDeck(int id, const QString& name);      // false when the name is empty or taken
+    void deleteDeck(int id);                           // the deck only: its words stay in the Word List
+    int addToDeck(int deckId, const QList<int>& wordIds);   // how many were not in it yet
+    void removeFromDeck(int deckId, const QList<int>& wordIds);
+    QSet<int> deckWords(int deckId) const;
+    Deck deck(int id) const;                           // id 0 when there is none
+
+    // Practice. `bookId` 0: all books. Passages are left out unless `passages`, or unless the words are chosen (`words`).
     struct Filter {
         QStringList directions = {"recognize"};
         int bookId = 0;
         bool passages = false;
         bool starredOnly = false;
+        bool onlyWords = false;   // only `words` (a deck, or the words chosen for one session)
+        QSet<int> words;
     };
     PracticeCounts counts(const Filter& f, const QDateTime& now) const;
     // The next cards for a session: learning cards that are due, reviews that are due, then new cards up to

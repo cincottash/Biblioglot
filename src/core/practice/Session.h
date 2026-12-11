@@ -34,6 +34,8 @@ QString withGap(const QString& sentence, const QString& word);    // the word re
 // `sentenceFront`: the sentence on the front too; `typedOption`: answers are typed; `muted`: the color of the
 // sentence's English on the back.
 CardFace cardFace(const WordEntry& word, const QString& direction, bool sentenceFront, bool typedOption, const QColor& muted);
+// A word's other meanings for its card's back (Other Meanings), each once, without one the meaning shown already has.
+QStringList otherMeanings(const WordEntry& word);
 QStringList acceptedAnswers(const WordEntry& word, const QString& direction);
 QString answerLanguage(const WordEntry& word, const QString& direction);   // the language a typed answer is in
 
