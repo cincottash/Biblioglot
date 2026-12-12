@@ -219,11 +219,16 @@ Each section below has a short summary; click **More…** under it for the detai
   ![A flashcard with its answer shown](.github/readme/practice.png)
 - **Word List:** every word with its meaning, book and page, in pages as long as the list has room for, numbered
   below it (‹ 1 2 3 … ›; the mouse wheel turns them too). Search, and **Export…** a file Anki can import.
-  Double-click a word to see it in the book; right-click it for everything else: Go to Word, Places, Meanings,
-  Dictionary, Change Meaning, Copy, Star, Start Over and Delete. **Sort** them by when you looked them up or added
-  them, the word, its meaning, book order, how often you looked them up or starred first; the arrow beside it turns
-  the order the other way round (or click a column's heading, and again for the other way). Drag a column's border to
-  change its width.
+  Double-click a word to see it in the book; right-click it for Go to Word, Change Meaning, Dictionary, decks, Star
+  and Delete.
+- **Word Details** (right-click a word ▸ **Word Details…**; on the phone, tap a word ▸ **Word Details**): everything
+  about the word on one page. It shows the meaning shown and its other meanings, then every place you read it, book by
+  book: the whole sentence with the word in bold, what it means there and the sentence's translation (once Redefine in
+  Context has asked it), with **Go to This Place**. Below that: how often you looked it up, its decks, Star, Change
+  Meaning, Copy, Start Over and Delete.
+- **Sort** the words by when you looked them up or added them, the word, its meaning, book order, how often you
+  looked them up or starred first; the arrow beside it turns the order the other way round (or click a column's
+  heading, and again for the other way). Drag a column's border to change its width.
 - **A word's meanings:** a word with other meanings has a **+N ▾** button in its Meaning cell (on the phone, under
   its meaning) listing them all; pick one to show it instead. **Change Meaning…** (right-click, or double-click the
   meaning) lets you type your own or take one from your Word List, the offline dictionary, the offline translator,

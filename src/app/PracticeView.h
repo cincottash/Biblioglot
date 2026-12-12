@@ -142,6 +142,10 @@ public:
     // Returns the dialog, open (tests answer it); null when the row has no word.
     class MeaningDialog* changeMeaning(int row);
     class MeaningDialog* meaningDialog() const { return m_meaningDialog; }
+    // Word Details (right-click > Word Details…; the owner's request, 2026-12-11): everything about one word on one page
+    // (WordDetailsDialog.h). One window, showing the word asked for last.
+    class WordDetailsDialog* showWordDetails(int wordId);
+    class WordDetailsDialog* wordDetails() const;
     // Find Missing Meanings: each word with no meaning looked up as a lookup would be, one at a time (the line under
     // the Word List's count says how far it got; Stop ends it).
     void findMissingMeanings();
@@ -292,7 +296,9 @@ private:
     QString m_deckNote;                        // said once after the count (Added to Verbs (12).)
     class QPushButton* m_saveChosen = nullptr;
     class MeaningDialog* openMeaningDialog(QTreeWidgetItem* it);
+    class MeaningDialog* openMeaningDialogFor(int wordId, QWidget* over = nullptr);   // over: the window it opens over
     QPointer<class MeaningDialog> m_meaningDialog;
+    QPointer<class WordDetailsDialog> m_details;
     core::MeaningFinder* m_finder = nullptr;
     QLabel* m_findMeanings = nullptr;   // under the count: how many have no meaning, Find Meanings, the progress
     QString m_foundText;                // the last run's result, shown until the next run

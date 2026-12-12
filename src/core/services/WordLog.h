@@ -275,4 +275,8 @@ private:
     QString m_connection;
 };
 
+// A sentence as HTML with the word in bold (Word Details, both apps): each whole-word use (any capitals) of the first of
+// `forms` the sentence has (the word as read, then its dictionary form); the rest escaped.
+QString sentenceWithWordHtml(const QString& sentence, const QStringList& forms);
+
 }  // namespace core

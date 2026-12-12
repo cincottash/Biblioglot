@@ -6,6 +6,7 @@
 #include "ElidingComboBox.h"
 #include "Icons.h"
 #include "MeaningDialog.h"
+#include "WordDetailsDialog.h"
 #include "SegmentedTabs.h"
 #include "Settings.h"
 #include "TranslateTool.h"
@@ -1586,28 +1587,22 @@ QMenu* PracticeView::wordMenu(QTreeWidgetItem* it)
         a->setProperty("testId", id);
         return a;
     };
+    // Everything about the word on one page (the owner's request, 2026-12-11: "there's just so many options ... it's
+    // hard to be able to have them in one drop-down menu ... a more options button, and it will open up a new window all
+    // about that one particular word"): its meanings, every place with its whole sentence and meaning there, Copy and
+    // Start Over. The menu keeps the actions used most; Places and Meanings are also the Page and Meaning cells' buttons.
+    QAction* details = add(tr("Word Details…"), "wordDetails");
+    details->setToolTip(tr("Everything about the word on one page: its meanings, and each sentence it was read in"));
+    QFont bold = details->font();
+    bold.setBold(true);
+    details->setFont(bold);
+    menu->addSeparator();
     QAction* go = add(w.pageLabel.isEmpty() ? tr("Go to Word") : tr("Go to Word (Page %1)").arg(w.pageLabel), "wordGoTo");
     go->setEnabled(w.bookId != 0);
     if (!go->isEnabled()) go->setToolTip(tr("This word wasn't looked up in a book of the library (or its book was removed)."));
-    // Every place it was looked up or highlighted, the latest first (the owner's request, 2026-12-08: "reveal all the
-    // locations, right now it only goes to the most recent location").
-    QMenu* where = placesMenu(it, menu, false);
-    const int placeCount = int(where->property("places").toInt());
-    where->setTitle(tr("Places (%1)").arg(placeCount));
-    where->menuAction()->setProperty("testId", "wordPlaces");
-    where->setEnabled(placeCount > 0);
-    menu->addMenu(where);
-    // Its meanings to choose from, as its Meaning cell's button gives them.
-    QMenu* meanings = meaningsMenu(it, menu);
-    const int meaningCount = int(meanings->actions().size()) - 2;   // without the separator and Change Meaning…
-    meanings->setTitle(tr("Meanings (%1)").arg(qMax(0, meaningCount)));
-    meanings->menuAction()->setProperty("testId", "wordMeanings");
-    meanings->setEnabled(meaningCount > 1);
-    menu->addMenu(meanings);
-    QAction* dictionary = add(tr("Dictionary"), "wordDictionary");
     QAction* change = add(tr("Change Meaning…"), "wordChangeMeaning");
     change->setToolTip(tr("Type a meaning, or choose one from your Word List, the dictionaries or the translation engines."));
-    QAction* copy = add(tr("Copy"), "wordCopy");
+    QAction* dictionary = add(tr("Dictionary"), "wordDictionary");
     menu->addSeparator();
     // The words selected, practised on their own or kept in a deck (the owner's request, 2026-12-10). Practised only
     // when two or more are selected (the owner's rule, 2026-12-10: "The 'practice this word' option should not exist,
@@ -1626,27 +1621,18 @@ QMenu* PracticeView::wordMenu(QTreeWidgetItem* it)
     }
     menu->addSeparator();
     QAction* star = add(allStarred ? tr("Unstar") : tr("Star"), "wordMenuStar");
-    QAction* again = add(tr("Start Over"), "wordMenuStartOver");
-    again->setToolTip(tr("The word's cards become new again."));
-    menu->addSeparator();
     QAction* del = add(n > 1 ? tr("Delete %1…").arg(count(n, tr("word"), tr("words"))) : tr("Delete…"), "wordMenuDelete");
     const QPersistentModelIndex row = m_list->indexFromItem(it);
     auto item = [this, row] { return row.isValid() ? m_list->itemFromIndex(row) : nullptr; };
+    connect(details, &QAction::triggered, this, [this, item] {
+        if (QTreeWidgetItem* i = item()) showWordDetails(i->data(0, Qt::UserRole).toInt());
+    });
     connect(go, &QAction::triggered, this, [this, item] { goToWord(item()); });
     connect(dictionary, &QAction::triggered, this, [this, item] { showDictionary(item()); });
     connect(change, &QAction::triggered, this, [this, item] {
         if (QTreeWidgetItem* i = item()) openMeaningDialog(i);
     });
-    connect(copy, &QAction::triggered, this, [this, item] {
-        // The word and its meaning, one per line for each selected word.
-        QStringList lines;
-        for (QTreeWidgetItem* s : m_list->selectedItems()) lines << s->text(0) + QLatin1Char('\t') + s->text(1);
-        if (lines.isEmpty())
-            if (QTreeWidgetItem* i = item()) lines << i->text(0) + QLatin1Char('\t') + i->text(1);
-        QApplication::clipboard()->setText(lines.join(QLatin1Char('\n')));
-    });
     connect(star, &QAction::triggered, this, &PracticeView::starSelected);
-    connect(again, &QAction::triggered, this, &PracticeView::startOverSelected);
     connect(del, &QAction::triggered, this, &PracticeView::deleteSelected);
     return menu;
 }
@@ -2038,11 +2024,17 @@ MeaningDialog* PracticeView::changeMeaning(int row)
 
 MeaningDialog* PracticeView::openMeaningDialog(QTreeWidgetItem* it)
 {
-    const core::WordEntry w = it ? m_log->word(it->data(0, Qt::UserRole).toInt()) : core::WordEntry();
+    return it ? openMeaningDialogFor(it->data(0, Qt::UserRole).toInt()) : nullptr;
+}
+
+MeaningDialog* PracticeView::openMeaningDialogFor(int wordId, QWidget* over)
+{
+    const core::WordEntry w = wordId ? m_log->word(wordId) : core::WordEntry();
     if (w.id == 0) return nullptr;
     if (m_meaningDialog) m_meaningDialog->close();
     const bool offline = w.bookId && m_settings.offlineBooks.contains(QString::number(w.bookId));
-    auto* d = new MeaningDialog(w, m_translator, offline, this);
+    // Over Word Details when opened from it (else it would open behind that window).
+    auto* d = new MeaningDialog(w, m_translator, offline, over ? over : this);
     d->setAttribute(Qt::WA_DeleteOnClose);
     if (!m_interactive) d->setAttribute(Qt::WA_DontShowOnScreen);   // tests: never on the screen
     m_meaningDialog = d;
@@ -2059,6 +2051,22 @@ MeaningDialog* PracticeView::openMeaningDialog(QTreeWidgetItem* it)
     });
     d->open();
     return d;
+}
+
+WordDetailsDialog* PracticeView::wordDetails() const { return m_details; }
+
+WordDetailsDialog* PracticeView::showWordDetails(int wordId)
+{
+    if (!m_details) {
+        m_details = new WordDetailsDialog(m_log, m_interactive, this);
+        if (!m_interactive) m_details->setAttribute(Qt::WA_DontShowOnScreen);   // tests: never on the screen
+        connect(m_details, &WordDetailsDialog::placeRequested, this, &PracticeView::showInBookRequested);
+        connect(m_details, &WordDetailsDialog::speakRequested, this, &PracticeView::speakRequested);
+        connect(m_details, &WordDetailsDialog::changeMeaningRequested, this, [this](int id) { openMeaningDialogFor(id, m_details); });
+        connect(m_details, &WordDetailsDialog::wordsChanged, this, [this] { fillList(); });
+    }
+    m_details->showWord(wordId);
+    return m_details;
 }
 
 void PracticeView::findMissingMeanings()
@@ -2273,6 +2281,7 @@ void PracticeView::fillList()
     updateFindMeanings();
     m_listDirty = true;
     showListPage(m_listPage);
+    if (m_details) m_details->refresh();   // Word Details open: the word as it is now (a meaning changed, a run, a sync)
 }
 
 void PracticeView::setListSort(const QString& key)
