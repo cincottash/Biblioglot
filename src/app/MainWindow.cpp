@@ -688,9 +688,9 @@ QString MainWindow::whyUnavailable(const QString& id) const
     return {};
 }
 
-QList<MainWindow::MenuSpec> MainWindow::menuLayout(const QString& name) const
+QList<MainWindow::MenuSpec> MainWindow::menuLayout() const
 {
-    // The groups both layouts share: reading's look, the translation switches, the Settings window's pages, Help.
+    // Groups of their own: reading's look, the translation switches, the Settings window's pages, Help.
     const QStringList look{QStringLiteral("larger"),
                            QStringLiteral("smaller"),
                            QStringLiteral("default-size"),
@@ -726,27 +726,8 @@ QList<MainWindow::MenuSpec> MainWindow::menuLayout(const QString& name) const
     const MenuSpec help{"menuHelp", tr("&Help"),
                         {QStringLiteral("getting-started"), QStringLiteral("commands"), QStringLiteral("-"), QStringLiteral("about")}};
     const QString sep = QStringLiteral("-");
-    if (name == QLatin1String("activity")) {
-        // By what one is doing: the library, the open book, how it looks, the words.
-        return {
-            {"menuLibrary", tr("&Library"),
-             {QStringLiteral("open"), QStringLiteral("add-books"), QStringLiteral("add-folder"), QStringLiteral("new-collection"), sep,
-              QStringLiteral("library"), QStringLiteral("search-library"), QStringLiteral("latest-bookmark"), sep,
-              QStringLiteral("library-grid"), QStringLiteral("library-list"), sep, QStringLiteral("recently-deleted"), sep, QStringLiteral("quit")}},
-            {"menuBook", tr("&Book"),
-             {QStringLiteral("contents"), QStringLiteral("notebook"), QStringLiteral("bilingual"), sep,
-              QStringLiteral("back"), QStringLiteral("next-page"), QStringLiteral("previous-page"), QStringLiteral("next-chapter"),
-              QStringLiteral("previous-chapter"), QStringLiteral("book-start"), QStringLiteral("goto"), sep,
-              QStringLiteral("search-book"), QStringLiteral("bookmark"), QStringLiteral("copy"), sep, QStringLiteral("import-kindle")}},
-            {"menuView", tr("&View"), look + QStringList{sep, QStringLiteral("practice-width"), QStringLiteral("fullscreen")}},
-            {"menuWords", tr("&Words"),
-             QStringList{QStringLiteral("translate"), QStringLiteral("explain"), QStringLiteral("read-aloud"), sep, QStringLiteral("practice"),
-                         QStringLiteral("word-list"), QStringLiteral("statistics"), sep} +
-                 translation},
-            settings,
-            help,
-        };
-    }
+    // (A second arrangement, by activity: Library, Book, View, Words, was tried beside this one on 2026-12-13; the
+    // owner kept this one.)
     // As most programs (and readers such as Okular and calibre's viewer): File, Edit, View, Go, Tools, Settings, Help.
     // File: getting books in and out; Edit: the selection and finding; View: what shows and how it looks (nothing in it
     // changes the book or the words); Go: moving in the book and to the library; Tools: translating and the words.
@@ -813,9 +794,8 @@ void MainWindow::buildMenus()
         c->group.clear();
         c->order = 0;
     }
-    if (!menuLayouts().contains(m_settings.menuLayout)) m_settings.menuLayout = menuLayouts().first();
     int order = 0;
-    for (const MenuSpec& spec : menuLayout(m_settings.menuLayout)) {
+    for (const MenuSpec& spec : menuLayout()) {
         QMenu* top = bar->addMenu(spec.title);
         top->setProperty("testId", spec.testId);
         watchMenu(top);
@@ -1215,10 +1195,6 @@ void MainWindow::ensureSettingsDialog()
         connect(m_settingsDialog, &SettingsDialog::libraryFoldersChanged, this, &MainWindow::saveSettingsSoon);
         connect(m_settingsDialog, &SettingsDialog::shortcutsChanged, this, [this] {
             applyShortcuts();
-            saveSettingsSoon();
-        });
-        connect(m_settingsDialog, &SettingsDialog::menuLayoutChanged, this, [this] {
-            rebuildMenus();
             saveSettingsSoon();
         });
         connect(m_settingsDialog, &SettingsDialog::resetTextAndLayoutRequested, this, [this] {

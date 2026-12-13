@@ -101,17 +101,16 @@ public:
     QString whyUnavailable(const QString& id) const;
     const std::vector<std::unique_ptr<Command>>& commands() const { return m_commands; }
     void runCommand(const QString& id);
-    // The menu bar, grouped as Settings > General > Menus says (the owner's request, 2026-12-13: "we need to group these
-    // so much better"): a menu is its title and entries, an entry a command's id, "-" (a separator), ">Title|testId" (a
-    // submenu, up to "<") or "@theme" (the themes). Every command is in one place; the layouts differ only in grouping.
+    // The menu bar's grouping (the owner's request, 2026-12-13: "we need to group these so much better"): a menu is
+    // its title and entries, an entry a command's id, "-" (a separator), ">Title|testId" (a submenu, up to "<") or
+    // "@theme" (the themes). Every command is in one place.
     struct MenuSpec {
         const char* testId;
         QString title;
         QStringList entries;
     };
-    static QStringList menuLayouts() { return {QStringLiteral("standard"), QStringLiteral("activity")}; }
-    QList<MenuSpec> menuLayout(const QString& name) const;
-    void rebuildMenus();   // after the layout changed
+    QList<MenuSpec> menuLayout() const;
+    void rebuildMenus();   // the menu bar made again
     // Right-click on a menu's command (the owner's request, 2026-12-13: "I should be able to right-click on it and
     // there should be a change hotkey button"): Change Shortcut…, Remove Shortcut, Reset to Default. The menu for a
     // command (tests trigger its actions); changing: the keys asked for in a small window (tests: setShortcutForTests).

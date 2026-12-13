@@ -239,10 +239,6 @@ void SettingsDialog::reject()
         s.practiceHighlights = b.practiceHighlights;
         s.practiceLookups = b.practiceLookups;
         s.defineInContext = b.defineInContext;
-        if (s.menuLayout != b.menuLayout) {
-            s.menuLayout = b.menuLayout;
-            emit menuLayoutChanged();   // the menus as they were
-        }
         s.offlineBooks = b.offlineBooks;
         s.useGemini = b.useGemini;
         s.geminiModel = b.geminiModel;
@@ -742,7 +738,6 @@ void SettingsDialog::refreshTranslation()
     m_saveHighlights->setChecked(m_settings.practiceHighlights);
     m_saveLookups->setChecked(m_settings.practiceLookups);
     m_defineInContext->setChecked(m_settings.defineInContext);
-    if (m_menuLayout) m_menuLayout->setCurrentIndex(qMax(0, m_menuLayout->findData(m_settings.menuLayout)));
     fillOrder();   // the settings put back (Cancel) or changed elsewhere
     m_geminiWait->setValue(m_settings.geminiWaitMs / 1000.0);
     m_lmWait->setValue(m_settings.lmStudioWaitMs / 1000.0);
@@ -1342,6 +1337,7 @@ QWidget* SettingsDialog::buildShortcutsTab()
     lay->addWidget(muted(tr("Click a shortcut and press the new keys. Backspace clears it. Under Mouse, click and then "
                             "press the middle, back or forward button (with Ctrl, Shift or Alt if you like); Backspace "
                             "clears it.")));
+    lay->addWidget(muted(tr("In the menus, right-click a command to change its shortcut there.")));
     // Find a command by a part of its name (the list is long).
     m_shortcutSearch = new QLineEdit;
     m_shortcutSearch->setPlaceholderText(tr("Search Commands"));
@@ -1676,27 +1672,6 @@ QWidget* SettingsDialog::buildGeneralTab()
         m_removeFolder->setEnabled(it && !it->data(Qt::UserRole).toString().isEmpty());
     });
 
-    // How the menu bar is grouped (the owner's request, 2026-12-13, to compare layouts): changed at once.
-    lay->addWidget(sectionTitle(tr("MENUS")));
-    {
-        auto* row = new QHBoxLayout;
-        row->setSpacing(10);
-        row->addWidget(new QLabel(tr("Menu Layout")));
-        m_menuLayout = new QComboBox;
-        m_menuLayout->setProperty("testId", "menuLayout");
-        m_menuLayout->addItem(tr("Standard (File, Edit, View, Go, Tools)"), QStringLiteral("standard"));
-        m_menuLayout->addItem(tr("By Activity (Library, Book, View, Words)"), QStringLiteral("activity"));
-        m_menuLayout->setCurrentIndex(qMax(0, m_menuLayout->findData(m_settings.menuLayout)));
-        row->addWidget(m_menuLayout);
-        row->addStretch(1);
-        lay->addLayout(row);
-        lay->addWidget(muted(tr("The same commands and shortcuts either way; only where they are in the menus differs. "
-                                "Right-click a command in a menu to change its shortcut.")));
-        connect(m_menuLayout, &QComboBox::activated, this, [this] {
-            m_settings.menuLayout = m_menuLayout->currentData().toString();
-            emit menuLayoutChanged();
-        });
-    }
     lay->addStretch(1);
     frameSections(lay);
     return page;

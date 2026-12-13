@@ -175,9 +175,6 @@ struct Settings {
     // The Word List's order: recent, newest, oldest, az, za, meaning, meaning-za, book, book-reverse, lookups,
     // lookups-least, starred, review, review-latest.
     QString wordListSort = QStringLiteral("recent");
-    // How the menu bar is grouped (the owner's request, 2026-12-13, to try layouts side by side): "standard" (File,
-    // Edit, View, Go, Tools, Settings, Help: as most programs) or "activity" (Library, Book, View, Words, Settings, Help).
-    QString menuLayout = QStringLiteral("standard");
     // The Word List's column widths, dragged ("200,300,200,60,90,110"; empty: the defaults), beside the book and with
     // room (the full window or the panel maximized).
     QString wordListColumns, wordListColumnsWide;

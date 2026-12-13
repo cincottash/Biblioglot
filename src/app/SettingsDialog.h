@@ -156,7 +156,6 @@ signals:
     void addLibraryFolderRequested();
     void cancelled();   // the settings were put back: apply them again
     void pageTurnChanged();   // the page turn animation, its duration or motion, or the arrows changed: apply and save
-    void menuLayoutChanged();   // General > Menus: the menu bar grouped the other way, at once
 
 private:
     QWidget* buildTranslationTab();
@@ -169,7 +168,6 @@ private:
     QWidget* buildAudioTab();
     QWidget* m_whileReadingBox = nullptr;   // made with the translation switches, shown on the Reading page
     QWidget* m_wordListBox = nullptr;
-    QComboBox* m_menuLayout = nullptr;
     QLineEdit* m_shortcutSearch = nullptr;
     void fillAudio();
     void fill();

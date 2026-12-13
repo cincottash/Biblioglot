@@ -375,13 +375,13 @@ in closed testing on Google Play.
 - **Pages or time left:** the footer shows the pages left in the chapter. Click it to show the time left instead,
   from your reading speed (learned as you turn pages), and again to switch back.
 - **Footnotes** open in a small pop-up next to the reference. **Pictures** open full size when clicked.
-- **Menus:** File, Edit, View, Go, Tools, Settings and Help at the top left, each command in one place. **Settings ▸
-  General ▸ Menus** offers a second arrangement (Library, Book, View, Words). Right-click a command in a menu to
-  change its shortcut there and then. Ctrl+K lists every command with a search box.
+- **Menus:** File, Edit, View, Go, Tools, Settings and Help at the top left, each command in one place. Right-click
+  a command in a menu to change its shortcut there and then. Ctrl+K lists every command with a search box.
 - **Help ▸ Getting Started** (Shift+F1) opens a guide beside the page or the library: every feature and how to use
   it, the common settings (one click opens each), and questions and answers.
 - **Settings** window, in tabs, each a few framed groups: **General** (Ctrl+,: languages, the app data folder, the
-  library folders, the menus), **Reading** (page turns, resetting text and layout, what joins the Word List),
+  library folders), **Reading** (page turns, resetting text and layout, what joins the Word List, the bookmark
+  question),
   **Translation**, **Audio**, **Keyboard Shortcuts** (grouped as the menus are, with a search) and **Sync**; the
   Settings menu opens each. Changes show at once; **OK** keeps them and **Cancel** puts back what you changed.
 
