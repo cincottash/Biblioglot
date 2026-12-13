@@ -106,6 +106,8 @@ struct PlaceChoice {
     bool found = false;
     SavedPosition open;
     QString openDevice;            // the device that read there (its name); empty: this device
+    bool news = false;             // another device's place, read there or arrived here since this device was last in
+                                   // the book: a sync that brings it moves the open book there, or offers it
     bool hasBack = false;          // the place read (opened at a jump), or this device's own (opened at another's)
     SavedPosition back;
 };

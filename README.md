@@ -105,7 +105,7 @@ Each section below has a short summary; click **More…** under it for the detai
   top edge of the translation sheet or the Dictionary card.
 - **Show English Alongside** (View menu, Ctrl+Shift+B; for a Spanish speaker, Spanish): your language for every
   paragraph on the page in a panel beside it, a page at a time; pages you've seen stay translated.
-- Prefer the pop-up as soon as you select? Turn on **Settings ▸ Translation ▸ Translate When Text Is Selected**.
+- Prefer the pop-up as soon as you select? Turn on **Tools ▸ Translation ▸ Translate When Text Is Selected**.
 - **The order of the engines:** answers come from one engine at a time, in the order of **Settings ▸ Translation ▸
   Translation Order** (on the phone, **Settings › Translation Order**): at first **Google's Gemini** (free tier, no
   card needed), then **LM Studio** on your own computer (optional), then the **offline dictionaries** and the
@@ -119,11 +119,11 @@ Each section below has a short summary; click **More…** under it for the detai
   kept answer follows the same order (Gemini's is used while Gemini is on).
 - The offline dictionaries look past an article: "el mango" finds **mango**, "las lanzas" finds **lanza** (unless
   the dictionary has the whole phrase, as with "La Mancha").
-- **Gemini for explanations only:** turn on **Settings ▸ Translation ▸ Use Gemini Only for Explain This Sentence**
+- **Gemini for explanations only:** turn on **Tools ▸ Translation ▸ Use Gemini Only for Explain This Sentence**
   and Gemini answers only **Explain This Sentence**. Words, passages and the paragraphs alongside then come from
   the offline dictionaries and the offline translator (or LM Studio, when it's on and running).
 - **Set up Gemini once:** get a free key at [aistudio.google.com/apikey](https://aistudio.google.com/apikey), then
-  paste it in **Settings ▸ Translation ▸ All Translation Options…**. The key is kept in Windows Credential Manager
+  paste it in **Settings ▸ Translation…**. The key is kept in Windows Credential Manager
   (or the system's key store on Linux), never in a file. **Test** looks up one word to check it works.
 - **Keeping text offline:** Gemini is the only engine that sends text over the internet, so turning off **Use
   Gemini** keeps every book offline. **Keep This Book Offline** does it for the open book only. Both are in
@@ -190,7 +190,7 @@ Each section below has a short summary; click **More…** under it for the detai
   the page to make it wider; the button with the arrow at its top moves it to the page's other side (on the phone,
   above the book or on its left). **Maximize** at its top right spreads it over the page; the same button, now
   **Restore**, puts it back.
-- **Practice Words** (at the bottom of the library's left column, or Ctrl+P there) turns the words you looked up or
+- **Practice Words** (at the top right of the library, or Ctrl+P there) turns the words you looked up or
   highlighted into flashcards (a highlighted word is never looked up for this: the offline dictionary fills in its
   meaning, or its card has a **Look Up Meaning** button). Each session goes through all your cards in the **Order**
   you choose: Random, Alphabetical, Newest First, Oldest First, or Book Order. Click the card or the space above and
@@ -217,8 +217,8 @@ Each section below has a short summary; click **More…** under it for the detai
     its sentences were asked. The meaning shown stays, the words are listed first, and **Undo Last Run** puts them back.
 
   ![A flashcard with its answer shown](.github/readme/practice.png)
-- **Word List:** every word with its meaning, book and page, in pages as long as the list has room for, numbered
-  below it (‹ 1 2 3 … ›; the mouse wheel turns them too). Search, and **Export…** a file Anki can import.
+- **Word List:** every word with its meaning, book and page, in one list that scrolls on and on. Search, and
+  **Export…** a file Anki can import.
   Double-click a word to see it in the book; right-click it for Go to Word, Change Meaning, Dictionary, decks, Star
   and Delete.
 - **Word Details** (right-click a word ▸ **Word Details…**; on the phone, tap a word ▸ **Word Details**): everything
@@ -287,8 +287,8 @@ Each section below has a short summary; click **More…** under it for the detai
   bookmarks at about their place.
 - **Search This Book** (Ctrl+F): every place a word or phrase appears, with its page. Accents and capitals don't
   matter unless you ask ("razon" finds "razón").
-- **Search All Books** (Ctrl+Shift+F, or **Search Inside Books** in the library): the same in the text of every
-  book in the library, book by book; click a result to open the book there.
+- **Search All Books** (Edit menu, Ctrl+Shift+F): the same in the text of every book in the library, book by
+  book; click a result to open the book there. From the library it starts with what is typed in the title search.
 
 Biblioglot never changes your book files: highlights and notes live in its own database.
 
@@ -311,10 +311,16 @@ stay on each device.
 
 - **Sync Automatically** syncs at the start, when a book opens or closes, every 5 minutes, 15 seconds after you
   stop reading (at once if you switch to another program first), when you come back after a while, and on closing.
-- **Where you stopped:** a book opens at the newest place read on any device. If a later place arrives before
-  you turn a page, the book moves there (**Back to Page …** returns); once you're reading, it's offered instead. A
-  page you only jumped to stays on that device, until you turn a couple of pages or make a highlight, note or
-  bookmark on it.
+- **Where you stopped:** a book opens at the furthest place read on any device, and that place never goes
+  backwards: go back and reread or mark up an earlier chapter, and the book still opens where you got to (**Back
+  to Page …** returns to the page you were rereading; **Mark as Unread** starts a book over). If a later place
+  arrives before you turn a page, the book moves there; once you're reading, it's offered instead.
+- **What counts as reading a page:** turning a couple of pages to it, or doing anything with its words: selecting
+  one, looking it up, a highlight, a note, a bookmark. A page you only jumped to stays on that device. The word
+  you last touched marks how far you got: a phone opens on its own screen that holds that point, not at the start
+  of the computer's much larger screen. Your furthest highlight or bookmark counts too.
+- **Leave a bookmark?** Closing a book (or the app) on a page you did nothing on, and that has no bookmark, asks
+  whether to leave one there. **Don't Ask Again**, or **Settings ▸ Reading**, turns the question off.
 - **The books themselves:** **Upload Books** puts each book's file in the same Drive folder once; another device
   downloads it when you open it (**Download All Books** gets them all). The phone moves books only on Wi-Fi unless
   you allow mobile data. In the library, a book that is only on another device is marked **On Google Drive**.
@@ -369,12 +375,15 @@ in closed testing on Google Play.
 - **Pages or time left:** the footer shows the pages left in the chapter. Click it to show the time left instead,
   from your reading speed (learned as you turn pages), and again to switch back.
 - **Footnotes** open in a small pop-up next to the reference. **Pictures** open full size when clicked.
-- **Menus:** File, View, Go, Settings and Help at the top left. Ctrl+K lists every command with a search box.
+- **Menus:** File, Edit, View, Go, Tools, Settings and Help at the top left, each command in one place. Right-click
+  a command in a menu to change its shortcut there and then. Ctrl+K lists every command with a search box.
 - **Help ▸ Getting Started** (Shift+F1) opens a guide beside the page or the library: every feature and how to use
   it, the common settings (one click opens each), and questions and answers.
-- **Settings** window, in tabs: **General** (Ctrl+,: the app data folder, the library folders, resetting text and
-  layout), **Translation**, **Audio**, **Keyboard Shortcuts** and **Sync**; the Settings menu opens each. Changes
-  show at once; **OK** keeps them and **Cancel** puts back what you changed.
+- **Settings** window, in tabs, each a few framed groups: **General** (Ctrl+,: languages, the app data folder, the
+  library folders), **Reading** (page turns, resetting text and layout, what joins the Word List, the bookmark
+  question),
+  **Translation**, **Audio**, **Keyboard Shortcuts** (grouped as the menus are, with a search) and **Sync**; the
+  Settings menu opens each. Changes show at once; **OK** keeps them and **Cancel** puts back what you changed.
 
 Page numbers stay the same whatever the text size or the window: one page is 1,800 characters of the book, or
 the publisher's own page numbers when the book has them.
@@ -427,8 +436,9 @@ Ctrl+Shift+T) opens the list. **Match Operating System** follows Windows' light 
   **+ New Collection**, then drag books onto it.
 - Search by title or author, sort, and switch between covers and a list. Ctrl+wheel over the covers (or Ctrl+= and
   Ctrl+-) makes them bigger or smaller; they re-flow to fit the window.
-- **Your own order:** drag a book (or several) between two others, in the covers or the list. A line shows where it
-  goes, and the sort becomes **Custom** with every other book where it was. Books added later come first. **Reset
+- **Your own order:** drag a book (or several) to another place, in the covers or the list. The books move as you
+  drag, the others making room, and stay where you let go (drag away or press Esc to give up); the sort becomes
+  **Custom** with every other book where it was. Books added later come first. **Reset
   Order**, beside the sort, puts them back in the default order (Recently Read). On the phone: hold a book ▸ **Move
   Book**, then tap the book it goes in front of.
 - **Continue Reading** at the bottom reopens the last book where you left off.
@@ -482,7 +492,7 @@ Ctrl+Shift+T) opens the list. **Match Operating System** follows Windows' light 
 <details>
 <summary>Keyboard shortcuts</summary>
 
-Every shortcut can be changed in **Settings ▸ Keyboard Shortcuts…**. A command can also have a mouse button: the middle, back
+Every shortcut can be changed in **Settings ▸ Keyboard Shortcuts…**, or by right-clicking the command in its menu. A command can also have a mouse button: the middle, back
 or forward button, with Ctrl, Shift or Alt if you like (**Next Page** and **Previous Page** are there for that).
 
 | Command | Shortcut |

@@ -50,7 +50,18 @@ Page {
             return true
         }
         if (chrome) { chrome = false; return true }
-        return false
+        return askLeaveBookmark()
+    }
+    // Leaving the book on a page nothing was done on and that has no bookmark: Leave a Bookmark on This Page? first
+    // (the owner's request, 2026-12-13; as on the desktop). Asked once: its answer then leaves the book.
+    property bool leaveAnswered: false
+    function askLeaveBookmark() {
+        if (leaveAnswered || !app.wouldAskToLeaveBookmark()) return false
+        leaveBookmarkDialog.open()
+        return true
+    }
+    function leave() {
+        if (!askLeaveBookmark()) closeRequested()
     }
 
     // A tablet (or a phone on its side): Show English Alongside goes beside the page, else under it.
@@ -368,7 +379,7 @@ Page {
             anchors.leftMargin: 2
             anchors.rightMargin: 2
             spacing: 0
-            IconButton { theme: reader.theme; iconName: "back"; text: qsTr("Library"); onClicked: reader.closeRequested() }
+            IconButton { theme: reader.theme; iconName: "back"; text: qsTr("Library"); onClicked: reader.leave() }
             Label {
                 Layout.fillWidth: true
                 text: reader.app.bookTitle
@@ -580,6 +591,58 @@ Page {
             Item { Layout.fillWidth: true }
             Button { text: qsTr("Cancel"); flat: true; onClicked: goTo.close() }
             Button { objectName: "goToGo"; text: qsTr("Go"); highlighted: true; Layout.rightMargin: 12; Layout.bottomMargin: 12; onClicked: goTo.go() }
+        }
+    }
+
+    Dialog {
+        id: leaveBookmarkDialog
+        objectName: "leaveBookmarkDialog"
+        anchors.centerIn: parent
+        width: Math.min(parent.width - 48, 380)
+        modal: true
+        title: qsTr("Leave a Bookmark")
+        onOpened: { leaveNever.checked = false; leaveQuestion.text = reader.app.leaveBookmarkText() }
+        function answer(bookmark) {
+            if (leaveNever.checked) reader.app.setOption("askBookmarkOnClose", false)
+            if (bookmark) reader.app.leaveBookmark()
+            close()
+        }
+        // Answered, or put away (Back, a tap beside it: no bookmark): the book is left either way.
+        onClosed: {
+            if (reader.leaveAnswered) return
+            reader.leaveAnswered = true
+            reader.closeRequested()
+        }
+        ColumnLayout {
+            width: parent.width
+            spacing: 8
+            Label { id: leaveQuestion; objectName: "leaveBookmarkQuestion"; Layout.fillWidth: true; wrapMode: Text.Wrap; color: reader.theme.fg }
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                font.pixelSize: reader.theme.small
+                color: reader.theme.muted
+                text: qsTr("Nothing was selected, looked up or marked on it. A bookmark makes it the place to come back to, here and on your other devices.")
+            }
+            CheckBox {
+                id: leaveNever
+                objectName: "leaveBookmarkNever"
+                text: qsTr("Don't Ask Again")
+                contentItem: Label { leftPadding: leaveNever.indicator.width + leaveNever.spacing; text: leaveNever.text; color: reader.theme.fg; verticalAlignment: Text.AlignVCenter }
+            }
+        }
+        footer: RowLayout {
+            spacing: 8
+            Item { Layout.fillWidth: true }
+            Button { objectName: "leaveBookmarkNo"; text: qsTr("No Bookmark"); flat: true; onClicked: leaveBookmarkDialog.answer(false) }
+            Button {
+                objectName: "leaveBookmarkYes"
+                text: qsTr("Leave Bookmark")
+                highlighted: true
+                Layout.rightMargin: 12
+                Layout.bottomMargin: 12
+                onClicked: leaveBookmarkDialog.answer(true)
+            }
         }
     }
 

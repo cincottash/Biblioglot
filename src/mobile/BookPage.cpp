@@ -356,6 +356,7 @@ bool BookPage::selectWordAt(qreal x, qreal y)
     m_selEnd = m_selAnchorEnd = e;
     selectionMoved();
     emit selectionChanged();
+    if (m_app) m_app->readHere({m_selSpine, m_selStart});   // a word selected: this page is being read, up to there
     return true;
 }
 

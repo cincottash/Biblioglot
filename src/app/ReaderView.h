@@ -130,7 +130,25 @@ public:
     // at once when a highlight, note or bookmark is made on it (readHere).
     static constexpr int kTurnsToRead = 2;
     int turnsHere() const { return m_turnsHere; }
-    void readHere();
+    // `at`: where on the screen shown it was made. The place read is then that point, not the screen's start: a
+    // computer's screen holds several of a phone's, so the screen's start sent the phone back to where the screen
+    // began, or nowhere (the owner's report, 2026-12-13: read a screen on the computer, bookmarked its end, and the
+    // phone "doesn't go to the most recent page"). A look-up (lookedUpAt) moves that point too, on a page being read.
+    // Anything done with the page's words counts (the owner's rule, 2026-12-13: "if I interact with a page at all ...
+    // if I select a word, that's an indication that I'm actually reading that page"): a word or passage selected, looked
+    // up, highlighted, a note or a bookmark. The place only ever moves on in the book (Library::savePosition).
+    void readHere(const core::Position& at = {-1, 0});
+    core::Position readTo() const { return m_readTo; }
+    // Leaving the book (for the library, another book, or the app closing) on a page nothing was done on and that has
+    // no bookmark: Leave a Bookmark on This Page? (the owner's request, 2026-12-13). Not on the page the book opened
+    // at, nor when Settings > Reading has it off. Asked in a message box (tests answer with
+    // setLeaveBookmarkAnswerForTests; without an answer nothing is asked there).
+    enum class LeaveChoice { NoBookmark, Bookmark };
+    bool wouldAskToLeaveBookmark() const;
+    void askToLeaveBookmark();
+    void setLeaveBookmarkAnswerForTests(std::function<LeaveChoice()> answer) { m_leaveAnswerForTests = std::move(answer); }
+    int leaveBookmarkQuestions() const { return m_leaveQuestions; }
+    class QMessageBox* leaveBookmarkQuestion();
 
     // Highlights, notes, bookmarks (phase 4).
     void setAnnotations(core::Annotations* a) { m_notes = a; }
@@ -374,6 +392,11 @@ private:
     int m_syncChipMs = kSyncChipMs;
     core::Position m_syncTarget{-1, 0};
     core::Position m_savedAt{-1, 0};   // the place saved last (or opened at)
+    core::Position m_readTo{-1, 0};    // how far the reading got on the screen shown (readHere), until another screen
+    bool readFurther(const core::Position& at);
+    bool m_didSomethingHere = false;   // a word selected, looked up or marked on the screen shown
+    std::function<LeaveChoice()> m_leaveAnswerForTests;
+    int m_leaveQuestions = 0;
     core::Position m_openedAt{-1, 0};  // the place the book opened at
     bool m_movedSinceOpen = false;     // a page turned or another place since: a later place arriving is offered, not gone to
     NotePopup* m_note;

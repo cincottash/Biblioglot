@@ -41,6 +41,7 @@
 #include <QInputDialog>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QSet>
 #include <QSlider>
 #include <QSpinBox>
@@ -461,8 +462,6 @@ void PracticeView::setTheme(const Theme& t)
     m_tabs->setTheme(t);
     m_translateTool->setTheme(t);
     m_beside->setIcon(icons::icon("collapse", t.fg));   // as the panel's Restore
-    m_prevPage->setIcon(icons::icon("chevronLeft", t.fg));
-    m_nextPage->setIcon(icons::icon("chevronRight", t.fg));
     showListSort();   // the direction's arrow in the theme's color
     sizeCardButtons();   // another theme, another font: the card's buttons one width again
 }
@@ -565,8 +564,20 @@ QWidget* PracticeView::buildStart()
     m_saveChosen->hide();
     lay->addWidget(m_saveChosen, 0, Qt::AlignRight);
     connect(m_saveChosen, &QPushButton::clicked, this, &PracticeView::saveChosenAsDeck);
+    // Each box says under it what it does (the owner's report, 2026-12-13: "I don't really understand what the
+    // checkboxes mean ... make it more obvious or include an explanation").
+    auto hint = [&](const char* testId) {
+        QLabel* l = wrapLabel(testId, "Muted");
+        l->setStyleSheet(QStringLiteral("font-size: 12px; padding: 0 0 4px 26px;"));   // under the box's words
+        lay->addWidget(l);
+        return l;
+    };
     // The kinds of card. Sentence With a Gap isn't offered any more (the owner's request, 2026-12-10, crossed out): its
     // box is made but never shown, and a choice saved before is dropped at the next change here.
+    lay->addWidget(sectionTitle(tr("CARDS")));
+    QLabel* cardsIntro = wrapLabel("practiceCardsIntro", "Muted");
+    cardsIntro->setText(tr("Each kind ticked gives every word one more card."));
+    lay->addWidget(cardsIntro);
     for (int i = 0; i < 4; ++i) {
         m_dir[i] = new QCheckBox;
         m_dir[i]->setProperty("testId", (QStringLiteral("dir-") + QLatin1String(kDirections[i])).toLatin1().constData());
@@ -574,16 +585,21 @@ QWidget* PracticeView::buildStart()
         if (QLatin1String(kDirections[i]) == QLatin1String("cloze")) {
             m_dir[i]->setParent(col);
             m_dir[i]->hide();
+            m_dirHint[i] = nullptr;
         } else {
             lay->addWidget(m_dir[i]);
+            m_dirHint[i] = hint((QStringLiteral("dirHint-") + QLatin1String(kDirections[i])).toLatin1().constData());
         }
     }
+    lay->addWidget(sectionTitle(tr("WHICH WORDS")));
     m_passages = new QCheckBox(tr("Include Passages (Longer Selections)"));
     m_passages->setProperty("testId", "practicePassages");
     lay->addWidget(m_passages);
+    hint("practicePassagesHint")->setText(tr("Also the phrases and sentences you saved, not only single words."));
     m_starred = new QCheckBox(tr("Starred Words Only"));
     m_starred->setProperty("testId", "practiceStarred");
     lay->addWidget(m_starred);
+    hint("practiceStarredHint")->setText(tr("Only the words you marked with a star in the Word List."));
 
     // How: answer by turning the card or typing, the card's front, the order (the owner's request, 2026-12-10: two long
     // check boxes were confusing; Add Highlighted / Looked-Up Words moved to Settings > Translation).
@@ -756,6 +772,15 @@ void PracticeView::showStart()
         const QSignalBlocker b(c);
         c->setText(directionLabel(c->property("direction").toString()));
         c->setChecked(m_settings.practiceDirections.contains(c->property("direction").toString()));
+    }
+    // What each kind of card shows and asks, in the languages' names.
+    {
+        const QString book = languageName(), mine = core::languages::displayName(core::languages::readerLanguage());
+        const QString hints[4] = {tr("The card shows the %1 word; you say what it means in %2.").arg(book, mine),
+                                  tr("The card shows the meaning in %1; you say the %2 word.").arg(mine, book),
+                                  tr("The card shows the word's definition in %1; you say the word.").arg(book), QString()};
+        for (int i = 0; i < 4; ++i)
+            if (m_dirHint[i]) m_dirHint[i]->setText(hints[i]);
     }
     {
         const QSignalBlocker b1(m_answerBy), b2(m_cardFront), b3(m_passages), b4(m_order), b5(m_book);
@@ -1365,9 +1390,9 @@ QWidget* PracticeView::buildList()
     // The other meanings', books' and places' buttons (eventFilter).
     for (int c : {1, 3}) m_list->setItemDelegateForColumn(c, new ChipDelegate(m_list));
     lay->addWidget(m_list, 1);
-    // Pages, as many words on each as the list has room for, instead of a scroll bar easy to miss (the owner's
-    // request, 2026-11-25: "there should be multiple pages ... if it doesn't fit all in one page").
-    m_list->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    // It scrolls (pages with numbers from 2026-11-25 to 2026-12-13).
+    m_list->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+    m_list->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
     m_list->viewport()->installEventFilter(this);
     m_listCount = wrapLabel("wordListCount", "Muted");
     // The order of the words (the owner's request, 2026-11-26: "various ways for me to sort the words"), also by
@@ -1428,36 +1453,12 @@ QWidget* PracticeView::buildList()
         const QString first = QString::fromLatin1(pairs[column][0]), second = QString::fromLatin1(pairs[column][1]);
         setListSort(m_settings.wordListSort == first ? second : first);
     });
-    // The pages' numbers under the list, as a search engine lists its result pages (the owner's request,
-    // 2026-11-25): ‹ 1 2 3 … ›, the page showing in the text's color.
-    auto* countRow = new QHBoxLayout;
-    countRow->setSpacing(2);
-    countRow->addStretch(1);
-    auto pageButton = [](const char* id, const QString& tip) {
-        auto* b = new QToolButton;
-        b->setObjectName(QStringLiteral("Icon"));
-        b->setFixedSize(30, 30);
-        b->setIconSize(QSize(16, 16));
-        b->setToolTip(tip);
-        b->setCursor(Qt::PointingHandCursor);
-        b->setFocusPolicy(Qt::NoFocus);
-        b->setProperty("testId", id);
-        return b;
-    };
-    m_prevPage = pageButton("wordListPrevious", tr("Previous Page"));
-    m_nextPage = pageButton("wordListNext", tr("Next Page"));
-    m_pageNumbers = new QWidget;
-    m_pageNumbers->setProperty("testId", "wordListPages");
-    auto* numbers = new QHBoxLayout(m_pageNumbers);
-    numbers->setContentsMargins(0, 0, 0, 0);
-    numbers->setSpacing(2);
-    countRow->addWidget(m_prevPage);
-    countRow->addWidget(m_pageNumbers);
-    countRow->addWidget(m_nextPage);
-    countRow->addStretch(1);
-    lay->addLayout(countRow);
-    connect(m_prevPage, &QToolButton::clicked, this, [this] { showListPage(m_listPage - 1); });
-    connect(m_nextPage, &QToolButton::clicked, this, [this] { showListPage(m_listPage + 1); });
+    // One list that scrolls on and on (the owner's request, 2026-12-13: "we have a page selector at the bottom. I would
+    // rather it be infinite scroll"; numbered pages since 2026-11-25 before): rows are made kListChunk at a time, the
+    // next ones as the scrolling nears the end (all of the owner's 2,600 words at once took over a second).
+    connect(m_list->verticalScrollBar(), &QScrollBar::valueChanged, this, [this](int value) {
+        if (value >= m_list->verticalScrollBar()->maximum() - 4 * qMax(20, m_list->sizeHintForRow(0))) loadMoreListRows();
+    });
     m_buttonRows[0] = new QHBoxLayout;
     m_buttonRows[1] = new QHBoxLayout;
     auto button = [&](const QString& text, const char* id, const QString& tip) {
@@ -1487,13 +1488,13 @@ QWidget* PracticeView::buildList()
     lay->addLayout(m_buttonRows[1]);
     placeListButtons();
 
-    // Another search or book: from the first page.
+    // Another search or book: from the top.
     connect(m_search, &QLineEdit::textChanged, this, [this] {
-        m_listPage = 0;
+        m_listFromTop = true;
         fillList();
     });
     connect(m_listBook, &QComboBox::currentIndexChanged, this, [this] {
-        m_listPage = 0;
+        m_listFromTop = true;
         fillList();
     });
     // A double-click on the meaning: Change Meaning, where it can be typed or chosen from what the engines give.
@@ -1932,7 +1933,7 @@ void PracticeView::deleteShownDeck()
         m_listBook->setCurrentIndex(qMax(0, m_listBook->findData(0)));   // All Books
     }
     refreshDeckChoices();
-    m_listPage = 0;
+    m_listFromTop = true;
     fillList();
 }
 
@@ -2280,7 +2281,7 @@ void PracticeView::fillList()
     m_deckNote.clear();
     updateFindMeanings();
     m_listDirty = true;
-    showListPage(m_listPage);
+    showListRows();
     if (m_details) m_details->refresh();   // Word Details open: the word as it is now (a meaning changed, a run, a sync)
 }
 
@@ -2292,7 +2293,7 @@ void PracticeView::setListSort(const QString& key)
         emit settingsChanged();
     }
     showListSort();
-    m_listPage = 0;   // another order: from its first page
+    m_listFromTop = true;   // another order: from the top
     fillList();
 }
 
@@ -2370,9 +2371,10 @@ void PracticeView::sortListEntries()
 
 void PracticeView::buildListRows(int first, int count)
 {
+    // From the first word: the list made anew; further on: rows added after the ones there.
     const QSignalBlocker b(m_list);
     m_list->setUpdatesEnabled(false);
-    m_list->clear();
+    if (first == 0) m_list->clear();
     const int end = qMin(int(m_listEntries.size()), first + count);
     for (int i = first; i < end; ++i) {
         const core::WordEntry& w = m_listEntries[i];
@@ -2401,84 +2403,39 @@ void PracticeView::buildListRows(int first, int count)
         if (w.id == m_keepCurrent) m_list->setCurrentItem(it, 0, QItemSelectionModel::NoUpdate);
     }
     m_list->setUpdatesEnabled(true);
-    m_list->scrollToTop();
     m_keepSelected.clear();
     m_keepCurrent = 0;
 }
 
-int PracticeView::listRowsPerPage() const
+void PracticeView::showListRows()
 {
-    // As many rows as the list has room for (the rows are all as tall); before a row was measured or the list
-    // laid out, 25.
-    if (m_list->topLevelItemCount()) m_rowHeight = m_list->sizeHintForRow(0);
-    const int room = m_list->viewport()->height();
-    if (m_rowHeight <= 0 || room < m_rowHeight * 3) return 25;
-    return qMax(3, room / m_rowHeight);
+    // The list shown (again): from the top after another search, book or order; else as far as it was made and
+    // scrolled (a word starred or changed stays where one was looking).
+    if (!m_listDirty) return;
+    if (m_dictCard) m_dictCard->hide();   // its row may be elsewhere now
+    const int rows = m_listFromTop ? 0 : m_list->topLevelItemCount();
+    const int scrolled = m_listFromTop ? 0 : m_list->verticalScrollBar()->value();
+    buildListRows(0, qMax(int(kListChunk), rows));
+    m_list->verticalScrollBar()->setValue(scrolled);
+    m_listDirty = false;
+    m_listFromTop = false;
 }
 
-void PracticeView::showListPage(int page)
+int PracticeView::listRowsMade() const { return m_list->topLevelItemCount(); }
+
+void PracticeView::loadMoreListRows()
 {
-    if (m_dictCard) m_dictCard->hide();   // its row may be on another page now
-    const int n = int(m_listEntries.size());
-    int per = listRowsPerPage();
-    m_listPages = qMax(1, (n + per - 1) / per);
-    m_listPage = qBound(0, page, m_listPages - 1);
-    if (m_listDirty || m_builtPage != m_listPage || m_builtPer != per) {
-        buildListRows(m_listPage * per, per);
-        // The first rows made measure a row: the page again with as many as fit.
-        if (const int measured = listRowsPerPage(); measured != per) {
-            const int firstWord = m_listPage * per;
-            per = measured;
-            m_listPages = qMax(1, (n + per - 1) / per);
-            m_listPage = qBound(0, firstWord / per, m_listPages - 1);
-            buildListRows(m_listPage * per, per);
-        }
-        m_listDirty = false;
-        m_builtPage = m_listPage;
-        m_builtPer = per;
-    }
-    updatePageNumbers();
+    const int made = m_list->topLevelItemCount();
+    if (m_listDirty || made >= int(m_listEntries.size())) return;
+    buildListRows(made, kListChunk);
 }
 
-void PracticeView::updatePageNumbers()
+void PracticeView::scrollListToEnd()
 {
-    const bool paged = m_listPages > 1;
-    m_prevPage->setVisible(paged);
-    m_nextPage->setVisible(paged);
-    m_pageNumbers->setVisible(paged);
-    m_prevPage->setEnabled(m_listPage > 0);
-    m_nextPage->setEnabled(m_listPage < m_listPages - 1);
-    // Up to 10 numbers (fewer when the list is narrow), around the page showing. Made again only when they change
-    // (not at every step of dragging the panel's edge).
-    const int room = (m_list->width() > 0 ? m_list->width() : 400) - 2 * 34;
-    const int most = qBound(3, room / 30, 10);
-    const int shown = qMin(most, m_listPages);
-    const int from = qBound(0, m_listPage - shown / 2, m_listPages - shown);
-    const QString made = paged ? QStringLiteral("%1 %2 %3 %4").arg(from).arg(shown).arg(m_listPage).arg(m_listPages) : QStringLiteral("-");
-    if (made == m_numbersMade) return;
-    m_numbersMade = made;
-    for (QPushButton* b : m_pageNumbers->findChildren<QPushButton*>(Qt::FindDirectChildrenOnly)) {
-        // Out of the row at once, deleted later (a click on one of them runs this).
-        m_pageNumbers->layout()->removeWidget(b);
-        b->hide();
-        b->setParent(nullptr);
-        b->deleteLater();
-    }
-    if (!paged) return;
-    for (int p = from; p < from + shown; ++p) {
-        auto* b = new QPushButton(QLocale().toString(p + 1));
-        const bool here = p == m_listPage;
-        b->setObjectName(here ? QString() : QStringLiteral("Link"));
-        b->setFlat(true);
-        b->setFocusPolicy(Qt::NoFocus);
-        b->setCursor(here ? Qt::ArrowCursor : Qt::PointingHandCursor);
-        b->setProperty("testId", QByteArray("wordListPage-") + QByteArray::number(p + 1));
-        b->setToolTip(tr("Page %1 of %2").arg(QLocale().toString(p + 1), QLocale().toString(m_listPages)));
-        b->setStyleSheet(here ? QStringLiteral("QPushButton { border: 0; background: transparent; padding: 2px 6px; font-weight: 700; }")
-                              : QStringLiteral("QPushButton { border: 0; background: transparent; padding: 2px 6px; }"));
-        connect(b, &QPushButton::clicked, this, [this, p] { showListPage(p); });
-        m_pageNumbers->layout()->addWidget(b);
-    }
+    QScrollBar* bar = m_list->verticalScrollBar();
+    const int made = m_list->topLevelItemCount();
+    bar->setValue(bar->maximum());
+    if (m_list->topLevelItemCount() == made) loadMoreListRows();   // also when the rows made so far all fit (nothing to scroll)
 }
 
 bool PracticeView::exportTo(const QString& path, QString* error)
@@ -2818,22 +2775,8 @@ bool PracticeView::eventFilter(QObject* o, QEvent* e)
             }
         }
         if (e->type() == QEvent::Resize) {
-            // Another height, another number of rows a page: the page that has the first word shown now. Only the
-            // page numbers when the rows a page stay the same (a panel made wider or narrower).
-            showListPage(m_listPage * qMax(1, m_builtPer) / listRowsPerPage());
-            // Another width: the meaning fills it again, unless widths were dragged.
+            // Another width: the meaning fills it again, unless widths were dragged. (The wheel scrolls the list.)
             if (!listColumnsKept()) fitListColumns();
-        } else if (e->type() == QEvent::Wheel && m_listPages > 1) {
-            // The wheel turns the pages (there is no scrolling within one).
-            auto* w = static_cast<QWheelEvent*>(e);
-            // Sideways (a tilted wheel, a touchpad): the columns scroll, when they don't all fit.
-            if (w->angleDelta().y() == 0) return QWidget::eventFilter(o, e);
-            m_wheel += w->angleDelta().y();
-            if (qAbs(m_wheel) >= 120) {
-                showListPage(m_listPage + (m_wheel < 0 ? 1 : -1));
-                m_wheel = 0;
-            }
-            return true;
         }
     }
     if (o == m_answer && e->type() == QEvent::KeyPress) {

@@ -87,6 +87,13 @@ Page {
                       ? qsTr("Tap a word to select it; press and hold, then drag, for several words. Tap where there are no words for the menu.")
                       : qsTr("Press and hold a word to select it (drag for several). A tap shows the menu.")
             }
+            Switch {
+                objectName: "optAskBookmarkOnClose"
+                text: qsTr("Ask to Leave a Bookmark When Closing a Book")
+                checked: settings.app.options.askBookmarkOnClose === true
+                onToggled: settings.app.setOption("askBookmarkOnClose", checked)
+            }
+            Note { text: qsTr("Asked on a page nothing was selected, looked up or marked on, and that has no bookmark.") }
             // What joins the Word List (on the Practice screen before 2026-12-10, as on the desktop: now in Settings).
             Switch {
                 objectName: "practiceHighlights"

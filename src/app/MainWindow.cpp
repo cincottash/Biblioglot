@@ -10,6 +10,9 @@
 #include "LibrarySearchView.h"
 #include "StatisticsView.h"
 
+#include <QDialog>
+#include <QKeySequenceEdit>
+#include <QLabel>
 #include <QLineEdit>
 #include "SettingsDialog.h"
 #include "ContextDialog.h"
@@ -420,6 +423,41 @@ bool MainWindow::eventFilter(QObject* o, QEvent* e)
     // (the owner's request, 2026-11-26).
     if (e->type() == QEvent::Polish)
         if (auto* m = qobject_cast<QMenu*>(o)) m->setToolTipsVisible(true);
+    // A right-click on a command in one of the menus: its shortcut changed there and then (the owner's request,
+    // 2026-12-13); the command itself doesn't run.
+    // While a command's shortcut menu is open, the menu under it doesn't hear the pointer leave: its row stays marked.
+    if (e->type() == QEvent::Leave && m_shortcutMenuMade && o == m_shortcutMenuMade->parent()) return true;
+    if (e->type() == QEvent::MouseButtonPress || e->type() == QEvent::MouseButtonRelease || e->type() == QEvent::ContextMenu) {
+        auto* menu = qobject_cast<QMenu*>(o);
+        if (menu && menu->property("commandMenu").toBool()) {
+            if (e->type() == QEvent::ContextMenu) return true;   // the mouse's release does it (once)
+            auto* me = static_cast<QMouseEvent*>(e);
+            if (me->button() == Qt::RightButton) {
+                Command* found = nullptr;
+                if (QAction* a = menu->actionAt(me->position().toPoint()))
+                    for (auto& c : m_commands)
+                        if (c->action == a) found = c.get();
+                if (!found) return false;
+                if (e->type() == QEvent::MouseButtonRelease) {
+                    QMenu* keys = shortcutMenu(found, menu);
+                    // The command's row stays highlighted while its shortcut menu is open (the owner's report,
+                    // 2026-12-13: "as soon as I right-click, the highlighted row goes away"): the pointer leaving
+                    // for the small menu is kept from the menu under it (the Leave below), and the row is marked.
+                    if (m_shortcutMenuMade) m_shortcutMenuMade->deleteLater();
+                    m_shortcutMenuMade = keys;
+                    menu->setActiveAction(found->action);
+                    if (!m_interactive) return true;   // tests: made, never opened (they trigger its actions)
+                    const QAction* chosen = keys->exec(me->globalPosition().toPoint());
+                    m_shortcutMenuMade = nullptr;
+                    keys->deleteLater();
+                    // Something chosen: the menus close (Change Shortcut… opens its window next).
+                    if (chosen)
+                        while (QWidget* open = QApplication::activePopupWidget()) open->close();
+                }
+                return true;
+            }
+        }
+    }
     // A mouse button set as a shortcut (Settings > Keyboard Shortcuts > Mouse), pressed anywhere in this window.
     if (e->type() != QEvent::MouseButtonPress && e->type() != QEvent::MouseButtonDblClick) return false;
     auto* w = qobject_cast<QWidget*>(o);
@@ -532,6 +570,11 @@ void MainWindow::buildCommands()
                tr("The app data folder, the library's folders, and resetting text and layout."));
     addCommand(QStringLiteral("audio-settings"), tr("Audio…"), QKeySequence(), [this] { showSettings(SettingsDialog::AudioTab); },
                nullptr, tr("The speed, volume and voice for Hear Pronunciation and Read Aloud."));
+    // Every page of the Settings window has its entry in the Settings menu (2026-12-13).
+    addCommand(QStringLiteral("reading-settings"), tr("Reading…"), QKeySequence(), [this] { showSettings(SettingsDialog::ReadingTab); },
+               nullptr, tr("Page turns, text and layout, and what joins the Word List while reading."));
+    addCommand(QStringLiteral("sync-settings"), tr("Sync…"), QKeySequence(), [this] { showSettings(SettingsDialog::SyncTab); },
+               nullptr, tr("The reading place, notes and words kept the same on every device, through Google Drive."));
     addCommand(QStringLiteral("translate"), tr("Translate Selection"), QKeySequence(Qt::CTRL | Qt::Key_E), [this] { m_reader->translateSelection(); },
                [this] { return isReading() && m_reader->pages()->hasSelection(); }, tr("Shows the translation pop-up for the selected text."));
     addCommand(QStringLiteral("explain"), tr("Explain This Sentence"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_E), [this] { m_reader->explainSelection(); },
@@ -558,7 +601,9 @@ void MainWindow::buildCommands()
         m_reader->openSearch(m_reader->pages()->hasSelection() ? m_reader->pages()->selectedText() : QString());
     }, reading, tr("Every place a word or phrase appears, with its page."));
     addCommand(QStringLiteral("search-library"), tr("Search All Books…"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F), [this] {
-        showLibrarySearch(isReading() && m_reader->pages()->hasSelection() ? m_reader->pages()->selectedText() : QString());
+        // From the library: what is typed in its title search (the Search Inside Books button did that until 2026-12-13).
+        if (m_stack->currentWidget() == m_start) showLibrarySearch(m_start->searchText());
+        else showLibrarySearch(isReading() && m_reader->pages()->hasSelection() ? m_reader->pages()->selectedText() : QString());
     }, nullptr, tr("A word or phrase in the text of every book in the library."));
     addCommand(QStringLiteral("read-aloud"), tr("Read Aloud"), QKeySequence(), [this] {
         if (m_reader->isReadingAloud()) m_reader->stopReadingAloud();
@@ -595,7 +640,7 @@ void MainWindow::buildCommands()
                tr("Time read, days in a row, books finished, words and reviews."));
     addCommand(QStringLiteral("word-list"), tr("Word List"), QKeySequence(), [this] { showPractice(true); }, nullptr,
                tr("Every word you looked up, with its meaning."));
-    addCommand(QStringLiteral("translation-settings"), tr("All Translation Options…"), QKeySequence(),
+    addCommand(QStringLiteral("translation-settings"), tr("Translation…"), QKeySequence(),
                [this] { showSettings(SettingsDialog::TranslationTab); }, nullptr, tr("Gemini key, LM Studio model, offline dictionary."));
     // The translation switches, also in Settings > Translation: each engine on its own, and offline only.
     auto toggle = [this](const char* id, const QString& label, bool Settings::*field, const QString& hint) {
@@ -643,130 +688,247 @@ QString MainWindow::whyUnavailable(const QString& id) const
     return {};
 }
 
+QList<MainWindow::MenuSpec> MainWindow::menuLayout() const
+{
+    // Groups of their own: reading's look, the translation switches, the Settings window's pages, Help.
+    const QStringList look{QStringLiteral("larger"),
+                           QStringLiteral("smaller"),
+                           QStringLiteral("default-size"),
+                           QLatin1Char('>') + tr("Margins") + QStringLiteral("|menuMargins"),
+                           QStringLiteral("wider-margins"),
+                           QStringLiteral("narrower-margins"),
+                           QStringLiteral("default-margins"),
+                           QStringLiteral("<"),
+                           QLatin1Char('>') + tr("Columns") + QStringLiteral("|menuColumns"),
+                           QStringLiteral("columns-one"),
+                           QStringLiteral("columns-two"),
+                           QStringLiteral("columns-auto"),
+                           QStringLiteral("<"),
+                           QStringLiteral("appearance"),
+                           QStringLiteral("pages-right-to-left"),
+                           QStringLiteral("-"),
+                           QStringLiteral("@theme")};
+    const QStringList translation{QLatin1Char('>') + tr("Translation") + QStringLiteral("|menuTranslation"),
+                                  QStringLiteral("translate-on-select"),
+                                  QStringLiteral("-"),
+                                  QStringLiteral("use-gemini"),
+                                  QStringLiteral("gemini-explain-only"),
+                                  QStringLiteral("use-lm-studio"),
+                                  QStringLiteral("use-dictionary"),
+                                  QStringLiteral("use-offline-translator"),
+                                  QStringLiteral("-"),
+                                  QStringLiteral("book-offline"),
+                                  QStringLiteral("<")};
+    // One entry for each page of the Settings window, in its order.
+    const MenuSpec settings{"menuSettings", tr("&Settings"),
+                            {QStringLiteral("settings"), QStringLiteral("reading-settings"), QStringLiteral("translation-settings"),
+                             QStringLiteral("audio-settings"), QStringLiteral("keyboard-shortcuts"), QStringLiteral("sync-settings")}};
+    const MenuSpec help{"menuHelp", tr("&Help"),
+                        {QStringLiteral("getting-started"), QStringLiteral("commands"), QStringLiteral("-"), QStringLiteral("about")}};
+    const QString sep = QStringLiteral("-");
+    // (A second arrangement, by activity: Library, Book, View, Words, was tried beside this one on 2026-12-13; the
+    // owner kept this one.)
+    // As most programs (and readers such as Okular and calibre's viewer): File, Edit, View, Go, Tools, Settings, Help.
+    // File: getting books in and out; Edit: the selection and finding; View: what shows and how it looks (nothing in it
+    // changes the book or the words); Go: moving in the book and to the library; Tools: translating and the words.
+    return {
+        {"menuFile", tr("&File"),
+         {QStringLiteral("open"), QStringLiteral("add-books"), QStringLiteral("add-folder"), QStringLiteral("new-collection"), sep,
+          QStringLiteral("import-kindle"), QStringLiteral("recently-deleted"), sep, QStringLiteral("quit")}},
+        {"menuEdit", tr("&Edit"), {QStringLiteral("copy"), sep, QStringLiteral("search-book"), QStringLiteral("search-library")}},
+        {"menuView", tr("&View"),
+         QStringList{QStringLiteral("contents"), QStringLiteral("notebook"), QStringLiteral("bilingual"), sep} + look +
+             QStringList{sep, QStringLiteral("library-grid"), QStringLiteral("library-list"), sep, QStringLiteral("practice-width"),
+                         QStringLiteral("fullscreen")}},
+        {"menuGo", tr("&Go"),
+         {QStringLiteral("library"), sep, QStringLiteral("back"), QStringLiteral("next-page"), QStringLiteral("previous-page"),
+          QStringLiteral("next-chapter"), QStringLiteral("previous-chapter"), QStringLiteral("book-start"), QStringLiteral("goto"), sep,
+          QStringLiteral("bookmark"), QStringLiteral("latest-bookmark")}},
+        {"menuTools", tr("&Tools"),
+         QStringList{QStringLiteral("translate"), QStringLiteral("explain"), QStringLiteral("read-aloud"), sep, QStringLiteral("practice"),
+                     QStringLiteral("word-list"), QStringLiteral("statistics"), sep} +
+             translation},
+        settings,
+        help,
+    };
+}
+
+void MainWindow::watchMenu(QMenu* m)
+{
+    // A command that can't run now is greyed out while its menu is open; its shortcut keeps working the rest of the
+    // time (the command checks again when it runs).
+    // Hovering a greyed-out command says why it can't run now (the owner's request, 2026-11-26).
+    connect(m, &QMenu::aboutToShow, this, [this] {
+        for (auto& c : m_commands) {
+            const bool on = c->isEnabled();
+            c->action->setEnabled(on);
+            c->action->setToolTip(on ? QString() : whyUnavailable(c->id));
+        }
+        syncChecks();
+    });
+    connect(m, &QMenu::aboutToHide, this, [this] {
+        for (auto& c : m_commands) {
+            c->action->setEnabled(true);
+            c->action->setToolTip(QString());
+        }
+    });
+    m->setProperty("commandMenu", true);   // a right-click on one of its commands: its shortcut's menu (eventFilter)
+}
+
+void MainWindow::rebuildMenus()
+{
+    buildMenus();
+    syncChecks();
+    if (m_settingsDialog) m_settingsDialog->reloadShortcuts();   // its list is grouped as the menus are
+}
+
 void MainWindow::buildMenus()
 {
     QMenuBar* bar = menuBar();
     bar->setNativeMenuBar(false);
-    auto add = [this](QMenu* m, const char* id) {
-        if (Command* c = command(QString::fromLatin1(id))) m->addAction(c->action);
-    };
-    // A command that can't run now is greyed out while its menu is open; its shortcut keeps working the rest of the
-    // time (the command checks again when it runs).
-    // Hovering a greyed-out command says why it can't run now (the owner's request, 2026-11-26).
-    auto watch = [this](QMenu* m) {
-        connect(m, &QMenu::aboutToShow, this, [this] {
-            for (auto& c : m_commands) {
-                const bool on = c->isEnabled();
-                c->action->setEnabled(on);
-                c->action->setToolTip(on ? QString() : whyUnavailable(c->id));
+    // Again after another layout was chosen: the menus made before go.
+    bar->clear();
+    for (QMenu* old : bar->findChildren<QMenu*>(QString(), Qt::FindDirectChildrenOnly)) old->deleteLater();
+    m_themeMenu = nullptr;
+    for (auto& c : m_commands) {
+        c->group.clear();
+        c->order = 0;
+    }
+    int order = 0;
+    for (const MenuSpec& spec : menuLayout()) {
+        QMenu* top = bar->addMenu(spec.title);
+        top->setProperty("testId", spec.testId);
+        watchMenu(top);
+        const QString topName = QString(spec.title).remove(QLatin1Char('&'));
+        QMenu* into = top;
+        QString group = topName;
+        for (const QString& entry : spec.entries) {
+            if (entry == QLatin1String("-")) {
+                into->addSeparator();
+            } else if (entry.startsWith(QLatin1Char('>'))) {
+                // A submenu, one level only: its title and test id.
+                const QString title = entry.mid(1).section(QLatin1Char('|'), 0, 0);
+                into = top->addMenu(title);
+                into->setProperty("testId", entry.section(QLatin1Char('|'), 1).toLatin1().constData());
+                watchMenu(into);
+                group = topName + QStringLiteral(" ▸ ") + title;
+            } else if (entry == QLatin1String("<")) {
+                into = top;
+                group = topName;
+            } else if (entry == QLatin1String("@theme")) {
+                m_themeMenu = top->addMenu(tr("Theme"));
+                m_themeMenu->setProperty("testId", "menuTheme");
+                connect(m_themeMenu, &QMenu::aboutToShow, this, &MainWindow::fillThemeMenu);
+                // Pointing at a theme previews it on the window; leaving the menu without choosing puts the saved one back.
+                connect(m_themeMenu, &QMenu::aboutToHide, this, [this] { previewTheme(QString()); });
+                m_themeMenu->setProperty("commandMenu", true);
+                if (Command* c = command(QStringLiteral("themes"))) {
+                    c->group = topName + QStringLiteral(" ▸ ") + tr("Theme");
+                    c->order = ++order;
+                }
+            } else if (Command* c = command(entry)) {
+                into->addAction(c->action);
+                c->group = group;
+                c->order = ++order;
             }
-            syncChecks();
-        });
-        connect(m, &QMenu::aboutToHide, this, [this] {
-            for (auto& c : m_commands) {
-                c->action->setEnabled(true);
-                c->action->setToolTip(QString());
-            }
-        });
-    };
+        }
+    }
+    // The commands in no menu (the command list and their keys still run them).
+    for (auto& c : m_commands)
+        if (c->group.isEmpty()) {
+            c->group = tr("Other");
+            c->order = ++order;
+        }
+}
 
-    QMenu* file = bar->addMenu(tr("&File"));
-    file->setProperty("testId", "menuFile");
-    add(file, "open");
-    add(file, "add-books");
-    add(file, "add-folder");
-    add(file, "new-collection");
-    add(file, "import-kindle");
-    add(file, "recently-deleted");
-    file->addSeparator();
-    add(file, "library");
-    file->addSeparator();
-    add(file, "quit");
-    watch(file);
+QString MainWindow::changeShortcut(const QString& id, const QKeySequence& keys)
+{
+    // As Settings > Keyboard Shortcuts does it (the same check for keys taken, the same place they are kept).
+    ensureSettingsDialog();
+    const QString error = m_settingsDialog->setShortcut(id, keys);
+    if (error.isEmpty()) {
+        applyShortcuts();
+        saveSettingsSoon();
+        m_settingsDialog->reloadShortcuts();
+    }
+    return error;
+}
 
-    QMenu* view = bar->addMenu(tr("&View"));
-    view->setProperty("testId", "menuView");
-    add(view, "contents");
-    add(view, "notebook");
-    add(view, "bilingual");
-    add(view, "practice-width");
-    add(view, "pages-right-to-left");
-    view->addSeparator();
-    add(view, "larger");
-    add(view, "smaller");
-    add(view, "default-size");
-    QMenu* margins = view->addMenu(tr("Margins"));
-    margins->setProperty("testId", "menuMargins");
-    add(margins, "wider-margins");
-    add(margins, "narrower-margins");
-    add(margins, "default-margins");
-    QMenu* columns = view->addMenu(tr("Columns"));
-    add(columns, "columns-one");
-    add(columns, "columns-two");
-    add(columns, "columns-auto");
-    view->addSeparator();
-    add(view, "library-grid");
-    add(view, "library-list");
-    view->addSeparator();
-    add(view, "fullscreen");
-    watch(view);
+QMenu* MainWindow::shortcutMenu(Command* c, QWidget* parent)
+{
+    auto* menu = new QMenu(parent);
+    menu->setProperty("testId", "shortcutMenu");
+    const QString keys = c->action->shortcut().toString(QKeySequence::NativeText);
+    QAction* change = menu->addAction(keys.isEmpty() ? tr("Set Shortcut…") : tr("Change Shortcut (%1)…").arg(keys));
+    change->setProperty("testId", "shortcutChange");
+    connect(change, &QAction::triggered, this, [this, c] {
+        // After the menus are gone (they close on the click).
+        QTimer::singleShot(0, this, [this, c] { askShortcut(c); });
+    });
+    QAction* remove = menu->addAction(tr("Remove Shortcut"));
+    remove->setProperty("testId", "shortcutRemove");
+    remove->setEnabled(!c->action->shortcut().isEmpty());
+    connect(remove, &QAction::triggered, this, [this, c] { changeShortcut(c->id, QKeySequence()); });
+    QAction* reset = menu->addAction(c->defaultShortcut.isEmpty()
+                                         ? tr("Reset to Default (None)")
+                                         : tr("Reset to Default (%1)").arg(c->defaultShortcut.toString(QKeySequence::NativeText)));
+    reset->setProperty("testId", "shortcutReset");
+    reset->setEnabled(c->action->shortcut() != c->defaultShortcut);
+    connect(reset, &QAction::triggered, this, [this, c] { changeShortcut(c->id, c->defaultShortcut); });
+    menu->addSeparator();
+    QAction* all = menu->addAction(tr("All Keyboard Shortcuts…"));
+    all->setProperty("testId", "shortcutAll");
+    connect(all, &QAction::triggered, this, [this] {
+        QTimer::singleShot(0, this, [this] { showSettings(SettingsDialog::ShortcutsTab); });
+    });
+    return menu;
+}
 
-    QMenu* go = bar->addMenu(tr("&Go"));
-    go->setProperty("testId", "menuGo");
-    add(go, "goto");
-    add(go, "back");
-    go->addSeparator();
-    add(go, "next-chapter");
-    add(go, "previous-chapter");
-    add(go, "book-start");
-    go->addSeparator();
-    add(go, "search-book");
-    add(go, "search-library");
-    add(go, "bookmark");
-    add(go, "latest-bookmark");
-    go->addSeparator();
-    add(go, "practice");
-    add(go, "statistics");
-    add(go, "word-list");
-    watch(go);
-
-    QMenu* settings = bar->addMenu(tr("&Settings"));
-    settings->setProperty("testId", "menuSettings");
-    add(settings, "appearance");
-    QMenu* translation = settings->addMenu(tr("Translation"));
-    translation->setProperty("testId", "menuTranslation");
-    add(translation, "translate-on-select");
-    translation->addSeparator();
-    add(translation, "use-gemini");
-    add(translation, "gemini-explain-only");
-    add(translation, "use-lm-studio");
-    add(translation, "use-dictionary");
-    add(translation, "use-offline-translator");
-    translation->addSeparator();
-    add(translation, "book-offline");
-    translation->addSeparator();
-    add(translation, "translation-settings");
-    watch(translation);
-    m_themeMenu = settings->addMenu(tr("Theme"));
-    m_themeMenu->setProperty("testId", "menuTheme");
-    connect(m_themeMenu, &QMenu::aboutToShow, this, &MainWindow::fillThemeMenu);
-    // Pointing at a theme previews it on the window; leaving the menu without choosing puts the saved one back.
-    connect(m_themeMenu, &QMenu::aboutToHide, this, [this] { previewTheme(QString()); });
-    // The Settings window's tabs, in its order (General, Translation's quick switches above, Audio, Keyboard
-    // Shortcuts). Change App Data Folder is in General.
-    settings->addSeparator();
-    add(settings, "settings");
-    add(settings, "audio-settings");
-    add(settings, "keyboard-shortcuts");
-    watch(settings);
-
-    QMenu* help = bar->addMenu(tr("&Help"));
-    help->setProperty("testId", "menuHelp");
-    add(help, "getting-started");
-    add(help, "commands");
-    help->addSeparator();
-    add(help, "about");
-    watch(help);
+void MainWindow::askShortcut(Command* c)
+{
+    if (!m_interactive) {
+        // Tests: the keys set for them, never a window.
+        m_lastError = changeShortcut(c->id, m_testShortcut);
+        return;
+    }
+    QDialog d(this);
+    d.setWindowTitle(tr("Change Shortcut"));
+    auto* lay = new QVBoxLayout(&d);
+    lay->setSpacing(10);
+    auto* what = new QLabel(tr("Press the new keys for %1.").arg(QString(c->label).remove(QStringLiteral("…"))));
+    what->setWordWrap(true);
+    lay->addWidget(what);
+    auto* edit = new QKeySequenceEdit(c->action->shortcut());
+    edit->setMaximumSequenceLength(1);
+    edit->setClearButtonEnabled(true);
+    if (auto* box = edit->findChild<QLineEdit*>()) box->setPlaceholderText(tr("Press a Shortcut"));
+    lay->addWidget(edit);
+    auto* error = new QLabel;
+    error->setWordWrap(true);
+    error->setObjectName(QStringLiteral("Muted"));
+    error->hide();
+    lay->addWidget(error);
+    auto* buttons = new QHBoxLayout;
+    buttons->addStretch(1);
+    auto* ok = new QPushButton(tr("OK"));
+    ok->setObjectName(QStringLiteral("Primary"));
+    auto* cancel = new QPushButton(tr("Cancel"));
+    buttons->addWidget(ok);
+    buttons->addWidget(cancel);
+    lay->addLayout(buttons);
+    connect(cancel, &QPushButton::clicked, &d, &QDialog::reject);
+    connect(ok, &QPushButton::clicked, &d, [&] {
+        // Taken by another command: it says which, and the window stays for other keys.
+        const QString problem = changeShortcut(c->id, edit->keySequence());
+        if (problem.isEmpty()) {
+            d.accept();
+            return;
+        }
+        error->setText(problem);
+        error->show();
+    });
+    edit->setFocus();
+    d.exec();
 }
 
 void MainWindow::fillThemeMenu()
@@ -821,7 +983,8 @@ void MainWindow::applyShortcuts()
             if (o.section(QLatin1Char('='), 0, 0) == c->id) c->mouse = o.section(QLatin1Char('='), 1);
         QList<QKeySequence> all;
         if (!keys.isEmpty()) all << keys;
-        if (!changed) all << extra.value(c->id);
+        c->alsoKeys = changed ? QList<QKeySequence>() : extra.value(c->id);   // listed with it in Keyboard Shortcuts
+        all << c->alsoKeys;
         c->action->setShortcuts(all);
     }
 }
@@ -1360,7 +1523,7 @@ void MainWindow::onSynced(const core::sync::MergeResult& r)
     m_reader->refreshAnnotations();
     // A place further on, read on another device since this computer read: offered, not jumped to.
     const core::sync::PlaceChoice place = core::sync::placeToOpen(m_library, id);
-    if (!place.found || place.openDevice.isEmpty()) return;
+    if (!place.found || place.openDevice.isEmpty() || !place.news) return;   // only what another device read since
     m_reader->offerSyncedPosition(place.open, place.openDevice);
 }
 

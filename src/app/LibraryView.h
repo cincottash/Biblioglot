@@ -65,12 +65,22 @@ public:
     void setFilter(const QString& key);
     QString filter() const { return m_filter; }
     void setSearch(const QString& text);
+    QString searchText() const;                      // what is typed in the title search (Search All Books starts with it)
     void setSort(const QString& key);                // recent, title, author, language, progress, added, custom
     void setSortReversed(bool reversed);             // the other way round (Z to A, oldest first...)
     // The Custom sort (the owner's request, 2026-12-09): books dragged in the covers or the list go in front of the book
     // dropped on (after it, on its right or lower half), and the sort becomes Custom with every other book where it was.
     // Reset Order (beside Sort while Custom shows) asks, forgets the order and goes back to Recently Read.
     void moveBooks(const QList<int>& ids, int anchor, bool after);
+    void dragStarted(const QList<int>& ids);   // these books left for the pointer: an outline where they would land
+    void dragEnded();                          // a drag of books is over: an order only previewed goes back
+    bool isPreviewingOrder() const { return m_previewing; }
+    // The books that change places slide there (LibrarySlides, as Red Dawn's cards): how many are on their way, their
+    // pictures, and whether a book is drawn as the outline of the place it would land in (tests).
+    int slidesRunning() const;
+    QList<QWidget*> slidePictures() const;
+    void setSlideMsForTests(int ms);
+    bool showsDropSpot(int bookId) const;
     bool resetOrder();                               // false when not done (answered No)
     QPushButton* resetOrderButton() const { return m_resetOrder; }
     QWidget* dropLine() const { return m_dropLine; }   // where a dragged book would go (tests)
@@ -133,6 +143,20 @@ private:
     class QTimer* m_dragScroll = nullptr;
     class QAbstractItemView* m_dragView = nullptr;
     QPoint m_dragAt;
+    // Books dragged to another place move there at once, the others making room, before the button is let go (the
+    // owner's request, 2026-12-13: "they move in real time even though I haven't let go"). The order as it was is kept
+    // until the drop, and put back when the drag leaves or is given up.
+    void previewMove(const QList<int>& ids, int anchor, bool after);
+    void endOrderPreview(bool keep);
+    bool m_previewing = false;
+    bool m_dragging = false;   // a drag begun in this library is under way
+    class LibrarySlides* m_slides = nullptr;
+    class QAbstractItemView* shownView() const;
+    QStringList m_orderBefore;
+    QString m_sortBefore;
+    bool m_reversedBefore = false;
+    int m_previewAnchor = 0;
+    bool m_previewAfter = false;
 
     core::Library* m_library;
     Settings& m_settings;
@@ -146,11 +170,9 @@ private:
 
     QLineEdit* m_search;
     QPushButton* m_add;
-    QPushButton* m_practice = nullptr;   // at the bottom of the left column
-    class QLabel* m_practiceCountLabel = nullptr;
+    QPushButton* m_practice = nullptr;   // at the top right, beside the search (the bottom left until 2026-12-13)
     void updatePracticeCount();
     std::function<int()> m_practiceCount;
-    QPushButton* m_searchInside;
     class QToolButton* m_latestBookmark;
     QPushButton* m_notKept;
     QListWidget* m_filters;

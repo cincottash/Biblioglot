@@ -816,17 +816,22 @@ void MobileApp::onSynced(const core::sync::MergeResult& r)
     emit annotationsChanged();
     // A place further on, read on another device since this phone read: offered, not jumped to.
     const core::sync::PlaceChoice place = core::sync::placeToOpen(m_library.get(), m_bookId);
-    if (!place.found || place.openDevice.isEmpty()) return;
+    if (!place.found || place.openDevice.isEmpty() || !place.news) return;   // only what another device read since
     core::Position at = place.open.position;
     if (!place.open.cfi.isEmpty()) m_engine->positionForCfi(place.open.cfi, &at);
     const core::Book* book = m_engine->book();
-    if (!book || at.spine < 0 || at.spine >= int(book->spine.size()) || at < m_position) return;
+    if (!book || at.spine < 0 || at.spine >= int(book->spine.size())) return;
+    // Already there (the place is on the screen showing) or behind it: nothing to do. The screen decides, not the page
+    // number or a distance: a computer's screen holds several of the phone's (the owner's report, 2026-12-13).
+    const core::Position a = m_screenStart.spine >= 0 ? m_screenStart : m_position;
+    const core::Position e = m_screenStart.spine >= 0 ? m_screenEnd : m_position;
+    if (at < a) return;
+    if (at.spine == a.spine && (at.offset - a.offset < 200 || (e.spine == a.spine && at.offset < e.offset))) return;
     const auto ix = m_engine->index();
     const QString page = ix ? ix->pageLabel(at) : QString();
-    if (at.spine == m_position.spine && (qAbs(at.offset - m_position.offset) < 200 || (ix && page == ix->pageLabel(m_position)))) return;
     const QString device = place.openDevice;
     // Offered once while the book is open (the owner's report, 2026-11-30: it "asks me continuously").
-    const QString offered = page.isEmpty() ? QStringLiteral("%1:%2").arg(at.spine).arg(at.offset / 200) : page;
+    const QString offered = QStringLiteral("%1:%2").arg(at.spine).arg(at.offset);
     if (offered == m_syncedOffered) return;
     m_syncedOffered = offered;
     if (!m_movedSinceOpen) {
@@ -1803,6 +1808,8 @@ void MobileApp::onOpened()
     m_pendingWord = {};
     m_position = m_start;
     m_savedAt = m_start;   // the place it opened at: not saved again until the reader moves (Sync)
+    m_readTo = {-1, 0};
+    m_didSomethingHere = false;
     m_screenStart = m_screenEnd = {-1, 0};
     m_readingMark = readingNow();
     m_pendingReadMs = 0;
@@ -1912,6 +1919,10 @@ void MobileApp::pageMoved(QObject* object)
                   m_screenEnd.spine == m_screenStart.spine ? qMax(0, m_screenEnd.offset - m_screenStart.offset) : 0);
     if (page->lastMoveWasTurn() && before < page->position()) ++m_turnsHere;   // reading here
     if (page->lastMoveWasTurn() && before != page->position()) m_movedSinceOpen = true;
+    if (before != page->position()) {
+        m_readTo = {-1, 0};   // how far the reading got was the last screen's
+        m_didSomethingHere = false;
+    }
     m_position = page->position();
     m_screenStart = page->screenStart();
     m_screenEnd = page->screenEnd();
@@ -1974,29 +1985,70 @@ void MobileApp::setAppActive(bool active)
         flushReading();
         m_readingMark = 0;
         savePosition();
-        m_awaySince.start();
+        // Since it first left: Android reports leaving in steps (inactive, then suspended), each of which comes here.
+        if (!m_awaySince) m_awaySince = QDateTime::currentMSecsSinceEpoch();
     } else if (m_bookId) {
         m_readingMark = readingNow();
         // Back after a while (the book left open): as if opened again, a later place read elsewhere meanwhile moves the
         // book there when the sync brings it (the owner's report, 2026-12-04).
-        if (m_awaySince.isValid() && m_awaySince.elapsed() >= m_awayMs) {
+        if (m_awaySince && QDateTime::currentMSecsSinceEpoch() - m_awaySince >= m_awayMs) {
             m_movedSinceOpen = false;
             m_syncedOffered.clear();
         }
     }
-    if (active) m_awaySince.invalidate();
+    if (active) m_awaySince = 0;
     // Sync: what was read elsewhere arrives when the app comes back; what was read here leaves when it goes.
     syncIfAutomatic();
 }
 
-void MobileApp::readHere()
+bool MobileApp::readFurther(const core::Position& at)
+{
+    // On the screen shown, and further down it than the reading got so far.
+    const core::Position a = m_screenStart, e = m_screenEnd;
+    if (at.spine < 0 || a.spine < 0 || at.spine != a.spine || !(a < at) || (e.spine == a.spine && at.offset >= e.offset)) return false;
+    if (m_readTo.spine == at.spine && !(m_readTo < at)) return false;
+    m_readTo = at;
+    return true;
+}
+
+void MobileApp::readHere(const core::Position& at)
 {
     // A highlight, note or bookmark made on the page shown: it is being read, also before a page is turned (as on the
     // desktop; the owner's report, 2026-12-05). Saved again now as the place read, though still on the screen.
-    if (!m_bookId || m_turnsHere >= kTurnsToRead) return;
+    // Anything done with the page's words counts (the owner's rule, 2026-12-13: a word selected is "an indication
+    // that I'm actually reading that page"): selected, looked up, highlighted, a note or a bookmark.
+    if (!m_bookId) return;
+    m_didSomethingHere = true;
+    const bool further = readFurther(at);
+    if (m_turnsHere >= kTurnsToRead && !further) return;
     m_turnsHere = kTurnsToRead;
     m_savedAt = {-1, 0};
     m_saveTimer.start();
+}
+
+bool MobileApp::wouldAskToLeaveBookmark() const
+{
+    // Leaving the book on a page nothing was done on and that has no bookmark (the owner's request, 2026-12-13; as on
+    // the desktop, ReaderView::wouldAskToLeaveBookmark). Not on the page the book opened at.
+    if (!m_settings.askBookmarkOnClose || !m_notes || !m_bookId || !m_engine->isOpen() || m_didSomethingHere) return false;
+    const core::Position a = m_screenStart.spine >= 0 ? m_screenStart : m_position;
+    const int last = m_screenEnd.spine == a.spine && m_screenEnd.offset > a.offset ? m_screenEnd.offset - 1 : a.offset;
+    if (m_start.spine == a.spine && m_start.offset >= a.offset && m_start.offset <= last) return false;
+    for (const core::Annotation& n : m_notes->inChapter(m_bookId, a.spine))
+        if (n.kind == core::Annotation::Bookmark && n.start >= a.offset && n.start <= last) return false;
+    return true;
+}
+
+QString MobileApp::leaveBookmarkText() const
+{
+    const auto ix = m_engine->index();
+    const QString page = ix && m_bookId ? ix->pageLabel(m_position) : QString();
+    return page.isEmpty() ? tr("Leave a bookmark on this page?") : tr("Leave a bookmark on this page (page %1)?").arg(page);
+}
+
+void MobileApp::leaveBookmark()
+{
+    if (wouldAskToLeaveBookmark()) toggleBookmark();   // the page's own (and the place read: readHere)
 }
 
 void MobileApp::savePosition()
@@ -2008,14 +2060,22 @@ void MobileApp::savePosition()
     const bool stillShowing = m_savedAt.spine >= 0 && m_savedAt.spine == m_screenStart.spine && m_savedAt.offset >= m_screenStart.offset &&
                               (m_screenEnd.spine != m_screenStart.spine || m_savedAt.offset < m_screenEnd.offset);
     if (stillShowing) return;
-    m_savedAt = m_position;
+    // The page not drawn yet (the book just opened, a sync starting at once) and nothing moved: the place it opened
+    // at isn't saved again. Saved, it counted as read now, without its page number (found in the owner's library,
+    // 2026-12-13: the phone's place of the day before, stamped again when the book was opened).
+    if (m_screenStart.spine < 0 && m_savedAt.spine >= 0 && m_savedAt == m_position) return;
     core::SavedPosition s;
     s.position = m_position;
+    // Read further down this screen (a highlight, look-up or bookmark made there): that point is the place.
+    if (m_readTo.spine >= 0 && m_readTo.spine == m_screenStart.spine && m_screenStart < m_readTo &&
+        (m_screenEnd.spine != m_screenStart.spine || m_readTo.offset < m_screenEnd.offset))
+        s.position = m_readTo;
+    m_savedAt = s.position;
     s.read = m_turnsHere >= kTurnsToRead;   // a place only jumped to stays on this phone
-    s.cfi = m_engine->cfiFor(m_position);
+    s.cfi = m_engine->cfiFor(s.position);
     if (const auto ix = m_engine->index()) {
-        s.progress = ix->fraction(m_position);
-        s.pageLabel = ix->pageLabel(m_position);
+        s.progress = ix->fraction(s.position);
+        s.pageLabel = ix->pageLabel(s.position);
         s.pageCount = ix->lastPageLabel();
     }
     m_library->savePosition(m_bookId, s);
@@ -2047,6 +2107,7 @@ void MobileApp::lookUp(QObject* object)
     if (r.sentence.size() > 600 || r.sentence == r.text) r.sentence.clear();
     r.from = languageCode();
     m_asked = {page->selectionSpine(), page->selectionStart(), page->selectionEnd(), r.sentence.isEmpty() ? r.text : r.sentence};
+    readHere({page->selectionSpine(), page->selectionStart()});   // read up to this word
     m_lookup = QVariantMap{{QStringLiteral("text"), text}, {QStringLiteral("loading"), true}, {QStringLiteral("isWord"), r.isWord()}};
     emit lookupChanged();
     m_lastRequest = r;
@@ -3291,6 +3352,7 @@ QVariantMap MobileApp::options() const
             {QStringLiteral("defineInContext"), s.defineInContext},
             {QStringLiteral("practiceTyped"), s.practiceTyped},
             {QStringLiteral("tapSelectsWord"), s.tapSelectsWord},
+            {QStringLiteral("askBookmarkOnClose"), s.askBookmarkOnClose},
             {QStringLiteral("lookupSheetPct"), s.lookupSheetPct},
             {QStringLiteral("cardSheetPct"), s.cardSheetPct},
             {QStringLiteral("practiceDockPct"), s.practiceDockPct},
@@ -3502,6 +3564,7 @@ void MobileApp::setOption(const QString& key, const QVariant& value)
     else if (key == QLatin1String("speechVolume")) s.speechVolumePct = qBound(0, value.toInt(), 100);
     else if (key == QLatin1String("practiceTyped")) s.practiceTyped = value.toBool();
     else if (key == QLatin1String("tapSelectsWord")) s.tapSelectsWord = value.toBool();
+    else if (key == QLatin1String("askBookmarkOnClose")) s.askBookmarkOnClose = value.toBool();
     else if (key == QLatin1String("lookupSheetPct")) s.lookupSheetPct = value.toInt() <= 0 ? 0 : qBound(20, value.toInt(), 92);
     else if (key == QLatin1String("cardSheetPct")) s.cardSheetPct = value.toInt() <= 0 ? 0 : qBound(20, value.toInt(), 92);
     else if (key == QLatin1String("practiceDockPct")) s.practiceDockPct = qBound(20, value.toInt(), 80);
@@ -4075,7 +4138,7 @@ int MobileApp::highlight(QObject* object, const QString& color)
         saveSettings();
         emit highlightColorsChanged();
     }
-    if (c.id) readHere();
+    if (c.id) readHere({spine, page->selectionStart()});
     page->clearSelection();
     emit annotationsChanged();
     // Felt when it's done (the finger covers the words): a highlight made or recolored; none when one was taken away.
@@ -4110,7 +4173,7 @@ int MobileApp::setNote(QObject* object, const QString& note)
     core::Annotation a = m_notes->get(id);
     a.note = note.trimmed();
     m_notes->update(a);
-    readHere();
+    readHere({a.spine, a.start});
     page->clearSelection();
     emit annotationsChanged();
     return id;
@@ -4258,7 +4321,7 @@ void MobileApp::toggleWordBookmark(QObject* object)
         if (const auto ix = m_engine->index()) b.pageLabel = ix->pageLabel({spine, from});
         b.chapter = chapterTitleAt({spine, from});
         newId = m_notes->add(b);
-        if (newId) readHere();
+        if (newId) readHere({spine, from});
     }
     page->clearSelection();
     emit annotationsChanged();

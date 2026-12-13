@@ -51,6 +51,7 @@
 #include <QLabel>
 #include <QJsonObject>
 #include <QApplication>
+#include <QCheckBox>
 #include <QClipboard>
 #include <QFileDialog>
 #include <QLocale>
@@ -567,6 +568,8 @@ ReaderView::ReaderView(core::BookEngine* engine, core::Library* library, Setting
         int letters = 0;
         for (const QChar c : t)
             if (c.isLetter()) ++letters;
+        // A word or passage selected: this page is being read, up to there (also when nothing more is done with it).
+        if (letters >= 2) readHere({m_pages->selectionSpine(), m_pages->selectionStart()});
         if (m_settings.translateOnSelect && letters >= 2) translateSelection();
     });
     connect(m_pages, &PageView::selectionMenuRequested, this, [this](const QPoint& at) {
@@ -751,6 +754,8 @@ void ReaderView::showBook(int bookId, const core::Position& start)
     m_pages->setRightToLeft(pagesRightToLeft());
     m_lastShown = start;
     m_savedAt = start;   // the place it opened at: not saved again until the reader moves
+    m_readTo = {-1, 0};
+    m_didSomethingHere = false;
     m_openedAt = start;
     m_movedSinceOpen = false;
     m_turnsHere = kTurnsToRead;   // opened where it was read: reading on from there
@@ -764,6 +769,7 @@ void ReaderView::showBook(int bookId, const core::Position& start)
 void ReaderView::closeBook()
 {
     if (m_bookId) {
+        askToLeaveBookmark();   // on a page nothing was done on (asked first: its bookmark is saved with the place)
         creditReading(false, 0);
         savePosition();   // writes the reading time too
     }
@@ -904,6 +910,8 @@ void ReaderView::onPositionChanged(const core::Position& p, bool byTurn)
     if (p != m_lastShown) {
         m_translate->hide();
         m_dictCard->hide();
+        m_readTo = {-1, 0};   // how far the reading got was the last screen's
+        m_didSomethingHere = false;
     }
     // Learn the reading speed from forward page turns at a plausible pace.
     if (byTurn && m_lastShown < p && m_lastScreenChars > 200) {
@@ -967,6 +975,8 @@ void ReaderView::savePosition()
     if (stillShowing) return;
     core::SavedPosition s;
     s.position = m_pages->position();
+    // Read further down this screen (a highlight, look-up or bookmark made there): that point is the place.
+    if (m_readTo.spine == a.spine && a < m_readTo && (e.spine != a.spine || m_readTo.offset < e.offset)) s.position = m_readTo;
     s.read = m_turnsHere >= kTurnsToRead;   // a place only jumped to stays on this computer
     m_savedAt = s.position;
     s.cfi = m_engine->cfiFor(s.position);
@@ -987,15 +997,86 @@ void ReaderView::cameBack()
     m_syncOffered.clear();
 }
 
-void ReaderView::readHere()
+bool ReaderView::readFurther(const core::Position& at)
+{
+    // On the screen shown, and further down it than the reading got so far.
+    const core::Position a = m_pages->screenStart(), e = m_pages->screenEnd();
+    if (at.spine < 0 || at.spine != a.spine || !(a < at) || (e.spine == a.spine && at.offset >= e.offset)) return false;
+    if (m_readTo.spine == at.spine && !(m_readTo < at)) return false;
+    m_readTo = at;
+    return true;
+}
+
+void ReaderView::readHere(const core::Position& at)
 {
     // A highlight, note or bookmark made on the page shown: it is being read, also before a page is turned (a learner
     // can spend minutes on one page; the owner's report, 2026-12-05: a bookmark left on a page jumped to never reached
     // the phone). Saved again now as the place read, though still on the screen.
-    if (!m_bookId || m_turnsHere >= kTurnsToRead) return;
+    if (!m_bookId) return;
+    m_didSomethingHere = true;
+    const bool further = readFurther(at);
+    if (m_turnsHere >= kTurnsToRead && !further) return;
     m_turnsHere = kTurnsToRead;
     m_savedAt = {-1, 0};
     m_saveTimer.start();
+}
+
+bool ReaderView::wouldAskToLeaveBookmark() const
+{
+    if (!m_settings.askBookmarkOnClose || !m_notes || !m_bookId || !m_engine->isOpen() || m_didSomethingHere) return false;
+    const core::Position a = m_pages->screenStart(), e = m_pages->screenEnd();
+    const int last = e.spine == a.spine ? qMax(a.offset, e.offset - 1) : a.offset;
+    // The page the book opened at (nothing turned): it says nothing new.
+    if (m_openedAt.spine == a.spine && m_openedAt.offset >= a.offset && m_openedAt.offset <= last) return false;
+    // A bookmark on the page already (on the page or on one of its words).
+    for (const core::Annotation& n : m_notes->inChapter(m_bookId, a.spine))
+        if (n.kind == core::Annotation::Bookmark && n.start >= a.offset && n.start <= last) return false;
+    return true;
+}
+
+QMessageBox* ReaderView::leaveBookmarkQuestion()
+{
+    auto* box = new QMessageBox(this);
+    box->setWindowTitle(tr("Leave a Bookmark"));
+    box->setIcon(QMessageBox::Question);
+    const auto ix = m_engine->index();
+    const QString page = ix ? ix->pageLabel(m_pages->screenStart()) : QString();
+    box->setText(page.isEmpty() ? tr("Leave a bookmark on this page?") : tr("Leave a bookmark on this page (page %1)?").arg(page));
+    box->setInformativeText(tr("Nothing was selected, looked up or marked on it. A bookmark makes it the place to come back to, here "
+                               "and on your other devices."));
+    QPushButton* leave = box->addButton(tr("Leave Bookmark"), QMessageBox::AcceptRole);
+    leave->setProperty("testId", "leaveBookmarkYes");
+    QPushButton* none = box->addButton(tr("No Bookmark"), QMessageBox::RejectRole);
+    none->setProperty("testId", "leaveBookmarkNo");
+    auto* never = new QCheckBox(tr("Don't Ask Again"));
+    never->setProperty("testId", "leaveBookmarkNever");
+    never->setToolTip(tr("Settings > Reading turns the question on again."));
+    box->setCheckBox(never);
+    box->setDefaultButton(leave);
+    box->setEscapeButton(none);
+    return box;
+}
+
+void ReaderView::askToLeaveBookmark()
+{
+    if (!wouldAskToLeaveBookmark()) return;
+    LeaveChoice choice = LeaveChoice::NoBookmark;
+    if (m_leaveAnswerForTests) {
+        ++m_leaveQuestions;
+        choice = m_leaveAnswerForTests();
+    } else if (m_interactive) {
+        ++m_leaveQuestions;
+        std::unique_ptr<QMessageBox> box(leaveBookmarkQuestion());
+        box->exec();
+        if (box->clickedButton() && box->clickedButton()->property("testId").toString() == QLatin1String("leaveBookmarkYes")) choice = LeaveChoice::Bookmark;
+        if (box->checkBox() && box->checkBox()->isChecked()) {
+            m_settings.askBookmarkOnClose = false;
+            emit appearanceChanged();   // the settings file needs saving
+        }
+    } else {
+        return;
+    }
+    if (choice == LeaveChoice::Bookmark) toggleBookmark();   // the page's own (and the place read: readHere)
 }
 
 void ReaderView::savePendingPlace()
@@ -1072,16 +1153,16 @@ void ReaderView::offerSyncedPosition(const core::SavedPosition& p, const QString
     if (!p.cfi.isEmpty()) m_engine->positionForCfi(p.cfi, &at);
     const core::Book* book = m_engine->book();
     if (!book || at.spine < 0 || at.spine >= int(book->spine.size())) return;
-    // Already there (the same page or very near it): nothing to offer.
+    // Already there (the place is on the screen showing): nothing to offer. The screen decides, not the page number or
+    // a distance: the other device's screen may be several of this one's, or a part of it (2026-12-13).
     const auto ix = m_engine->index();
-    const core::Position here = m_pages->position();
+    const core::Position a = m_pages->screenStart(), e = m_pages->screenEnd();
     const QString page = ix ? ix->pageLabel(at) : QString();
-    if (at.spine == here.spine && qAbs(at.offset - here.offset) < 200) return;
-    if (ix && page == ix->pageLabel(here)) return;
-    if (at < here) return;   // behind the page showing: the furthest place read is the one that counts
+    if (at.spine == a.spine && at.offset >= a.offset && (at.offset < e.offset || at.offset - a.offset < 200)) return;
+    if (at < a) return;   // behind the page showing: the furthest place read is the one that counts
     // Offered once (the owner's report, 2026-11-30: it "asks me continuously"): the same place again, at the next sync,
     // isn't offered again while the book is open; a place further on is.
-    const QString offered = page.isEmpty() ? QStringLiteral("%1:%2").arg(at.spine).arg(at.offset / 200) : page;
+    const QString offered = QStringLiteral("%1:%2").arg(at.spine).arg(at.offset);
     if (offered == m_syncOffered) return;
     m_syncOffered = offered;
     if (!m_movedSinceOpen) {
@@ -1284,6 +1365,7 @@ void ReaderView::translateSelection(bool dictionaryFirst)
     m_lookupSpine = m_pages->selectionSpine();
     m_lookupStart = m_pages->selectionStart();
     m_lookupEnd = m_pages->selectionEnd();
+    readHere({m_lookupSpine, m_lookupStart});   // read up to this word
     m_lookupSentence = r.sentence.isEmpty() ? r.text : r.sentence;
     m_lookupKind = core::TranslationRequest::Kind::Lookup;
     m_lookupIsWord = r.isWord();
@@ -1718,6 +1800,9 @@ QMenu* ReaderView::buildSelectionMenu()
         QAction* stop = menu->addAction(tr("Stop Reading Aloud"), this, [this] { stopReadingAloud(); });
         stop->setProperty("testId", "menuStopReadingAloud");
     }
+    // Three groups, a line between them (2026-12-13): understanding the words (above), keeping them (Copy, the note,
+    // the bookmark), and looking them up elsewhere (the searches).
+    menu->addSeparator();
     QAction* copy = menu->addAction(tr("Copy"), this, [this] {
         const QString t = m_pages->selectedText();
         if (!t.isEmpty()) QApplication::clipboard()->setText(t);
@@ -1942,7 +2027,7 @@ int ReaderView::highlightSelection(const QString& color, bool chosen)
     const core::HighlightChange c = core::highlightRange(*m_notes, *m_engine, m_bookId, spine, start, end, color,
                                                          chapterTitleAt({spine, start}), m_pages->selectedText());
     if (c.id && !c.recolored) markHighlightedWord(c.text, spine, c.from, c.to, sentence);
-    if (c.id) readHere();
+    if (c.id) readHere({spine, start});
     // A color used (not one clicked again to take a highlight away) moves to the front of the dots.
     if (c.id && chosen) {
         m_settings.highlightOrder = core::Annotations::usedColor(m_settings.highlightOrder, color);
@@ -2005,7 +2090,8 @@ int ReaderView::addNoteToSelection(const QString& note)
     if (!id) id = highlightSelection(QStringLiteral("yellow"), false);
     if (!id) return 0;
     setNote(id, note);
-    readHere();
+    const core::Annotation noted = m_notes->get(id);
+    readHere({noted.spine, noted.start});
     return id;
 }
 
@@ -2080,7 +2166,7 @@ int ReaderView::toggleWordBookmark()
     if (const auto ix = m_engine->index()) b.pageLabel = ix->pageLabel({spine, from});
     b.chapter = chapterTitleAt({spine, from});
     const int id = m_notes->add(b);
-    if (id) readHere();
+    if (id) readHere({spine, from});
     clearSelectionKeepingPopup();
     refreshAnnotations();
     offerToRemoveEarlierBookmarks(id);
