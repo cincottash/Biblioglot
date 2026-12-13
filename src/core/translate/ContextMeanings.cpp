@@ -82,6 +82,23 @@ void ContextMeanings::runWaiting()
     if (!words.isEmpty()) begin(words, false, true);
 }
 
+void ContextMeanings::writeLog(const QString& line)
+{
+    // One line each: the time, which kind of run, what happened (no key, no sentence: only counts and Google's answers).
+    if (m_logFile.isEmpty()) return;
+    if (QFileInfo(m_logFile).size() > kLogBytes) {
+        // Kept small: the older lines go to <name>.old (one file of them).
+        QFile::remove(m_logFile + QStringLiteral(".old"));
+        QFile::rename(m_logFile, m_logFile + QStringLiteral(".old"));
+    }
+    QFile f(m_logFile);
+    if (!f.open(QIODevice::Append | QIODevice::Text)) return;
+    const char* kind = m_trial ? "trial" : m_auto ? "new words" : "run";
+    f.write(QStringLiteral("%1 %2: %3\n")
+                .arg(QDateTime::currentDateTime().toString(Qt::ISODate), QLatin1String(kind), line)
+                .toUtf8());
+}
+
 QString ContextMeanings::undoFileNow() const
 {
     if (!m_auto) return m_undoFile;
@@ -501,7 +518,11 @@ bool ContextMeanings::begin(QList<Word> words, bool trial, bool automatic)
     }
     if (!q.words.isEmpty()) m_queue << q;
     m_running = true;
-    ++m_runId;
+    ++m_runId;        // answers of a run before are dropped from now on
+    m_onTheWay = 0;   // so they no longer count as on their way
+    m_lastProblem.clear();
+    m_flyingWords.clear();
+    writeLog(QStringLiteral("started: %1 words, %2 sentences, %3 questions").arg(m_totalWords).arg(m_totalSentences).arg(m_queue.size()));
     m_status = automatic ? tr("Defining new words in context…") : tr("Asking Gemini Flash…");
     emit progress();
     askNext();
@@ -525,6 +546,7 @@ void ContextMeanings::end(bool completed, const QString& why)
 {
     m_running = false;
     m_status = why;
+    writeLog(QStringLiteral("ended: ") + why);
     emit progress();
     emit finished(completed, why);
     // New words saved meanwhile: asked after a moment.
@@ -543,7 +565,13 @@ void ContextMeanings::askNext()
                              : m_auto ? tr("New words defined in context: %1.").arg(counted(m_doneWords, "1 word", "%1 words"))
                                       : tr("Done: %1 defined in context, %2.")
                                             .arg(counted(m_doneWords, "1 word", "%1 words"), counted(m_doneSentences, "1 sentence", "%1 sentences"));
-        end(true, m_failedWords > 0 ? done + QLatin1Char(' ') + tr("%1 words got no answer: start again for them.").arg(m_failedWords) : done);
+        // Words without an answer: how many, and the last reason (Google's own words when it gave one).
+        end(true, m_failedWords > 0 ? done + QLatin1Char(' ') +
+                                          (m_lastProblem.isEmpty() ? tr("%1 words got no answer: start again for them.").arg(m_failedWords)
+                                                                   : tr("%1 words got no answer (%2): start again for them.")
+                                                                         .arg(m_failedWords)
+                                                                         .arg(m_lastProblem))
+                                    : done);
     }
 }
 
@@ -561,6 +589,20 @@ void ContextMeanings::send(Question q)
 {
     ++m_onTheWay;
     ++q.tries;
+    if (q.serial == 0) q.serial = ++m_serial;
+    int sentences = 0;
+    QList<int> ids;
+    for (const Word& w : std::as_const(q.words)) {
+        sentences += int(w.sentences.size());
+        ids << w.id;
+    }
+    m_flyingWords.insert(q.serial, ids);
+    writeLog(QStringLiteral("question %1 sent: %2 words, %3 sentences, try %4%5")
+                 .arg(q.serial)
+                 .arg(q.words.size())
+                 .arg(sentences)
+                 .arg(q.tries)
+                 .arg(q.simple ? QStringLiteral(" (without the answer's shape)") : QString()));
     const QString to = languages::readerLanguage();
     QUrl url = m_base;
     url.setPath(QStringLiteral("/v1beta/models/%1:generateContent").arg(QLatin1String(kModel)));
@@ -568,7 +610,7 @@ void ContextMeanings::send(Question q)
     req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
     req.setRawHeader("x-goog-api-key", m_key.toUtf8());
     req.setTransferTimeout(kTimeoutMs);
-    QJsonObject gen{{QStringLiteral("responseMimeType"), QStringLiteral("application/json")}, {QStringLiteral("maxOutputTokens"), 16384}};
+    QJsonObject gen{{QStringLiteral("responseMimeType"), QStringLiteral("application/json")}, {QStringLiteral("maxOutputTokens"), kMaxOutputTokens}};
     if (!q.simple) {
         gen[QStringLiteral("responseJsonSchema")] = answerSchema();
         // A little thinking: the senses are told apart better (the owner wants accuracy; measured 2026-12-10).
@@ -590,8 +632,18 @@ void ContextMeanings::send(Question q)
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         const QJsonObject o = QJsonDocument::fromJson(raw).object();
         const QString message = o.value(QLatin1String("error")).toObject().value(QLatin1String("message")).toString();
-        auto failedAgain = [&](const QString& what) {
+        m_flyingWords.remove(q.serial);
+        // Google's own reason (shortened), for the status line and the log.
+        const QString reason = message.simplified().left(160);
+        writeLog(QStringLiteral("answer to question %1: HTTP %2%3%4")
+                     .arg(q.serial)
+                     .arg(status)
+                     .arg(status == 0 ? QStringLiteral(" (") + reply->errorString() + QLatin1Char(')') : QString())
+                     .arg(reason.isEmpty() ? QString() : QStringLiteral(": ") + reason));
+        auto failedAgain = [&](QString what) {
             // Asked again after a growing pause; after many failures in a row, the run stops (what's done stays).
+            if (!reason.isEmpty() && !what.contains(reason)) what += QStringLiteral(": ") + reason;
+            m_lastProblem = what;
             ++m_failuresInARow;
             if (m_failuresInARow > 8) {
                 m_queue.clear();
@@ -609,22 +661,58 @@ void ContextMeanings::send(Question q)
         }
         if (status == 429) {
             if (raw.contains("PerDay")) {
-                // The free allowance for today is used up: everything waits for midnight Pacific time (new words: with
-                // the ones saved meanwhile).
-                m_queue.prepend(q);
+                const QDateTime at = nextPacificMidnight(QDateTime::currentDateTimeUtc()).addSecs(120);
+                const QString when = QLocale().toString(at.toLocalTime(), QLocale::ShortFormat);
+                // How many questions a day Google allows (its QuotaFailure's quotaValue; about 20 on the free plan,
+                // 2026-12-12).
+                int perDay = 0;
+                for (const QJsonValue& d : o.value(QLatin1String("error")).toObject().value(QLatin1String("details")).toArray())
+                    for (const QJsonValue& v : d.toObject().value(QLatin1String("violations")).toArray())
+                        if (v.toObject().value(QLatin1String("quotaId")).toString().contains(QLatin1String("PerDay")))
+                            perDay = qMax(perDay, v.toObject().value(QLatin1String("quotaValue")).toString().toInt());
+                writeLog(QStringLiteral("  daily limit reached%1").arg(perDay ? QStringLiteral(": %1 questions a day").arg(perDay) : QString()));
+                m_lastProblem = QStringLiteral("HTTP 429: ") + reason;
+                const QString allows = perDay ? tr("Google's free plan allows %1 Gemini Flash questions a day.").arg(perDay)
+                                              : tr("Google's free allowance for Gemini Flash is used up for today.");
+                if (!m_running) {
+                    // Already waiting (a question still on its way when the limit came is refused too): its words wait
+                    // with the others.
+                    if (m_auto)
+                        for (const Word& w : q.words) m_pending.insert(w.id);
+                    return;
+                }
+                if (m_trial) {
+                    // A trial just stops: it never goes on as a run by itself (a run copies the library first and keeps
+                    // an undo list; a trial set up neither: the bug found on 2026-12-12). A question still on its way
+                    // still shows its answer.
+                    m_queue.clear();
+                    end(false, tr("%1 The trial stopped after %2 of %3 words. The allowance renews at %4: try again then.")
+                                   .arg(allows)
+                                   .arg(m_doneWords)
+                                   .arg(m_totalWords)
+                                   .arg(when));
+                    return;
+                }
+                // The allowance for today is used up: everything waits for midnight Pacific time (new words: with the ones
+                // saved meanwhile). A question still on its way keeps its answer (each one counts at about 20 a day).
+                const int left = int(m_queue.size()) + 1;
                 if (m_auto) {
                     for (const Question& waiting : std::as_const(m_queue))
                         for (const Word& w : waiting.words) m_pending.insert(w.id);
-                    m_queue.clear();
+                    for (const Word& w : q.words) m_pending.insert(w.id);
                 }
-                ++m_runId;
-                m_onTheWay = 0;
-                const QDateTime at = nextPacificMidnight(QDateTime::currentDateTimeUtc()).addSecs(120);
+                m_queue.clear();   // a run asks what is left again when it goes on
                 m_resumesAt = at;
                 m_running = false;
-                m_status = tr("Google's free allowance for Gemini Flash is used up for today. It goes on by itself at %1 while "
-                              "Biblioglot is open, or press Start then. What was done is kept.")
-                               .arg(QLocale().toString(at.toLocalTime(), QLocale::ShortFormat));
+                QString days;
+                if (perDay > 0 && !m_auto) {
+                    const QString questions = left == 1 ? tr("1 question") : tr("%1 questions").arg(left);
+                    days = QLatin1Char(' ') + (left <= perDay ? tr("Left: about %1, one more day.").arg(questions)
+                                                              : tr("Left: about %1, about %2 more days.").arg(questions).arg((left + perDay - 1) / perDay));
+                }
+                m_status = tr("%1%2 It goes on by itself at %3 while Biblioglot is open, or press Start then. What was done is kept.")
+                               .arg(allows, days, when);
+                writeLog(QStringLiteral("waiting for the daily allowance until ") + at.toString(Qt::ISODate));
                 m_resume->start(int(qMin<qint64>(QDateTime::currentDateTimeUtc().msecsTo(at), 24LL * 3600 * 1000)));
                 emit progress();
                 emit finished(false, m_status);
@@ -637,7 +725,7 @@ void ContextMeanings::send(Question q)
             return;
         }
         if (status == 500 || status == 502 || status == 503 || status == 504) {
-            failedAgain(QStringLiteral("HTTP %1").arg(status));
+            failedAgain(QStringLiteral("HTTP %1").arg(status));   // Google's reason added ("The model is overloaded")
             return;
         }
         if (status == 401 || status == 403 || raw.contains("API_KEY_INVALID")) {
@@ -654,19 +742,60 @@ void ContextMeanings::send(Question q)
             return;
         }
         QJsonObject answer;
+        QString finish;   // why Google stopped writing ("STOP"; "MAX_TOKENS": cut short)
         if (status == 200) {
             QString text;
-            for (const QJsonValue& p : o.value(QLatin1String("candidates")).toArray().first().toObject().value(QLatin1String("content")).toObject().value(QLatin1String("parts")).toArray())
+            const QJsonObject candidate = o.value(QLatin1String("candidates")).toArray().first().toObject();
+            finish = candidate.value(QLatin1String("finishReason")).toString();
+            for (const QJsonValue& p : candidate.value(QLatin1String("content")).toObject().value(QLatin1String("parts")).toArray())
                 if (!p.toObject().value(QLatin1String("thought")).toBool()) text += p.toObject().value(QLatin1String("text")).toString();
             const int a = text.indexOf(QLatin1Char('{')), b = text.lastIndexOf(QLatin1Char('}'));
             if (a >= 0 && b > a) answer = QJsonDocument::fromJson(text.mid(a, b - a + 1).toUtf8()).object();
+            writeLog(QStringLiteral("  %1 of %2 words answered (finish reason %3, %4 characters)")
+                         .arg(answer.value(QLatin1String("words")).toArray().size())
+                         .arg(q.words.size())
+                         .arg(finish.isEmpty() ? QStringLiteral("none") : finish)
+                         .arg(text.size()));
+        }
+        if (answer.value(QLatin1String("words")).toArray().isEmpty() && finish == QLatin1String("MAX_TOKENS") && q.words.size() > 1) {
+            // Cut short for its length: asked again as two smaller questions (the same one again would be cut short
+            // again, and each question counts against Google's daily allowance).
+            Question first, second;
+            first.simple = second.simple = q.simple;
+            int total = 0, half = 0;
+            for (const Word& w : q.words) total += int(w.sentences.size());
+            for (const Word& w : q.words) {
+                if (first.words.isEmpty() || half + int(w.sentences.size()) <= total / 2) {
+                    first.words << w;
+                    half += int(w.sentences.size());
+                } else {
+                    second.words << w;
+                }
+            }
+            if (second.words.isEmpty()) second.words << first.words.takeLast();
+            writeLog(QStringLiteral("question %1 cut short for its length: asked again as two (%2 and %3 words)")
+                         .arg(q.serial)
+                         .arg(first.words.size())
+                         .arg(second.words.size()));
+            if (m_running) {
+                m_queue.prepend(second);
+                m_queue.prepend(first);
+                askNext();
+            }
+            return;
         }
         if (answer.value(QLatin1String("words")).toArray().isEmpty()) {
             // An unreadable answer (or an error that won't pass): once more, then its words are left for another run.
+            const QString what = status == 200 ? (finish.isEmpty() || finish == QLatin1String("STOP")
+                                                      ? QStringLiteral("unreadable answer")
+                                                      : QStringLiteral("unreadable answer, %1").arg(finish))
+                                               : QStringLiteral("HTTP %1").arg(status);
             if (q.tries < 3) {
-                failedAgain(status == 200 ? QStringLiteral("unreadable answer") : QStringLiteral("HTTP %1").arg(status));
+                failedAgain(what);
                 return;
             }
+            m_lastProblem = reason.isEmpty() ? what : what + QStringLiteral(": ") + reason;
+            writeLog(QStringLiteral("gave up on question %1 (%2 words): %3").arg(q.serial).arg(q.words.size()).arg(m_lastProblem));
             m_failedWords += int(q.words.size());
             m_doneWords += int(q.words.size());
             emit progress();
@@ -720,9 +849,11 @@ void ContextMeanings::answered(const Question& q, const QJsonObject& answer)
         }
         if (!m_words->applyContext(w.id, u, undoFileNow())) ++m_failedWords;
     }
-    m_status = m_trial ? tr("Trying: %1 of %2 words…").arg(m_doneWords).arg(m_totalWords)
-             : m_auto  ? tr("Defining new words in context: %1 of %2…").arg(m_doneWords).arg(m_totalWords)
-                       : tr("Defining in context: %1 of %2 words…").arg(m_doneWords).arg(m_totalWords);
+    // An answer that came after the run stopped for the day keeps its words, and the message about the day stays.
+    if (m_running)
+        m_status = m_trial ? tr("Trying: %1 of %2 words…").arg(m_doneWords).arg(m_totalWords)
+                 : m_auto  ? tr("Defining new words in context: %1 of %2…").arg(m_doneWords).arg(m_totalWords)
+                           : tr("Defining in context: %1 of %2 words…").arg(m_doneWords).arg(m_totalWords);
     emit progress();
 }
 

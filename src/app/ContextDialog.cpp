@@ -116,7 +116,8 @@ void ContextDialog::count()
     for (const auto& w : left) sentences += int(w.sentences.size());
     const int questions = (sentences + core::ContextMeanings::kSentencesPerQuestion - 1) / core::ContextMeanings::kSentencesPerQuestion;
     // About 17 s an answer, two on their way at a time (measured 2026-12-10).
-    const int minutes = qMax(1, (questions * 17 / core::ContextMeanings::kAtOnce + 59) / 60);
+    // About half a second a sentence, two questions on their way at a time (measured 2026-12-10 and 12).
+    const int minutes = qMax(1, int(sentences * core::ContextMeanings::kSecondsPerSentence / core::ContextMeanings::kAtOnce / 60 + 0.99));
     auto counted = [](int n, const QString& one, const QString& many) { return QStringLiteral("%1 %2").arg(QLocale().toString(n), n == 1 ? one : many); };
     QString text = left.isEmpty() ? tr("Every word is defined in context already.")
                                   : tr("Left: %1, %2: about %3 to Gemini Flash, about %4 while Google isn't busy.")

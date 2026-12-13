@@ -17,6 +17,7 @@
 #pragma once
 
 #include <QDateTime>
+#include <QHash>
 #include <QJsonObject>
 #include <QList>
 #include <QObject>
@@ -36,8 +37,13 @@ class ContextMeanings : public QObject {
     Q_OBJECT
 public:
     static constexpr const char* kModel = "gemini-3.5-flash";
-    // About 17 s an answer (measured 2026-12-10 with the owner's words: 37 sentences, 16.5 s, 4,300 tokens).
-    static constexpr int kSentencesPerQuestion = 30;
+    // About 0.5 s a sentence (measured 2026-12-10 with the owner's words: 37 sentences, 16.5 s, 4,300 tokens; 28
+    // sentences, 14 s, 2026-12-12). 80 a question since 2026-12-12: Google's free plan allows only about 20 Flash questions a
+    // day (the owner's run stopped after 2 questions that day), so fewer, bigger questions: about 60 for the owner's words
+    // instead of 158. An answer cut short for length is split in two (MAX_TOKENS), never asked again whole.
+    static constexpr int kSentencesPerQuestion = 80;
+    static constexpr int kMaxOutputTokens = 32768;   // 80 sentences' answers, about 10,000 tokens, and room for thinking
+    static constexpr double kSecondsPerSentence = 0.55;
     static constexpr int kAtOnce = 2;          // questions on their way at a time
     static constexpr int kTrialWords = 20;
     static constexpr int kTimeoutMs = 180000;  // an answer longer than Google's queue (about 35 s) and the writing
@@ -50,6 +56,12 @@ public:
     // is copied once before a run changes anything (SQLite's VACUUM INTO). Empty: none.
     void setUndoFile(const QString& path) { m_undoFile = path; }
     void setBackupFile(const QString& path) { m_backupFile = path; }
+    // A log of what each run asked and what Google answered (the time, the kind of run, counts, HTTP statuses, Google's
+    // reasons; no key, no sentence), so a run that went wrong can be read about afterwards (the owner's report,
+    // 2026-12-12: Try 20 Words finished no word, and nothing said why). Kept under kLogBytes (older lines in .old).
+    static constexpr qint64 kLogBytes = 512 * 1024;
+    void setLogFile(const QString& path) { m_logFile = path; }
+    QString logFile() const { return m_logFile; }
     QString undoFile() const { return m_undoFile; }
     // Every word an undo list has put back as it was (WordLog::undoContext). Returns how many.
     int undo(const QString& undoFile);
@@ -159,9 +171,11 @@ private:
         QList<Word> words;
         int tries = 0;
         bool simple = false;   // without the answer's shape and the thinking level (a model that refuses them)
+        int serial = 0;        // its number in the log (the same when asked again)
     };
     bool begin(QList<Word> words, bool trial, bool automatic = false);
     void runWaiting();
+    void writeLog(const QString& line);
     bool backUp(const QString& file);
     QString undoFileNow() const;
     void askNext();
@@ -178,7 +192,10 @@ private:
     QTimer* m_soon;            // the new words saved, asked after a moment
     QSet<int> m_pending;       // the new words waiting
     bool m_auto = false;       // the run (or the one waiting for the daily allowance) is of new words
-    QString m_key, m_undoFile, m_backupFile, m_autoFolder;
+    QString m_key, m_undoFile, m_backupFile, m_autoFolder, m_logFile;
+    QString m_lastProblem;                  // the last failure's reason (said with the words that got no answer)
+    QHash<int, QList<int>> m_flyingWords;   // the questions on their way (by serial): their words
+    int m_serial = 0;
     QUrl m_base;
     QList<Question> m_queue;
     int m_onTheWay = 0;
