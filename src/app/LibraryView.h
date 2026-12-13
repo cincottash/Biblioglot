@@ -72,8 +72,15 @@ public:
     // dropped on (after it, on its right or lower half), and the sort becomes Custom with every other book where it was.
     // Reset Order (beside Sort while Custom shows) asks, forgets the order and goes back to Recently Read.
     void moveBooks(const QList<int>& ids, int anchor, bool after);
-    void dragEnded() { endOrderPreview(false); }   // a drag of books is over: an order only previewed goes back
+    void dragStarted(const QList<int>& ids);   // these books left for the pointer: an outline where they would land
+    void dragEnded();                          // a drag of books is over: an order only previewed goes back
     bool isPreviewingOrder() const { return m_previewing; }
+    // The books that change places slide there (LibrarySlides, as Red Dawn's cards): how many are on their way, their
+    // pictures, and whether a book is drawn as the outline of the place it would land in (tests).
+    int slidesRunning() const;
+    QList<QWidget*> slidePictures() const;
+    void setSlideMsForTests(int ms);
+    bool showsDropSpot(int bookId) const;
     bool resetOrder();                               // false when not done (answered No)
     QPushButton* resetOrderButton() const { return m_resetOrder; }
     QWidget* dropLine() const { return m_dropLine; }   // where a dragged book would go (tests)
@@ -142,6 +149,9 @@ private:
     void previewMove(const QList<int>& ids, int anchor, bool after);
     void endOrderPreview(bool keep);
     bool m_previewing = false;
+    bool m_dragging = false;   // a drag begun in this library is under way
+    class LibrarySlides* m_slides = nullptr;
+    class QAbstractItemView* shownView() const;
     QStringList m_orderBefore;
     QString m_sortBefore;
     bool m_reversedBefore = false;

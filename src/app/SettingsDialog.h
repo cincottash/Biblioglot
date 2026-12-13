@@ -233,6 +233,7 @@ private:
     void installDownloaded(const QString& language, const QString& file, const QString& error);
     QCheckBox* m_useDict;
     QCheckBox* m_auto;
+    QCheckBox* m_askBookmark = nullptr;   // Ask to Leave a Bookmark When Closing a Book
     QCheckBox* m_saveHighlights;   // highlighted words join the Word List
     QCheckBox* m_saveLookups;      // looked-up words join it too
     QCheckBox* m_defineInContext;  // new words defined in context with Gemini Flash

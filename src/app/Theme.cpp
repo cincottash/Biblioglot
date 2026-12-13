@@ -1,6 +1,7 @@
 #include "Theme.h"
 
 #include <QApplication>
+#include <QProxyStyle>
 #include <QStyle>
 #include <QStyleFactory>
 #include <QStyleHints>
@@ -139,10 +140,24 @@ QMenu::indicator { width: 14px; height: 14px; left: 6px; }
     return css;
 }
 
+namespace {
+// Fusion underlines every shortcut letter (File, Edit, View...) all the time; this draws them plain (the owner's
+// report, 2026-12-13: "I don't like how we have underscores underneath file, edit, view"). Alt+F and the like still
+// open the menus.
+class NoUnderlineStyle : public QProxyStyle {
+public:
+    using QProxyStyle::QProxyStyle;
+    int styleHint(StyleHint hint, const QStyleOption* option, const QWidget* widget, QStyleHintReturn* ret) const override
+    {
+        if (hint == QStyle::SH_UnderlineShortcut) return 0;
+        return QProxyStyle::styleHint(hint, option, widget, ret);
+    }
+};
+}  // namespace
+
 void applyTheme(QApplication& app, const Theme& t)
 {
-    if (!app.style() || app.style()->name().compare(QLatin1String("fusion"), Qt::CaseInsensitive) != 0)
-        app.setStyle(QStyleFactory::create(QStringLiteral("Fusion")));
+    if (!dynamic_cast<NoUnderlineStyle*>(app.style())) app.setStyle(new NoUnderlineStyle(QStyleFactory::create(QStringLiteral("Fusion"))));
     app.setPalette(themePalette(t));
     app.setStyleSheet(themeStyleSheet(t));
 }

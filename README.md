@@ -311,11 +311,16 @@ stay on each device.
 
 - **Sync Automatically** syncs at the start, when a book opens or closes, every 5 minutes, 15 seconds after you
   stop reading (at once if you switch to another program first), when you come back after a while, and on closing.
-- **Where you stopped:** a book opens at the newest place read on any device. If a later place arrives before
-  you turn a page, the book moves there (**Back to Page …** returns); once you're reading, it's offered instead. A
-  page you only jumped to stays on that device, until you turn a couple of pages or make a highlight, note or
-  bookmark on it. A highlight, look-up or bookmark further down the screen marks how far you got: a phone opens
-  on its own screen that holds that point, not at the start of the computer's much larger screen.
+- **Where you stopped:** a book opens at the furthest place read on any device, and that place never goes
+  backwards: go back and reread or mark up an earlier chapter, and the book still opens where you got to (**Back
+  to Page …** returns to the page you were rereading; **Mark as Unread** starts a book over). If a later place
+  arrives before you turn a page, the book moves there; once you're reading, it's offered instead.
+- **What counts as reading a page:** turning a couple of pages to it, or doing anything with its words: selecting
+  one, looking it up, a highlight, a note, a bookmark. A page you only jumped to stays on that device. The word
+  you last touched marks how far you got: a phone opens on its own screen that holds that point, not at the start
+  of the computer's much larger screen. Your furthest highlight or bookmark counts too.
+- **Leave a bookmark?** Closing a book (or the app) on a page you did nothing on, and that has no bookmark, asks
+  whether to leave one there. **Don't Ask Again**, or **Settings ▸ Reading**, turns the question off.
 - **The books themselves:** **Upload Books** puts each book's file in the same Drive folder once; another device
   downloads it when you open it (**Download All Books** gets them all). The phone moves books only on Wi-Fi unless
   you allow mobile data. In the library, a book that is only on another device is marked **On Google Drive**.

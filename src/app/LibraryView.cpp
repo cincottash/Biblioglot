@@ -36,7 +36,10 @@
 #include <QMimeData>
 #include <QPainter>
 #include <QPainterPath>
+#include <QPointer>
+#include <QPropertyAnimation>
 #include <QPushButton>
+#include <QSet>
 #include <QSortFilterProxyModel>
 #include <QStackedWidget>
 #include <QStandardItemModel>
@@ -95,6 +98,166 @@ QString count(int n, const QString& one, const QString& many) { return (n == 1 ?
 
 QString primaryLanguage(const QString& code) { return code.section(QLatin1Char('-'), 0, 0).section(QLatin1Char('_'), 0, 0).toLower(); }
 
+}  // namespace
+
+// Books sliding to their new places while one is dragged among them, as the cards of Red Dawn's Download page do (the
+// owner's request, 2026-12-13: "it's very snappy. And it's not fluid ... match that of the Red Dawn project"): a
+// picture of each book that has to move slides from where it was to where it goes (150 ms, fast then slowing; one
+// already sliding turns to its new place), and the book itself is drawn again when its picture arrives. The place the
+// dragged book would land in is an empty dashed outline; let go, the book slides into it from under the pointer.
+// Pictures slide, not the books: the views draw their books themselves and can't draw one half-way.
+class LibrarySlides : public QObject {
+public:
+    static constexpr int kSlideMs = 150;
+    QSet<int> hidden;    // sliding: their pictures show, not they
+    QSet<int> dragged;   // being dragged: an outline where they would land
+    int ms = kSlideMs;
+    explicit LibrarySlides(QObject* parent) : QObject(parent) {}
+
+    static QRect tileRect(QAbstractItemView* view, const QModelIndex& index)
+    {
+        QRect r = view->visualRect(index);
+        if (qobject_cast<QTreeView*>(view)) r = QRect(0, r.top(), view->viewport()->width(), r.height());   // the whole row
+        return r;
+    }
+    int running() const { return int(m_slides.size()); }
+    QList<QWidget*> pictures() const
+    {
+        QList<QWidget*> out;
+        for (const Slide& s : m_slides)
+            if (s.standIn) out << s.standIn;
+        return out;
+    }
+
+    // Before the books change places: where each one showing is drawn now (its picture's place while it slides), and
+    // one picture of them all.
+    void before(QAbstractItemView* view)
+    {
+        if (m_view != view) finishAll();
+        m_view = view;
+        m_was.clear();
+        if (ms <= 0 || !view->isVisible()) return;
+        const QRect port = view->viewport()->rect();
+        for (int r = 0; r < view->model()->rowCount(); ++r) {
+            const QModelIndex i = view->model()->index(r, 0);
+            const int id = i.data(RoleId).toInt();
+            const QRect rect = tileRect(view, i);
+            const auto sliding = m_slides.constFind(id);
+            if (sliding != m_slides.constEnd() && sliding->standIn) m_was.insert(id, QRect(sliding->standIn->pos() - sliding->offset, rect.size()));
+            else if (rect.intersects(port)) m_was.insert(id, rect);
+        }
+        takePicture(view);
+    }
+    // After: every book that is now drawn elsewhere slides there. (The dragged ones don't: their outline is the place.)
+    void after(QAbstractItemView* view)
+    {
+        if (view != m_view || m_was.isEmpty()) return;
+        for (int r = 0; r < view->model()->rowCount(); ++r) {
+            const QModelIndex i = view->model()->index(r, 0);
+            const int id = i.data(RoleId).toInt();
+            const auto was = m_was.constFind(id);
+            if (was == m_was.constEnd() || dragged.contains(id)) continue;
+            const QRect now = tileRect(view, i);
+            if (now.topLeft() != was->topLeft()) slide(view, id, *was, was->topLeft(), now.topLeft());
+        }
+        m_was.clear();
+        view->viewport()->update();
+    }
+    // Let go: these books slide into their places from under the pointer.
+    void land(QAbstractItemView* view, const QList<int>& ids, const QPoint& pointer)
+    {
+        if (m_view != view) finishAll();
+        m_view = view;
+        if (ms <= 0 || !view->isVisible()) return;
+        takePicture(view);
+        for (int r = 0; r < view->model()->rowCount(); ++r) {
+            const QModelIndex i = view->model()->index(r, 0);
+            const int id = i.data(RoleId).toInt();
+            if (!ids.contains(id) || m_slides.contains(id)) continue;
+            const QRect now = tileRect(view, i);
+            const QPoint from = pointer - QPoint(now.width() / 2, qMin(now.height() / 2, 40));   // as the picture dragged
+            if (now.topLeft() != from) slide(view, id, now, from, now.topLeft());
+        }
+        view->viewport()->update();
+    }
+    void finishAll()
+    {
+        const QList<int> ids = m_slides.keys();
+        for (int id : ids) end(id);
+    }
+
+private:
+    struct Slide {
+        QPointer<QLabel> standIn;
+        QPropertyAnimation* anim = nullptr;
+        QPoint offset;   // the picture's corner from the book's (a book cut off by the view's edge)
+    };
+    void takePicture(QAbstractItemView* view)
+    {
+        // Without the pictures already sliding: each book's own picture only.
+        for (const Slide& s : std::as_const(m_slides))
+            if (s.standIn) s.standIn->hide();
+        m_picture = view->viewport()->grab();
+        for (const Slide& s : std::as_const(m_slides))
+            if (s.standIn) s.standIn->show();
+    }
+    // The book's picture (the part of `shown` inside the view, cut from the picture taken) slides from `from` to `to`.
+    void slide(QAbstractItemView* view, int id, const QRect& shown, const QPoint& from, const QPoint& to)
+    {
+        const auto sliding = m_slides.find(id);
+        if (sliding != m_slides.end() && sliding->standIn) {   // already sliding: its picture turns to the new place
+            sliding->anim->stop();
+            sliding->anim->setStartValue(sliding->standIn->pos());
+            sliding->anim->setEndValue(to + sliding->offset);
+            sliding->anim->start();
+            return;
+        }
+        const QRect part = shown.intersected(view->viewport()->rect());
+        if (part.isEmpty()) return;
+        const qreal dpr = m_picture.devicePixelRatio();
+        QPixmap pm = m_picture.copy(QRectF(part.x() * dpr, part.y() * dpr, part.width() * dpr, part.height() * dpr).toRect());
+        pm.setDevicePixelRatio(dpr);
+        Slide s;
+        s.offset = part.topLeft() - shown.topLeft();
+        s.standIn = new QLabel(view->viewport());
+        s.standIn->setPixmap(pm);
+        s.standIn->setFixedSize(part.size());
+        s.standIn->setAttribute(Qt::WA_TransparentForMouseEvents);
+        s.standIn->move(from + s.offset);
+        s.standIn->show();
+        s.standIn->raise();
+        hidden.insert(id);
+        s.anim = new QPropertyAnimation(s.standIn, "pos", s.standIn);
+        s.anim->setDuration(ms);
+        s.anim->setEasingCurve(QEasingCurve::OutCubic);
+        s.anim->setStartValue(from + s.offset);
+        s.anim->setEndValue(to + s.offset);
+        connect(s.anim, &QPropertyAnimation::finished, this, [this, id] { end(id); });
+        m_slides.insert(id, s);
+        s.anim->start();
+    }
+    void end(int id)
+    {
+        const auto it = m_slides.find(id);
+        if (it == m_slides.end()) return;
+        const Slide s = *it;
+        m_slides.erase(it);
+        hidden.remove(id);
+        if (s.anim) s.anim->stop();
+        if (s.standIn) {
+            s.standIn->hide();
+            s.standIn->deleteLater();
+        }
+        if (m_view) m_view->viewport()->update();
+    }
+    QPointer<QAbstractItemView> m_view;
+    QHash<int, QRect> m_was;
+    QPixmap m_picture;
+    QHash<int, Slide> m_slides;
+};
+
+namespace {
+
 // Books dragged from the grid or list carry their ids.
 class BookItemModel : public QStandardItemModel {
 public:
@@ -128,19 +291,33 @@ void startBookDrag(QAbstractItemView* view)
     QRect r = view->visualRect(shown.siblingAtColumn(0));
     if (qobject_cast<QTreeView*>(view)) r = QRect(0, r.top(), qMin(view->viewport()->width(), 420), r.height());   // a list row
     if (r.isValid()) {
-        QPixmap pm = view->viewport()->grab(r);
-        if (pm.width() > 220) pm = pm.scaledToWidth(220, Qt::SmoothTransformation);
+        // A see-through copy follows the pointer (as Red Dawn's dragged card: drawn see-through once, into a picture).
+        QPixmap shot = view->viewport()->grab(r);
+        if (shot.width() > 220 * shot.devicePixelRatio()) shot = shot.scaledToWidth(qRound(220 * shot.devicePixelRatio()), Qt::SmoothTransformation);
+        QPixmap pm(shot.size());
+        pm.setDevicePixelRatio(shot.devicePixelRatio());
+        pm.fill(Qt::transparent);
+        {
+            QPainter painter(&pm);
+            painter.setOpacity(0.8);
+            painter.drawPixmap(0, 0, shot);
+        }
         drag->setPixmap(pm);
-        drag->setHotSpot(QPoint(pm.width() / 2, qMin(pm.height() / 2, 40)));
+        const QSize size = pm.size() / pm.devicePixelRatio();
+        drag->setHotSpot(QPoint(size.width() / 2, qMin(size.height() / 2, 40)));
+    }
+    LibraryView* library = nullptr;
+    for (QWidget* p = view; p && !library; p = p->parentWidget()) library = qobject_cast<LibraryView*>(p);
+    // From now on the books dragged are an empty outline among the others (where they would land).
+    if (library) {
+        QList<int> ids;
+        for (const QModelIndex& i : std::as_const(picked)) ids << i.data(RoleId).toInt();
+        library->dragStarted(ids);
     }
     drag->exec(Qt::MoveAction | Qt::CopyAction, Qt::MoveAction);
     // Over, dropped or given up (Esc, a drop outside): an order only previewed goes back (a drop has kept its own by
     // the time this runs).
-    for (QWidget* p = view; p; p = p->parentWidget())
-        if (auto* library = qobject_cast<LibraryView*>(p)) {
-            QTimer::singleShot(0, library, [library] { library->dragEnded(); });
-            break;
-        }
+    if (library) QTimer::singleShot(0, library, [library] { library->dragEnded(); });
 }
 
 class BookGridView : public QListView {
@@ -148,9 +325,37 @@ protected:
     void startDrag(Qt::DropActions) override { startBookDrag(this); }
 };
 
+// The outline of the place a dragged book would land in (as Red Dawn's: dashed, in the accent color).
+void drawDropSpot(QPainter* p, const QRectF& r, const QColor& accent)
+{
+    p->save();
+    p->setRenderHint(QPainter::Antialiasing);
+    p->setBrush(Qt::NoBrush);
+    p->setPen(QPen(accent, 2, Qt::DashLine));
+    p->drawRoundedRect(r, 8, 8);
+    p->restore();
+}
+
 class BookListView : public QTreeView {
+public:
+    LibrarySlides* slides = nullptr;
+    Theme* theme = nullptr;
+
 protected:
     void startDrag(Qt::DropActions) override { startBookDrag(this); }
+    void drawRow(QPainter* p, const QStyleOptionViewItem& opt, const QModelIndex& i) const override
+    {
+        if (slides) {
+            const int id = i.siblingAtColumn(0).data(RoleId).toInt();
+            if (slides->hidden.contains(id)) return;   // its picture is sliding to this place
+            if (slides->dragged.contains(id)) {
+                drawDropSpot(p, QRectF(0, opt.rect.top(), viewport()->width(), opt.rect.height()).adjusted(3, 2, -3, -2),
+                             theme ? theme->accent : palette().color(QPalette::Highlight));
+                return;
+            }
+        }
+        QTreeView::drawRow(p, opt, i);
+    }
 };
 
 // The side panel; collections accept books dropped on them.
@@ -329,8 +534,18 @@ public:
         return img;
     }
 
+    LibrarySlides* slides = nullptr;
+
     void paint(QPainter* p, const QStyleOptionViewItem& opt, const QModelIndex& i) const override
     {
+        if (slides) {
+            const int id = i.data(RoleId).toInt();
+            if (slides->hidden.contains(id)) return;   // its picture is sliding to this place
+            if (slides->dragged.contains(id)) {
+                drawDropSpot(p, QRectF(opt.rect).adjusted(6, 4, -6, -4), theme->accent);
+                return;
+            }
+        }
         p->save();
         p->setRenderHint(QPainter::Antialiasing);
         p->setRenderHint(QPainter::SmoothPixmapTransform);
@@ -646,6 +861,14 @@ LibraryView::LibraryView(core::Library* library, Settings& settings, QWidget* pa
     m_dropLine->setAttribute(Qt::WA_StyledBackground);
     m_dropLine->setProperty("testId", "dropLine");
     m_dropLine->hide();
+    // The books slide to their new places while one is dragged among them (LibrarySlides).
+    m_slides = new LibrarySlides(this);
+    static_cast<CoverDelegate*>(m_coverDelegate)->slides = m_slides;
+    static_cast<BookListView*>(m_list)->slides = m_slides;
+    static_cast<BookListView*>(m_list)->theme = &m_theme;
+    // Scrolled: the pictures on their way arrive at once (their places moved under them).
+    for (QAbstractItemView* v : {static_cast<QAbstractItemView*>(m_grid), static_cast<QAbstractItemView*>(m_list)})
+        connect(v->verticalScrollBar(), &QScrollBar::valueChanged, m_slides, [this] { m_slides->finishAll(); });
     // Near the top or bottom while dragging: the books scroll, so a book can go to any place.
     m_dragScroll = new QTimer(this);
     m_dragScroll->setInterval(40);
@@ -1030,7 +1253,9 @@ void LibraryView::previewMove(const QList<int>& ids, int anchor, bool after)
     }
     m_previewAnchor = anchor;
     m_previewAfter = after;
-    // As moveBooks, without saving: that waits for the drop.
+    // As moveBooks, without saving: that waits for the drop. The books that change places slide there.
+    QAbstractItemView* view = shownView();
+    m_slides->before(view);
     m_settings.setCustomOrder(Settings::moveBooks(allInOrder(), ids, anchor, after));
     m_proxy->customRanks = m_settings.customRanks();
     if (m_proxy->sortKey != QLatin1String("custom")) setSort(QStringLiteral("custom"));
@@ -1038,7 +1263,36 @@ void LibraryView::previewMove(const QList<int>& ids, int anchor, bool after)
         m_proxy->invalidate();
         m_proxy->sort(0);
     }
+    m_slides->after(view);
 }
+
+QAbstractItemView* LibraryView::shownView() const
+{
+    return m_views->currentWidget() == m_list ? static_cast<QAbstractItemView*>(m_list) : static_cast<QAbstractItemView*>(m_grid);
+}
+
+void LibraryView::dragStarted(const QList<int>& ids)
+{
+    m_dragging = true;
+    m_slides->dragged = QSet<int>(ids.begin(), ids.end());
+    shownView()->viewport()->update();
+}
+
+void LibraryView::dragEnded()
+{
+    // A drag of books is over: an order only previewed goes back, and the outline is a book again.
+    m_dragging = false;
+    endOrderPreview(false);
+    if (!m_slides->dragged.isEmpty()) {
+        m_slides->dragged.clear();
+        shownView()->viewport()->update();
+    }
+}
+
+int LibraryView::slidesRunning() const { return m_slides->running(); }
+QList<QWidget*> LibraryView::slidePictures() const { return m_slides->pictures(); }
+void LibraryView::setSlideMsForTests(int ms) { m_slides->ms = ms; }
+bool LibraryView::showsDropSpot(int bookId) const { return m_slides->dragged.contains(bookId); }
 
 void LibraryView::endOrderPreview(bool keep)
 {
@@ -1049,13 +1303,16 @@ void LibraryView::endOrderPreview(bool keep)
         emit settingsChanged();   // the order shown is the order kept
         return;
     }
-    // Given up (the drag left the books, or Esc): everything as it was.
+    // Given up (the drag left the books, or Esc): everything as it was, sliding back.
+    QAbstractItemView* view = shownView();
+    m_slides->before(view);
     m_settings.libraryCustomOrder = m_orderBefore;
     m_proxy->customRanks = m_settings.customRanks();
     m_settings.librarySort = m_sortBefore;
     setSort(m_sortBefore);
     m_settings.librarySortReversed = m_reversedBefore;
     setSortReversed(m_reversedBefore);
+    m_slides->after(view);
 }
 
 bool LibraryView::resetOrder()
@@ -1512,7 +1769,11 @@ bool LibraryView::handleDrag(QAbstractItemView* view, QEvent* e)
     };
     if (e->type() == QEvent::DragLeave) {
         stop();
-        endOrderPreview(false);   // left without a drop: the books as they were
+        endOrderPreview(false);   // left without a drop: the books as they were (the outline back where the book was)
+        if (!m_dragging && !m_slides->dragged.isEmpty()) {   // not a drag begun here (tests): nothing more will come
+            m_slides->dragged.clear();
+            view->viewport()->update();
+        }
         return true;
     }
     auto* d = static_cast<QDropEvent*>(e);   // QDragEnterEvent and QDragMoveEvent are drop events too
@@ -1544,20 +1805,30 @@ bool LibraryView::handleDrag(QAbstractItemView* view, QEvent* e)
         d->accept();
         // Once the drag has ended (the view that started it is still inside it): the place under the pointer, then
         // the order shown is kept.
-        QTimer::singleShot(0, this, [this, ids, anchor, after] {
+        const QPoint letGoAt = d->position().toPoint();
+        QPointer<QAbstractItemView> where(view);
+        QTimer::singleShot(0, this, [this, ids, anchor, after, letGoAt, where] {
             if (m_previewing) {
                 previewMove(ids, anchor, after);
                 endOrderPreview(true);
             } else {
                 moveBooks(ids, anchor, after);
             }
+            // The outline is the book again, which slides into it from under the pointer.
+            m_slides->dragged.clear();
+            if (where) m_slides->land(where, ids, letGoAt);
         });
         return true;
     }
-    // Entering or moving: the books move to where they would go, at once (no line to show the place: they are in it).
+    // Entering or moving: the books move to where they would go, the others sliding aside (no line to show the place:
+    // the dragged book's outline is in it).
     m_dragView = view;
     m_dragAt = d->position().toPoint();
     m_dropLine->hide();
+    if (m_slides->dragged.isEmpty() && !ids.isEmpty()) {
+        m_slides->dragged = QSet<int>(ids.begin(), ids.end());
+        view->viewport()->update();
+    }
     if (found) previewMove(ids, anchor, after);
     d->setDropAction(Qt::MoveAction);
     d->accept();

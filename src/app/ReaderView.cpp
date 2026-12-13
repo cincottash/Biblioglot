@@ -51,6 +51,7 @@
 #include <QLabel>
 #include <QJsonObject>
 #include <QApplication>
+#include <QCheckBox>
 #include <QClipboard>
 #include <QFileDialog>
 #include <QLocale>
@@ -567,6 +568,8 @@ ReaderView::ReaderView(core::BookEngine* engine, core::Library* library, Setting
         int letters = 0;
         for (const QChar c : t)
             if (c.isLetter()) ++letters;
+        // A word or passage selected: this page is being read, up to there (also when nothing more is done with it).
+        if (letters >= 2) readHere({m_pages->selectionSpine(), m_pages->selectionStart()});
         if (m_settings.translateOnSelect && letters >= 2) translateSelection();
     });
     connect(m_pages, &PageView::selectionMenuRequested, this, [this](const QPoint& at) {
@@ -752,6 +755,7 @@ void ReaderView::showBook(int bookId, const core::Position& start)
     m_lastShown = start;
     m_savedAt = start;   // the place it opened at: not saved again until the reader moves
     m_readTo = {-1, 0};
+    m_didSomethingHere = false;
     m_openedAt = start;
     m_movedSinceOpen = false;
     m_turnsHere = kTurnsToRead;   // opened where it was read: reading on from there
@@ -765,6 +769,7 @@ void ReaderView::showBook(int bookId, const core::Position& start)
 void ReaderView::closeBook()
 {
     if (m_bookId) {
+        askToLeaveBookmark();   // on a page nothing was done on (asked first: its bookmark is saved with the place)
         creditReading(false, 0);
         savePosition();   // writes the reading time too
     }
@@ -906,6 +911,7 @@ void ReaderView::onPositionChanged(const core::Position& p, bool byTurn)
         m_translate->hide();
         m_dictCard->hide();
         m_readTo = {-1, 0};   // how far the reading got was the last screen's
+        m_didSomethingHere = false;
     }
     // Learn the reading speed from forward page turns at a plausible pace.
     if (byTurn && m_lastShown < p && m_lastScreenChars > 200) {
@@ -1007,6 +1013,7 @@ void ReaderView::readHere(const core::Position& at)
     // can spend minutes on one page; the owner's report, 2026-12-05: a bookmark left on a page jumped to never reached
     // the phone). Saved again now as the place read, though still on the screen.
     if (!m_bookId) return;
+    m_didSomethingHere = true;
     const bool further = readFurther(at);
     if (m_turnsHere >= kTurnsToRead && !further) return;
     m_turnsHere = kTurnsToRead;
@@ -1014,12 +1021,62 @@ void ReaderView::readHere(const core::Position& at)
     m_saveTimer.start();
 }
 
-void ReaderView::lookedUpAt(const core::Position& at)
+bool ReaderView::wouldAskToLeaveBookmark() const
 {
-    // A word looked up further down a page being read: read up to there. (It doesn't make a page jumped to a page read.)
-    if (!m_bookId || m_turnsHere < kTurnsToRead || !readFurther(at)) return;
-    m_savedAt = {-1, 0};
-    m_saveTimer.start();
+    if (!m_settings.askBookmarkOnClose || !m_notes || !m_bookId || !m_engine->isOpen() || m_didSomethingHere) return false;
+    const core::Position a = m_pages->screenStart(), e = m_pages->screenEnd();
+    const int last = e.spine == a.spine ? qMax(a.offset, e.offset - 1) : a.offset;
+    // The page the book opened at (nothing turned): it says nothing new.
+    if (m_openedAt.spine == a.spine && m_openedAt.offset >= a.offset && m_openedAt.offset <= last) return false;
+    // A bookmark on the page already (on the page or on one of its words).
+    for (const core::Annotation& n : m_notes->inChapter(m_bookId, a.spine))
+        if (n.kind == core::Annotation::Bookmark && n.start >= a.offset && n.start <= last) return false;
+    return true;
+}
+
+QMessageBox* ReaderView::leaveBookmarkQuestion()
+{
+    auto* box = new QMessageBox(this);
+    box->setWindowTitle(tr("Leave a Bookmark"));
+    box->setIcon(QMessageBox::Question);
+    const auto ix = m_engine->index();
+    const QString page = ix ? ix->pageLabel(m_pages->screenStart()) : QString();
+    box->setText(page.isEmpty() ? tr("Leave a bookmark on this page?") : tr("Leave a bookmark on this page (page %1)?").arg(page));
+    box->setInformativeText(tr("Nothing was selected, looked up or marked on it. A bookmark makes it the place to come back to, here "
+                               "and on your other devices."));
+    QPushButton* leave = box->addButton(tr("Leave Bookmark"), QMessageBox::AcceptRole);
+    leave->setProperty("testId", "leaveBookmarkYes");
+    QPushButton* none = box->addButton(tr("No Bookmark"), QMessageBox::RejectRole);
+    none->setProperty("testId", "leaveBookmarkNo");
+    auto* never = new QCheckBox(tr("Don't Ask Again"));
+    never->setProperty("testId", "leaveBookmarkNever");
+    never->setToolTip(tr("Settings > Reading turns the question on again."));
+    box->setCheckBox(never);
+    box->setDefaultButton(leave);
+    box->setEscapeButton(none);
+    return box;
+}
+
+void ReaderView::askToLeaveBookmark()
+{
+    if (!wouldAskToLeaveBookmark()) return;
+    LeaveChoice choice = LeaveChoice::NoBookmark;
+    if (m_leaveAnswerForTests) {
+        ++m_leaveQuestions;
+        choice = m_leaveAnswerForTests();
+    } else if (m_interactive) {
+        ++m_leaveQuestions;
+        std::unique_ptr<QMessageBox> box(leaveBookmarkQuestion());
+        box->exec();
+        if (box->clickedButton() && box->clickedButton()->property("testId").toString() == QLatin1String("leaveBookmarkYes")) choice = LeaveChoice::Bookmark;
+        if (box->checkBox() && box->checkBox()->isChecked()) {
+            m_settings.askBookmarkOnClose = false;
+            emit appearanceChanged();   // the settings file needs saving
+        }
+    } else {
+        return;
+    }
+    if (choice == LeaveChoice::Bookmark) toggleBookmark();   // the page's own (and the place read: readHere)
 }
 
 void ReaderView::savePendingPlace()
@@ -1308,7 +1365,7 @@ void ReaderView::translateSelection(bool dictionaryFirst)
     m_lookupSpine = m_pages->selectionSpine();
     m_lookupStart = m_pages->selectionStart();
     m_lookupEnd = m_pages->selectionEnd();
-    lookedUpAt({m_lookupSpine, m_lookupStart});   // read up to this word
+    readHere({m_lookupSpine, m_lookupStart});   // read up to this word
     m_lookupSentence = r.sentence.isEmpty() ? r.text : r.sentence;
     m_lookupKind = core::TranslationRequest::Kind::Lookup;
     m_lookupIsWord = r.isWord();

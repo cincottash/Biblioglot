@@ -235,6 +235,7 @@ void SettingsDialog::reject()
         const Settings& b = *m_before;
         Settings& s = m_settings;
         s.translateOnSelect = b.translateOnSelect;
+        s.askBookmarkOnClose = b.askBookmarkOnClose;
         s.practiceHighlights = b.practiceHighlights;
         s.practiceLookups = b.practiceLookups;
         s.defineInContext = b.defineInContext;
@@ -629,6 +630,14 @@ QWidget* SettingsDialog::buildTranslationTab()
     m_auto->setToolTip(tr("Off: selecting only selects. Right-click the selection and choose Translate, or press Ctrl+E."));
     m_auto->setProperty("testId", "translateOnSelect");
     whileLay->addWidget(m_auto);
+    m_askBookmark = new QCheckBox(tr("Ask to Leave a Bookmark When Closing a Book"));
+    m_askBookmark->setToolTip(tr("Asked on a page nothing was selected, looked up or marked on, and that has no bookmark."));
+    m_askBookmark->setProperty("testId", "askBookmarkOnClose");
+    whileLay->addWidget(m_askBookmark);
+    connect(m_askBookmark, &QCheckBox::toggled, this, [this](bool on) {
+        m_settings.askBookmarkOnClose = on;
+        emit translationChanged();   // the settings file is saved with these switches
+    });
     m_wordListBox = new QWidget;
     auto* wordsLay = new QVBoxLayout(m_wordListBox);
     wordsLay->setContentsMargins(0, 0, 0, 0);
@@ -742,6 +751,10 @@ void SettingsDialog::refreshTranslation()
     m_geminiExplainOnly->setEnabled(m_settings.useGemini);
     m_useLm->setChecked(m_settings.useLmStudio);
     m_auto->setChecked(m_settings.translateOnSelect);
+    {
+        const QSignalBlocker b(m_askBookmark);
+        m_askBookmark->setChecked(m_settings.askBookmarkOnClose);
+    }
     refreshOfflineBooks();
     m_model->setCurrentText(m_settings.geminiModel.isEmpty() ? QString::fromLatin1(core::GeminiProvider::kDefaultModel) : m_settings.geminiModel);
     m_lmAddress->setText(m_settings.lmStudioAddress);

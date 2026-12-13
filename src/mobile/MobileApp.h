@@ -289,8 +289,12 @@ public:
     // `at`: where on the screen shown it was made; the place read is then that point, not the screen's start (as on
     // the desktop, ReaderView::readHere). A look-up (lookedUpAt) moves that point too, on a page being read.
     void readHere(const core::Position& at = {-1, 0});
-    void lookedUpAt(const core::Position& at);
     core::Position readTo() const { return m_readTo; }
+    // Leaving the book on a page nothing was done on and that has no bookmark: Leave a Bookmark on This Page? (the
+    // reader screen asks; Settings turns it off).
+    Q_INVOKABLE bool wouldAskToLeaveBookmark() const;
+    Q_INVOKABLE QString leaveBookmarkText() const;
+    Q_INVOKABLE void leaveBookmark();
     // Away this long (the app in the background, the screen off), the open book counts as opened again for a later
     // place arriving from another device: gone to, not only offered.
     static constexpr qint64 kAwayMs = 60 * 1000;
@@ -812,6 +816,7 @@ private:
     qint64 m_awayMs = kAwayMs;
     core::Position m_readTo{-1, 0};      // how far the reading got on the screen shown (readHere), until another screen
     bool readFurther(const core::Position& at);
+    bool m_didSomethingHere = false;     // a word selected, looked up or marked on the screen shown
     core::Position m_screenEnd{-1, 0};   // the end of what the screen shows (two pages side by side: both)
     core::Position m_screenStart{-1, 0};
     QTimer m_alongsideTimer;             // a quick run of page turns asks once, for the page it stops on

@@ -425,6 +425,8 @@ bool MainWindow::eventFilter(QObject* o, QEvent* e)
         if (auto* m = qobject_cast<QMenu*>(o)) m->setToolTipsVisible(true);
     // A right-click on a command in one of the menus: its shortcut changed there and then (the owner's request,
     // 2026-12-13); the command itself doesn't run.
+    // While a command's shortcut menu is open, the menu under it doesn't hear the pointer leave: its row stays marked.
+    if (e->type() == QEvent::Leave && m_shortcutMenuMade && o == m_shortcutMenuMade->parent()) return true;
     if (e->type() == QEvent::MouseButtonPress || e->type() == QEvent::MouseButtonRelease || e->type() == QEvent::ContextMenu) {
         auto* menu = qobject_cast<QMenu*>(o);
         if (menu && menu->property("commandMenu").toBool()) {
@@ -438,13 +440,15 @@ bool MainWindow::eventFilter(QObject* o, QEvent* e)
                 if (!found) return false;
                 if (e->type() == QEvent::MouseButtonRelease) {
                     QMenu* keys = shortcutMenu(found, menu);
-                    if (!m_interactive) {
-                        // Tests: made, never opened (they trigger its actions).
-                        if (m_shortcutMenuMade) m_shortcutMenuMade->deleteLater();
-                        m_shortcutMenuMade = keys;
-                        return true;
-                    }
+                    // The command's row stays highlighted while its shortcut menu is open (the owner's report,
+                    // 2026-12-13: "as soon as I right-click, the highlighted row goes away"): the pointer leaving
+                    // for the small menu is kept from the menu under it (the Leave below), and the row is marked.
+                    if (m_shortcutMenuMade) m_shortcutMenuMade->deleteLater();
+                    m_shortcutMenuMade = keys;
+                    menu->setActiveAction(found->action);
+                    if (!m_interactive) return true;   // tests: made, never opened (they trigger its actions)
                     const QAction* chosen = keys->exec(me->globalPosition().toPoint());
+                    m_shortcutMenuMade = nullptr;
                     keys->deleteLater();
                     // Something chosen: the menus close (Change Shortcut… opens its window next).
                     if (chosen)
@@ -1543,7 +1547,7 @@ void MainWindow::onSynced(const core::sync::MergeResult& r)
     m_reader->refreshAnnotations();
     // A place further on, read on another device since this computer read: offered, not jumped to.
     const core::sync::PlaceChoice place = core::sync::placeToOpen(m_library, id);
-    if (!place.found || place.openDevice.isEmpty()) return;
+    if (!place.found || place.openDevice.isEmpty() || !place.news) return;   // only what another device read since
     m_reader->offerSyncedPosition(place.open, place.openDevice);
 }
 

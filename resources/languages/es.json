@@ -1865,5 +1865,16 @@
  "WORD LIST": "LISTA DE PALABRAS",
  "The card shows the word as the book has it; you say what it means in %1.": "La tarjeta muestra la palabra tal como está en el libro; dices qué significa en %1.",
  "The card shows the meaning in %1; you say the word in the book's language.": "La tarjeta muestra el significado en %1; dices la palabra en el idioma del libro.",
- "The card shows the word's definition in the book's language; you say the word.": "La tarjeta muestra la definición de la palabra en el idioma del libro; dices la palabra."
+ "The card shows the word's definition in the book's language; you say the word.": "La tarjeta muestra la definición de la palabra en el idioma del libro; dices la palabra.",
+ "#leave": "Leaving a book on a page nothing was done on: Leave a Bookmark on This Page? (2026-12-13), on the desktop and the phone.",
+ "Ask to Leave a Bookmark When Closing a Book": "Preguntar si dejar un marcador al cerrar un libro",
+ "Asked on a page nothing was selected, looked up or marked on, and that has no bookmark.": "Se pregunta en una página donde no se ha seleccionado, buscado ni marcado nada, y que no tiene marcador.",
+ "Don't Ask Again": "No volver a preguntar",
+ "Leave Bookmark": "Dejar marcador",
+ "Leave a Bookmark": "Dejar un marcador",
+ "Leave a bookmark on this page (page %1)?": "¿Dejar un marcador en esta página (página %1)?",
+ "Leave a bookmark on this page?": "¿Dejar un marcador en esta página?",
+ "No Bookmark": "Sin marcador",
+ "Nothing was selected, looked up or marked on it. A bookmark makes it the place to come back to, here and on your other devices.": "No se ha seleccionado, buscado ni marcado nada en ella. Un marcador la convierte en el lugar al que volver, aquí y en tus otros dispositivos.",
+ "Settings > Reading turns the question on again.": "Ajustes > Lectura vuelve a activar la pregunta."
 }

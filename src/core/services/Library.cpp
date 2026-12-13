@@ -591,7 +591,17 @@ void Library::savePosition(int bookId, const SavedPosition& pos)
 {
     if (!m_open || bookId <= 0) return;
     QSqlQuery q(QSqlDatabase::database(m_connection));
-    if (!pos.read) {
+    // The place read never goes backwards (the owner's rule, 2026-12-13: "if I have read the first 10 pages ... it
+    // should never put me at page 5", also after going back to page 5 and marking it up): a place read behind the one
+    // kept is this device's place to come back to, as a page jumped to is, and the place read stays. Mark as Unread
+    // starts the book over (markUnread).
+    bool read = pos.read;
+    if (read) {
+        q.prepare(QStringLiteral("SELECT spine, offset FROM positions WHERE book_id=?"));
+        q.addBindValue(bookId);
+        if (q.exec() && q.next() && pos.position < Position{q.value(0).toInt(), q.value(1).toInt()}) read = false;
+    }
+    if (!read) {
         // Jumped to, not read yet: this device's own place to come back to, never sent to the others.
         // Its time in the change times' own format (milliseconds), so it compares with the places read (Sync).
         q.prepare(QStringLiteral("INSERT OR REPLACE INTO positions_jump (book_id, spine, offset, cfi, progress, page_label, page_count, updated) "

@@ -816,7 +816,7 @@ void MobileApp::onSynced(const core::sync::MergeResult& r)
     emit annotationsChanged();
     // A place further on, read on another device since this phone read: offered, not jumped to.
     const core::sync::PlaceChoice place = core::sync::placeToOpen(m_library.get(), m_bookId);
-    if (!place.found || place.openDevice.isEmpty()) return;
+    if (!place.found || place.openDevice.isEmpty() || !place.news) return;   // only what another device read since
     core::Position at = place.open.position;
     if (!place.open.cfi.isEmpty()) m_engine->positionForCfi(place.open.cfi, &at);
     const core::Book* book = m_engine->book();
@@ -1809,6 +1809,7 @@ void MobileApp::onOpened()
     m_position = m_start;
     m_savedAt = m_start;   // the place it opened at: not saved again until the reader moves (Sync)
     m_readTo = {-1, 0};
+    m_didSomethingHere = false;
     m_screenStart = m_screenEnd = {-1, 0};
     m_readingMark = readingNow();
     m_pendingReadMs = 0;
@@ -1918,7 +1919,10 @@ void MobileApp::pageMoved(QObject* object)
                   m_screenEnd.spine == m_screenStart.spine ? qMax(0, m_screenEnd.offset - m_screenStart.offset) : 0);
     if (page->lastMoveWasTurn() && before < page->position()) ++m_turnsHere;   // reading here
     if (page->lastMoveWasTurn() && before != page->position()) m_movedSinceOpen = true;
-    if (before != page->position()) m_readTo = {-1, 0};   // how far the reading got was the last screen's
+    if (before != page->position()) {
+        m_readTo = {-1, 0};   // how far the reading got was the last screen's
+        m_didSomethingHere = false;
+    }
     m_position = page->position();
     m_screenStart = page->screenStart();
     m_screenEnd = page->screenEnd();
@@ -2011,7 +2015,10 @@ void MobileApp::readHere(const core::Position& at)
 {
     // A highlight, note or bookmark made on the page shown: it is being read, also before a page is turned (as on the
     // desktop; the owner's report, 2026-12-05). Saved again now as the place read, though still on the screen.
+    // Anything done with the page's words counts (the owner's rule, 2026-12-13: a word selected is "an indication
+    // that I'm actually reading that page"): selected, looked up, highlighted, a note or a bookmark.
     if (!m_bookId) return;
+    m_didSomethingHere = true;
     const bool further = readFurther(at);
     if (m_turnsHere >= kTurnsToRead && !further) return;
     m_turnsHere = kTurnsToRead;
@@ -2019,12 +2026,29 @@ void MobileApp::readHere(const core::Position& at)
     m_saveTimer.start();
 }
 
-void MobileApp::lookedUpAt(const core::Position& at)
+bool MobileApp::wouldAskToLeaveBookmark() const
 {
-    // A word looked up further down a page being read: read up to there. (It doesn't make a page jumped to a page read.)
-    if (!m_bookId || m_turnsHere < kTurnsToRead || !readFurther(at)) return;
-    m_savedAt = {-1, 0};
-    m_saveTimer.start();
+    // Leaving the book on a page nothing was done on and that has no bookmark (the owner's request, 2026-12-13; as on
+    // the desktop, ReaderView::wouldAskToLeaveBookmark). Not on the page the book opened at.
+    if (!m_settings.askBookmarkOnClose || !m_notes || !m_bookId || !m_engine->isOpen() || m_didSomethingHere) return false;
+    const core::Position a = m_screenStart.spine >= 0 ? m_screenStart : m_position;
+    const int last = m_screenEnd.spine == a.spine && m_screenEnd.offset > a.offset ? m_screenEnd.offset - 1 : a.offset;
+    if (m_start.spine == a.spine && m_start.offset >= a.offset && m_start.offset <= last) return false;
+    for (const core::Annotation& n : m_notes->inChapter(m_bookId, a.spine))
+        if (n.kind == core::Annotation::Bookmark && n.start >= a.offset && n.start <= last) return false;
+    return true;
+}
+
+QString MobileApp::leaveBookmarkText() const
+{
+    const auto ix = m_engine->index();
+    const QString page = ix && m_bookId ? ix->pageLabel(m_position) : QString();
+    return page.isEmpty() ? tr("Leave a bookmark on this page?") : tr("Leave a bookmark on this page (page %1)?").arg(page);
+}
+
+void MobileApp::leaveBookmark()
+{
+    if (wouldAskToLeaveBookmark()) toggleBookmark();   // the page's own (and the place read: readHere)
 }
 
 void MobileApp::savePosition()
@@ -2083,7 +2107,7 @@ void MobileApp::lookUp(QObject* object)
     if (r.sentence.size() > 600 || r.sentence == r.text) r.sentence.clear();
     r.from = languageCode();
     m_asked = {page->selectionSpine(), page->selectionStart(), page->selectionEnd(), r.sentence.isEmpty() ? r.text : r.sentence};
-    lookedUpAt({page->selectionSpine(), page->selectionStart()});   // read up to this word
+    readHere({page->selectionSpine(), page->selectionStart()});   // read up to this word
     m_lookup = QVariantMap{{QStringLiteral("text"), text}, {QStringLiteral("loading"), true}, {QStringLiteral("isWord"), r.isWord()}};
     emit lookupChanged();
     m_lastRequest = r;
@@ -3328,6 +3352,7 @@ QVariantMap MobileApp::options() const
             {QStringLiteral("defineInContext"), s.defineInContext},
             {QStringLiteral("practiceTyped"), s.practiceTyped},
             {QStringLiteral("tapSelectsWord"), s.tapSelectsWord},
+            {QStringLiteral("askBookmarkOnClose"), s.askBookmarkOnClose},
             {QStringLiteral("lookupSheetPct"), s.lookupSheetPct},
             {QStringLiteral("cardSheetPct"), s.cardSheetPct},
             {QStringLiteral("practiceDockPct"), s.practiceDockPct},
@@ -3539,6 +3564,7 @@ void MobileApp::setOption(const QString& key, const QVariant& value)
     else if (key == QLatin1String("speechVolume")) s.speechVolumePct = qBound(0, value.toInt(), 100);
     else if (key == QLatin1String("practiceTyped")) s.practiceTyped = value.toBool();
     else if (key == QLatin1String("tapSelectsWord")) s.tapSelectsWord = value.toBool();
+    else if (key == QLatin1String("askBookmarkOnClose")) s.askBookmarkOnClose = value.toBool();
     else if (key == QLatin1String("lookupSheetPct")) s.lookupSheetPct = value.toInt() <= 0 ? 0 : qBound(20, value.toInt(), 92);
     else if (key == QLatin1String("cardSheetPct")) s.cardSheetPct = value.toInt() <= 0 ? 0 : qBound(20, value.toInt(), 92);
     else if (key == QLatin1String("practiceDockPct")) s.practiceDockPct = qBound(20, value.toInt(), 80);
