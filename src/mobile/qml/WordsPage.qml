@@ -111,20 +111,39 @@ Page {
         font.letterSpacing: 1
         color: words.theme.muted
     }
+    // A box's words and, under them, what the box does (the owner's report, 2026-12-13: "I don't really understand
+    // what the checkboxes mean ... make it more obvious or include an explanation"; as on the desktop).
+    component BoxWords: Column {
+        id: boxWords
+        property Item box
+        property string hint: ""
+        leftPadding: box ? box.indicator.width + box.spacing : 0
+        spacing: 2
+        Label {
+            width: boxWords.width - boxWords.leftPadding
+            text: boxWords.box ? boxWords.box.text : ""
+            wrapMode: Text.Wrap
+            color: words.theme.fg
+        }
+        Label {
+            objectName: boxWords.box ? boxWords.box.objectName + "Hint" : ""
+            width: boxWords.width - boxWords.leftPadding
+            visible: boxWords.hint !== ""
+            text: boxWords.hint
+            wrapMode: Text.Wrap
+            color: words.theme.muted
+            font.pixelSize: 12
+        }
+    }
     // A practice option: a check box bound to one of the app's options by name.
     component Option: CheckBox {
         id: opt
         property string key
+        property string hint: ""
         Layout.fillWidth: true
         checked: words.app.options[key] === true
         onToggled: words.app.setOption(key, checked)
-        contentItem: Label {
-            leftPadding: opt.indicator.width + opt.spacing
-            text: opt.text
-            wrapMode: Text.Wrap
-            color: words.theme.fg
-            verticalAlignment: Text.AlignVCenter
-        }
+        contentItem: BoxWords { box: opt; hint: opt.hint }
     }
 
     background: Rectangle { color: words.theme.bg }
@@ -706,12 +725,25 @@ Page {
                     font.underline: true
                     MouseArea { anchors.fill: parent; anchors.margins: -8; onClicked: deckName.ask("save", 0, "") }
                 }
+                Section { text: qsTr("CARDS") }
+                Label {
+                    objectName: "practiceCardsIntro"
+                    Layout.fillWidth: true
+                    text: qsTr("Each kind ticked gives every word one more card.")
+                    wrapMode: Text.Wrap
+                    color: words.theme.muted
+                    font.pixelSize: 12
+                }
                 Repeater {
                     // The kinds of card; at least one stays on. Sentence With a Gap isn't offered any more (the owner's
                     // request, 2026-12-10, as on the desktop); a choice saved before goes at the next change here.
-                    model: [{"key": "recognize", "label": qsTr("Book Language → %1").arg(words.app.alongsideText.title || "")},
-                            {"key": "recall", "label": qsTr("%1 → Book Language").arg(words.app.alongsideText.title || "")},
-                            {"key": "definition", "label": qsTr("Definition → Word")}]
+                    // Under each, what the card shows and asks.
+                    model: [{"key": "recognize", "label": qsTr("Book Language → %1").arg(words.app.alongsideText.title || ""),
+                             "hint": qsTr("The card shows the word as the book has it; you say what it means in %1.").arg(words.app.alongsideText.title || "")},
+                            {"key": "recall", "label": qsTr("%1 → Book Language").arg(words.app.alongsideText.title || ""),
+                             "hint": qsTr("The card shows the meaning in %1; you say the word in the book's language.").arg(words.app.alongsideText.title || "")},
+                            {"key": "definition", "label": qsTr("Definition → Word"),
+                             "hint": qsTr("The card shows the word's definition in the book's language; you say the word.")}]
                     delegate: CheckBox {
                         id: dir
                         required property var modelData
@@ -724,16 +756,22 @@ Page {
                             if (checked) d.push(modelData.key)
                             words.app.setOption("practiceDirections", d)
                         }
-                        contentItem: Label {
-                            leftPadding: dir.indicator.width + dir.spacing
-                            text: dir.text
-                            color: words.theme.fg
-                            verticalAlignment: Text.AlignVCenter
-                        }
+                        contentItem: BoxWords { box: dir; hint: dir.modelData.hint }
                     }
                 }
-                Option { objectName: "practicePassages"; key: "practicePassages"; text: qsTr("Include Passages (Longer Selections)") }
-                Option { objectName: "practiceStarred"; key: "practiceStarredOnly"; text: qsTr("Starred Words Only") }
+                Section { text: qsTr("WHICH WORDS") }
+                Option {
+                    objectName: "practicePassages"
+                    key: "practicePassages"
+                    text: qsTr("Include Passages (Longer Selections)")
+                    hint: qsTr("Also the phrases and sentences you saved, not only single words.")
+                }
+                Option {
+                    objectName: "practiceStarred"
+                    key: "practiceStarredOnly"
+                    text: qsTr("Starred Words Only")
+                    hint: qsTr("Only the words you marked with a star in the Word List.")
+                }
                 // How: two short choices (the owner's request, 2026-12-10: "this menu is really confusing"; what joins the
                 // Word List is in Settings now).
                 Section { text: qsTr("HOW") }

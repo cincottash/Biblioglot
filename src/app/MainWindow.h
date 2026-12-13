@@ -10,6 +10,7 @@
 
 #include <QElapsedTimer>
 #include <QMainWindow>
+#include <QMenu>
 #include <QPointer>
 
 #include <memory>
@@ -100,6 +101,25 @@ public:
     QString whyUnavailable(const QString& id) const;
     const std::vector<std::unique_ptr<Command>>& commands() const { return m_commands; }
     void runCommand(const QString& id);
+    // The menu bar, grouped as Settings > General > Menus says (the owner's request, 2026-12-13: "we need to group these
+    // so much better"): a menu is its title and entries, an entry a command's id, "-" (a separator), ">Title|testId" (a
+    // submenu, up to "<") or "@theme" (the themes). Every command is in one place; the layouts differ only in grouping.
+    struct MenuSpec {
+        const char* testId;
+        QString title;
+        QStringList entries;
+    };
+    static QStringList menuLayouts() { return {QStringLiteral("standard"), QStringLiteral("activity")}; }
+    QList<MenuSpec> menuLayout(const QString& name) const;
+    void rebuildMenus();   // after the layout changed
+    // Right-click on a menu's command (the owner's request, 2026-12-13: "I should be able to right-click on it and
+    // there should be a change hotkey button"): Change Shortcut…, Remove Shortcut, Reset to Default. The menu for a
+    // command (tests trigger its actions); changing: the keys asked for in a small window (tests: setShortcutForTests).
+    QMenu* shortcutMenu(Command* c, QWidget* parent);
+    QString changeShortcut(const QString& id, const QKeySequence& keys);   // an error to show, or empty when done
+    void askShortcut(Command* c);
+    void setShortcutForTests(const QKeySequence& keys) { m_testShortcut = keys; }
+    QMenu* shortcutMenuMade() const { return m_shortcutMenuMade; }   // by the last right-click on a command (tests)
     void saveSettingsSoon();
     void saveSettingsNow();
     void chooseTheme(const QString& key);       // saves it, restyles the whole app
@@ -125,6 +145,9 @@ private:
     void buildCommands();
     void buildMenus();
     void fillThemeMenu();
+    void watchMenu(QMenu* m);   // its commands greyed out with the reason while open; right-click: the shortcut's menu
+    QKeySequence m_testShortcut;
+    QPointer<QMenu> m_shortcutMenuMade;
     void addCommand(const QString& id, const QString& label, const QKeySequence& key, std::function<void()> run,
                     std::function<bool()> enabled = nullptr, const QString& hint = QString());
     void showLibrary();

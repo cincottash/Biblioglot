@@ -134,6 +134,13 @@ void startBookDrag(QAbstractItemView* view)
         drag->setHotSpot(QPoint(pm.width() / 2, qMin(pm.height() / 2, 40)));
     }
     drag->exec(Qt::MoveAction | Qt::CopyAction, Qt::MoveAction);
+    // Over, dropped or given up (Esc, a drop outside): an order only previewed goes back (a drop has kept its own by
+    // the time this runs).
+    for (QWidget* p = view; p; p = p->parentWidget())
+        if (auto* library = qobject_cast<LibraryView*>(p)) {
+            QTimer::singleShot(0, library, [library] { library->dragEnded(); });
+            break;
+        }
 }
 
 class BookGridView : public QListView {
@@ -462,14 +469,16 @@ LibraryView::LibraryView(core::Library* library, Settings& settings, QWidget* pa
     m_search->setFixedWidth(300);
     m_search->setProperty("testId", "search");
     h->addWidget(m_search);
-    // Beyond titles and authors: the text of every book (with what is typed in the box, if anything).
-    m_searchInside = new QPushButton(tr("Search Inside Books"));
-    m_searchInside->setObjectName(QStringLiteral("Chip"));
-    m_searchInside->setCursor(Qt::PointingHandCursor);
-    m_searchInside->setToolTip(tr("A word or phrase in the text of every book (Ctrl+Shift+F)"));
-    m_searchInside->setProperty("testId", "librarySearchInside");
-    h->addWidget(m_searchInside);
-    connect(m_searchInside, &QPushButton::clicked, this, [this] { emit librarySearchRequested(m_search->text()); });
+    // Practice Words, where Search Inside Books was (the owner's request, 2026-12-13: "I don't want the search inside
+    // books option at the main menu ... move the practice button from the bottom left to sit in the same location").
+    // Searching inside every book stays in the menus (Search All Books…, Ctrl+Shift+F).
+    m_practice = new QPushButton(tr("Practice Words"));
+    m_practice->setObjectName(QStringLiteral("Chip"));
+    m_practice->setCursor(Qt::PointingHandCursor);
+    m_practice->setProperty("testId", "libraryPractice");
+    m_practice->setIconSize(QSize(18, 18));
+    h->addWidget(m_practice);
+    connect(m_practice, &QPushButton::clicked, this, &LibraryView::practiceRequested);
     // The bookmark added last, in any book (the owner's request, 2026-11-25): the reader's icon, no words (with
     // words, the Spanish header no longer fit a 900 px window).
     m_latestBookmark = new QToolButton;
@@ -515,31 +524,6 @@ LibraryView::LibraryView(core::Library* library, Settings& settings, QWidget* pa
                                             "QListWidget::item { padding: 0; }"));
     filters->onDrop = [this](int c, const QList<int>& ids) { addToCollection(c, ids); };
     sideLay->addWidget(m_filters, 1);
-    {
-        auto* practiceTitle = new QLabel(tr("PRACTICE"));
-        practiceTitle->setObjectName(QStringLiteral("PanelTitle"));
-        practiceTitle->setStyleSheet(QStringLiteral("padding: 10px 12px 6px 12px;"));
-        sideLay->addWidget(practiceTitle);
-        auto* box = new QVBoxLayout;
-        box->setContentsMargins(12, 0, 12, 14);
-        box->setSpacing(6);
-        m_practice = new QPushButton(tr("Practice Words"));
-        m_practice->setObjectName(QStringLiteral("BigPractice"));
-        m_practice->setCursor(Qt::PointingHandCursor);
-        m_practice->setToolTip(tr("Flashcards of the words you looked up or highlighted (Ctrl+P). While reading, the "
-                                  "Practice button opens them beside the page."));
-        m_practice->setProperty("testId", "libraryPractice");
-        m_practice->setFixedHeight(36);
-        m_practice->setIconSize(QSize(18, 18));
-        box->addWidget(m_practice);
-        m_practiceCountLabel = new QLabel;
-        m_practiceCountLabel->setObjectName(QStringLiteral("Muted"));
-        m_practiceCountLabel->setStyleSheet(QStringLiteral("font-size: 12px; padding-left: 2px;"));
-        m_practiceCountLabel->setProperty("testId", "libraryPracticeCount");
-        box->addWidget(m_practiceCountLabel);
-        sideLay->addLayout(box);
-        connect(m_practice, &QPushButton::clicked, this, &LibraryView::practiceRequested);
-    }
     body->addWidget(side);
 
     auto* main = new QVBoxLayout;
@@ -802,15 +786,18 @@ void LibraryView::setTheme(const Theme& t)
     if (auto* d = dynamic_cast<CoverDelegate*>(m_grid->itemDelegate())) d->covers.clear();
     m_grid->viewport()->update();
     m_filters->viewport()->update();
-    m_practice->setIcon(icons::icon("cards", t.accentFg, 18));
+    m_practice->setIcon(icons::icon("cards", t.fg, 18));
 }
 
 void LibraryView::updatePracticeCount()
 {
+    // How many words there are to practice: said when the button is pointed at (a line under it while it was at the
+    // bottom left).
     const int words = m_practiceCount ? m_practiceCount() : 0;
-    m_practiceCountLabel->setText(words == 0   ? tr("No Words Yet")
-                                  : words == 1 ? tr("1 Word in the Word List")
-                                               : tr("%1 Words in the Word List").arg(QLocale().toString(words)));
+    const QString count = words == 0   ? tr("No Words Yet")
+                          : words == 1 ? tr("1 Word in the Word List")
+                                       : tr("%1 Words in the Word List").arg(QLocale().toString(words));
+    m_practice->setToolTip(tr("Flashcards of the words you looked up or highlighted (Ctrl+P). %1.").arg(count));
 }
 
 void LibraryView::setSettingsNotKept(bool on) { m_notKept->setVisible(on); }
@@ -959,6 +946,8 @@ void LibraryView::setFilter(const QString& key)
     updateHeading();
 }
 
+QString LibraryView::searchText() const { return m_search->text().trimmed(); }
+
 void LibraryView::setSearch(const QString& text)
 {
     if (m_search->text() != text) m_search->setText(text);
@@ -1027,6 +1016,46 @@ void LibraryView::moveBooks(const QList<int>& ids, int anchor, bool after)
         m_proxy->sort(0);
     }
     emit settingsChanged();
+}
+
+void LibraryView::previewMove(const QList<int>& ids, int anchor, bool after)
+{
+    if (ids.isEmpty() || ids.contains(anchor)) return;   // over itself: stays
+    if (m_previewing && anchor == m_previewAnchor && after == m_previewAfter) return;
+    if (!m_previewing) {
+        m_previewing = true;
+        m_orderBefore = m_settings.libraryCustomOrder;
+        m_sortBefore = m_settings.librarySort;
+        m_reversedBefore = m_settings.librarySortReversed;
+    }
+    m_previewAnchor = anchor;
+    m_previewAfter = after;
+    // As moveBooks, without saving: that waits for the drop.
+    m_settings.setCustomOrder(Settings::moveBooks(allInOrder(), ids, anchor, after));
+    m_proxy->customRanks = m_settings.customRanks();
+    if (m_proxy->sortKey != QLatin1String("custom")) setSort(QStringLiteral("custom"));
+    else {
+        m_proxy->invalidate();
+        m_proxy->sort(0);
+    }
+}
+
+void LibraryView::endOrderPreview(bool keep)
+{
+    if (!m_previewing) return;
+    m_previewing = false;
+    m_previewAnchor = 0;
+    if (keep) {
+        emit settingsChanged();   // the order shown is the order kept
+        return;
+    }
+    // Given up (the drag left the books, or Esc): everything as it was.
+    m_settings.libraryCustomOrder = m_orderBefore;
+    m_proxy->customRanks = m_settings.customRanks();
+    m_settings.librarySort = m_sortBefore;
+    setSort(m_sortBefore);
+    m_settings.librarySortReversed = m_reversedBefore;
+    setSortReversed(m_reversedBefore);
 }
 
 bool LibraryView::resetOrder()
@@ -1318,6 +1347,7 @@ void LibraryView::showBookMenu(const QPoint& globalPos, const QModelIndex& index
     if (b->finished()) menu.addAction(tr("Mark as Not Finished"), this, [this, ids] { for (int i : ids) setFinished(i, false); });
     else menu.addAction(tr("Mark as Finished"), this, [this, ids] { for (int i : ids) setFinished(i, true); });
     if (b->finished() || b->started()) menu.addAction(tr("Mark as Unread"), this, [this, ids] { markUnread(ids); });
+    menu.addSeparator();   // what takes the book away, apart from the rest
     menu.addAction(tr("Remove from Library"), this, [this, ids] {
         const QString what = ids.size() == 1 ? tr("\"%1\"").arg(bookById(ids.first()) ? bookById(ids.first())->title : QString())
                                              : count(int(ids.size()), tr("%1 book"), tr("%1 books"));
@@ -1482,6 +1512,7 @@ bool LibraryView::handleDrag(QAbstractItemView* view, QEvent* e)
     };
     if (e->type() == QEvent::DragLeave) {
         stop();
+        endOrderPreview(false);   // left without a drop: the books as they were
         return true;
     }
     auto* d = static_cast<QDropEvent*>(e);   // QDragEnterEvent and QDragMoveEvent are drop events too
@@ -1499,31 +1530,35 @@ bool LibraryView::handleDrag(QAbstractItemView* view, QEvent* e)
     bool after = false;
     QRect line;
     const bool found = dropPlace(view, d->position().toPoint(), &anchor, &after, &line);
+    QList<int> ids;
+    for (const QByteArray& b : d->mimeData()->data(QString::fromLatin1(kBookMime)).split(','))
+        if (b.toInt()) ids << b.toInt();
     if (e->type() == QEvent::Drop) {
         stop();
         if (!found) {
+            endOrderPreview(false);
             d->ignore();
             return true;
         }
-        QList<int> ids;
-        for (const QByteArray& b : d->mimeData()->data(QString::fromLatin1(kBookMime)).split(','))
-            if (b.toInt()) ids << b.toInt();
         d->setDropAction(Qt::MoveAction);
         d->accept();
-        // Once the drag has ended: the view that started it is still inside it.
-        QTimer::singleShot(0, this, [this, ids, anchor, after] { moveBooks(ids, anchor, after); });
+        // Once the drag has ended (the view that started it is still inside it): the place under the pointer, then
+        // the order shown is kept.
+        QTimer::singleShot(0, this, [this, ids, anchor, after] {
+            if (m_previewing) {
+                previewMove(ids, anchor, after);
+                endOrderPreview(true);
+            } else {
+                moveBooks(ids, anchor, after);
+            }
+        });
         return true;
     }
-    // Entering or moving: the line where the books would go.
+    // Entering or moving: the books move to where they would go, at once (no line to show the place: they are in it).
     m_dragView = view;
     m_dragAt = d->position().toPoint();
-    if (!found) m_dropLine->hide();
-    else {
-        if (m_dropLine->parentWidget() != view->viewport()) m_dropLine->setParent(view->viewport());
-        m_dropLine->setGeometry(line);
-        m_dropLine->raise();
-        m_dropLine->show();
-    }
+    m_dropLine->hide();
+    if (found) previewMove(ids, anchor, after);
     d->setDropAction(Qt::MoveAction);
     d->accept();
     const int edge = 48;

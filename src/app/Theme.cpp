@@ -101,6 +101,7 @@ QCheckBox::indicator:hover { border-color: @accent; }
 QCheckBox::indicator:checked { background: @accent; border-color: @accent; image: url(@check); }
 QCheckBox::indicator:disabled { border-color: @line; background: transparent; }
 QFrame#Rule { background: @line; border: 0; }
+QFrame#SettingsCard { background: @pop; border: 1px solid @line; border-radius: 10px; }
 QPushButton#Suggested { border: 2px solid @accent; font-weight: 600; padding: 5px 13px; }
 QTabWidget::pane { border: 1px solid @line; border-radius: 8px; top: -1px; background: @surface; }
 QTabBar::tab { background: transparent; color: @muted; padding: 8px 14px; border: 0; border-bottom: 2px solid transparent; }

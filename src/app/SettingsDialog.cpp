@@ -40,6 +40,7 @@
 #include <QTabWidget>
 
 #include <algorithm>
+#include <climits>
 #include <cmath>
 #include <QTreeWidget>
 #include <QUrl>
@@ -63,6 +64,48 @@ QLabel* muted(const QString& text)
     l->setObjectName(QStringLiteral("Muted"));
     l->setWordWrap(true);
     return l;
+}
+
+// A settings page's sections each in a frame of its own under its title (the owner's report, 2026-12-13: "there's a lot
+// going on ... a bit hard to read ... they're not grouped well"): what belongs together is seen together. Run on a
+// page's layout once it is filled: everything from one section title to the next goes into a frame.
+void frameSections(QVBoxLayout* lay, bool introPlain = false)
+{
+    QList<QLayoutItem*> items;
+    while (lay->count() > 0) items << lay->takeAt(0);
+    QVBoxLayout* card = nullptr;
+    for (int i = 0; i < int(items.size()); ++i) {
+        QLayoutItem* it = items[i];
+        QWidget* w = it->widget();
+        const bool title = w && w->objectName() == QLatin1String("PanelTitle");
+        // The stretch at the page's end stays the page's; and, when asked, what comes before the first title (a
+        // page's opening words).
+        if ((it->spacerItem() && i == int(items.size()) - 1) || (introPlain && !card && !title)) {
+            lay->addItem(it);
+            continue;
+        }
+        if (title || !card) {
+            if (title) {
+                lay->addWidget(w);
+                delete it;
+            }
+            auto* frame = new QFrame;
+            frame->setObjectName(QStringLiteral("SettingsCard"));
+            card = new QVBoxLayout(frame);
+            card->setContentsMargins(14, 10, 14, 12);
+            card->setSpacing(8);
+            lay->addWidget(frame);
+            if (title) continue;
+        }
+        if (w) {
+            card->addWidget(w);
+            delete it;
+        } else if (QLayout* inner = it->layout()) {
+            card->addLayout(inner);
+        } else {
+            card->addItem(it);
+        }
+    }
 }
 
 QString storeName()
@@ -98,6 +141,14 @@ SettingsDialog::SettingsDialog(Settings& settings, const std::vector<Command*>& 
     generalScroll->setWidgetResizable(true);
     generalScroll->setFrameShape(QFrame::NoFrame);
     m_tabs->addTab(generalScroll, tr("General"));
+    // Reading: how pages turn and look, and what happens while reading (2026-12-13; in General and Translation before).
+    auto* readingScroll = new QScrollArea;
+    readingScroll->setWidget(buildReadingTab());
+    readingScroll->setWidgetResizable(true);
+    readingScroll->setFrameShape(QFrame::NoFrame);
+    // Its name is the menu's "Reading…" without the dots: "Reading" alone is also the library's filter for the books
+    // being read, which reads differently in other languages (Spanish: "Leyendo" there, "Lectura" here).
+    m_tabs->addTab(readingScroll, tr("Reading…").remove(QStringLiteral("…")));
     m_tabs->addTab(scroll, tr("Translation"));
     m_tabs->addTab(buildAudioTab(), tr("Audio"));
     m_tabs->addTab(buildShortcutsTab(), tr("Keyboard Shortcuts"));
@@ -131,7 +182,7 @@ SettingsDialog::SettingsDialog(Settings& settings, const std::vector<Command*>& 
     connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
     connect(m_tabs, &QTabWidget::currentChanged, m_message, &QWidget::hide);
 
-    resize(640, 660);
+    resize(700, 680);   // six pages' names in one row, and the sections' frames
     fill();
     refreshTranslation();
 }
@@ -146,6 +197,8 @@ void SettingsDialog::setSyncPanel(QWidget* panel)
 {
     if (m_syncPanel || !panel) return;
     m_syncPanel = panel;
+    // Its sections in frames, as the other pages' (its opening words stay above them).
+    if (auto* v = qobject_cast<QVBoxLayout*>(panel->layout())) frameSections(v, true);
     auto* scroll = new QScrollArea;
     scroll->setWidget(panel);
     scroll->setWidgetResizable(true);
@@ -185,6 +238,10 @@ void SettingsDialog::reject()
         s.practiceHighlights = b.practiceHighlights;
         s.practiceLookups = b.practiceLookups;
         s.defineInContext = b.defineInContext;
+        if (s.menuLayout != b.menuLayout) {
+            s.menuLayout = b.menuLayout;
+            emit menuLayoutChanged();   // the menus as they were
+        }
         s.offlineBooks = b.offlineBooks;
         s.useGemini = b.useGemini;
         s.geminiModel = b.geminiModel;
@@ -561,29 +618,39 @@ QWidget* SettingsDialog::buildTranslationTab()
         connect(m_translatorRemove, &QPushButton::clicked, this, &SettingsDialog::removeTranslator);
     }
 
-    lay->addWidget(sectionTitle(tr("WHILE READING")));
+    // What happens while reading, and what joins the Word List: on the Reading page since 2026-12-13 (the owner: "the
+    // settings are kind of all spread out"; they were at the end of Translation). Made here, with the translation
+    // switches they are wired with; buildReadingTab() puts them on its page.
+    m_whileReadingBox = new QWidget;
+    auto* whileLay = new QVBoxLayout(m_whileReadingBox);
+    whileLay->setContentsMargins(0, 0, 0, 0);
+    whileLay->setSpacing(8);
     m_auto = new QCheckBox(tr("Translate When Text Is Selected"));
     m_auto->setToolTip(tr("Off: selecting only selects. Right-click the selection and choose Translate, or press Ctrl+E."));
     m_auto->setProperty("testId", "translateOnSelect");
-    lay->addWidget(m_auto);
+    whileLay->addWidget(m_auto);
+    m_wordListBox = new QWidget;
+    auto* wordsLay = new QVBoxLayout(m_wordListBox);
+    wordsLay->setContentsMargins(0, 0, 0, 0);
+    wordsLay->setSpacing(8);
     // What joins the Word List (on the Practice page before 2026-12-10: the owner found that page confusing).
     m_saveHighlights = new QCheckBox(tr("Add Highlighted Words to the Word List"));
     m_saveHighlights->setToolTip(tr("Words and short phrases (up to 4 words) you highlight are saved in the Word List without looking "
                                     "them up. The offline dictionary fills in the meaning when it knows the word."));
     m_saveHighlights->setProperty("testId", "practiceHighlights");
-    lay->addWidget(m_saveHighlights);
+    wordsLay->addWidget(m_saveHighlights);
     // Off at first: the Word List is what was highlighted, not everything looked up (the owner's choice, 2026-11-26).
     m_saveLookups = new QCheckBox(tr("Add Looked-Up Words to the Word List"));
     m_saveLookups->setToolTip(tr("Off: only highlighted words are saved for practice. On: every word or passage translated is saved too."));
     m_saveLookups->setProperty("testId", "practiceLookups");
-    lay->addWidget(m_saveLookups);
+    wordsLay->addWidget(m_saveLookups);
     // The new words defined as Redefine in Context does (the owner's choice, 2026-12-10), with Gemini Flash: on even
     // when Gemini only explains sentences, since it asks in the background, never while a pop-up waits.
     m_defineInContext = new QCheckBox(tr("Define New Words in Context"));
     m_defineInContext->setToolTip(tr("A few seconds after a word joins the Word List, Gemini Flash says what it means in its "
                                      "sentence, as Redefine in Context does. Needs a Gemini key."));
     m_defineInContext->setProperty("testId", "defineInContext");
-    lay->addWidget(m_defineInContext);
+    wordsLay->addWidget(m_defineInContext);
 
     // At the bottom, after every engine is described (the owner's request, 2026-11-25: not in the middle of Gemini's
     // section). A book is let back online by opening it and clearing the box (no button empties the whole list).
@@ -593,7 +660,7 @@ QWidget* SettingsDialog::buildTranslationTab()
                             "computer still answer for it.")));
     m_bookOffline = new QCheckBox(tr("Keep This Book Offline"));
     m_bookOffline->setProperty("testId", "bookOffline");
-    m_bookOffline->setToolTip(tr("Text from the open book is never sent to Gemini. Also in Settings > Translation in the menu bar."));
+    m_bookOffline->setToolTip(tr("Text from the open book is never sent to Gemini. Also in the menu bar, with the translation engines."));
     lay->addWidget(m_bookOffline);
     m_offlineCount = muted(QString());
     m_offlineCount->setProperty("testId", "offlineCount");
@@ -655,6 +722,7 @@ QWidget* SettingsDialog::buildTranslationTab()
         m_settings.lmStudioAddress = v.isEmpty() ? QStringLiteral("http://localhost:1234") : v;
         emit translationChanged();
     });
+    frameSections(lay);
     return page;
 }
 
@@ -665,6 +733,7 @@ void SettingsDialog::refreshTranslation()
     m_saveHighlights->setChecked(m_settings.practiceHighlights);
     m_saveLookups->setChecked(m_settings.practiceLookups);
     m_defineInContext->setChecked(m_settings.defineInContext);
+    if (m_menuLayout) m_menuLayout->setCurrentIndex(qMax(0, m_menuLayout->findData(m_settings.menuLayout)));
     fillOrder();   // the settings put back (Cancel) or changed elsewhere
     m_geminiWait->setValue(m_settings.geminiWaitMs / 1000.0);
     m_lmWait->setValue(m_settings.lmStudioWaitMs / 1000.0);
@@ -1260,6 +1329,13 @@ QWidget* SettingsDialog::buildShortcutsTab()
     lay->addWidget(muted(tr("Click a shortcut and press the new keys. Backspace clears it. Under Mouse, click and then "
                             "press the middle, back or forward button (with Ctrl, Shift or Alt if you like); Backspace "
                             "clears it.")));
+    // Find a command by a part of its name (the list is long).
+    m_shortcutSearch = new QLineEdit;
+    m_shortcutSearch->setPlaceholderText(tr("Search Commands"));
+    m_shortcutSearch->setClearButtonEnabled(true);
+    m_shortcutSearch->setProperty("testId", "shortcutSearch");
+    lay->addWidget(m_shortcutSearch);
+    connect(m_shortcutSearch, &QLineEdit::textChanged, this, &SettingsDialog::filterShortcuts);
     m_list = new QTreeWidget;
     m_list->setColumnCount(3);
     m_list->setHeaderLabels({tr("Command"), tr("Shortcut"), tr("Mouse")});
@@ -1285,8 +1361,44 @@ void SettingsDialog::fill()
 {
     fillLibraryFolders();
     m_list->clear();
-    for (Command* c : m_commands) {
-        auto* it = new QTreeWidgetItem(m_list, {c->label});
+    // Grouped as the menus are, in their order (the owner's request, 2026-12-13: the list was in no order one could
+    // follow): a heading for each menu, then its commands; the commands in no menu last.
+    // A menu's commands stay together under one heading, also those after one of its submenus (the submenu's own
+    // heading follows): by where each group begins in the menus, then by the command's own place.
+    std::vector<Command*> sorted = m_commands;
+    QHash<QString, int> begins;
+    for (const Command* c : sorted) {
+        const int at = c->order > 0 ? c->order : INT_MAX;
+        if (!begins.contains(c->group) || at < begins.value(c->group)) begins.insert(c->group, at);
+    }
+    std::stable_sort(sorted.begin(), sorted.end(), [&begins](const Command* a, const Command* b) {
+        const int ga = begins.value(a->group), gb = begins.value(b->group);
+        if (ga != gb) return ga < gb;
+        return (a->order > 0 ? a->order : INT_MAX) < (b->order > 0 ? b->order : INT_MAX);
+    });
+    QString group;
+    for (Command* c : sorted) {
+        if (c->group != group) {
+            group = c->group;
+            auto* heading = new QTreeWidgetItem(m_list, {group.toUpper()});
+            heading->setFirstColumnSpanned(true);
+            heading->setFlags(Qt::ItemIsEnabled);
+            heading->setData(0, Qt::UserRole + 1, QStringLiteral("group"));
+            QFont f = m_list->font();
+            f.setPointSizeF(f.pointSizeF() * 0.86);
+            f.setWeight(QFont::DemiBold);
+            f.setLetterSpacing(QFont::AbsoluteSpacing, 1);
+            heading->setFont(0, f);
+            heading->setForeground(0, palette().color(QPalette::PlaceholderText));
+        }
+        // Its second keys, in effect while it keeps its own ("also F1"): no key works without being listed.
+        QString label = c->label;
+        if (!c->alsoKeys.isEmpty()) {
+            QStringList also;
+            for (const QKeySequence& k : c->alsoKeys) also << k.toString(QKeySequence::NativeText);
+            label += QStringLiteral("  ") + tr("(also %1)").arg(also.join(QStringLiteral(", ")));
+        }
+        auto* it = new QTreeWidgetItem(m_list, {label});
         it->setToolTip(0, c->hint);
         it->setData(0, Qt::UserRole, c->id);
         auto* edit = new QKeySequenceEdit(c->action->shortcut());
@@ -1325,6 +1437,32 @@ void SettingsDialog::fill()
             mouse->setText(on ? tr("Press a Button…") : current.isEmpty() ? QStringLiteral("—") : mouse_shortcut::display(current));
         });
     }
+    filterShortcuts();
+}
+
+void SettingsDialog::filterShortcuts()
+{
+    // The commands whose name has every word typed; a heading shows while one of its commands does.
+    const QStringList words = m_shortcutSearch ? m_shortcutSearch->text().split(QLatin1Char(' '), Qt::SkipEmptyParts) : QStringList();
+    QTreeWidgetItem* heading = nullptr;
+    bool any = false;
+    auto close = [&] {
+        if (heading) heading->setHidden(!any);
+    };
+    for (int i = 0; i < m_list->topLevelItemCount(); ++i) {
+        QTreeWidgetItem* it = m_list->topLevelItem(i);
+        if (it->data(0, Qt::UserRole + 1).toString() == QLatin1String("group")) {
+            close();
+            heading = it;
+            any = false;
+            continue;
+        }
+        bool show = true;
+        for (const QString& w : words) show = show && it->text(0).contains(w, Qt::CaseInsensitive);
+        it->setHidden(!show);
+        any = any || show;
+    }
+    close();
 }
 
 bool SettingsDialog::eventFilter(QObject* o, QEvent* e)
@@ -1525,6 +1663,40 @@ QWidget* SettingsDialog::buildGeneralTab()
         m_removeFolder->setEnabled(it && !it->data(Qt::UserRole).toString().isEmpty());
     });
 
+    // How the menu bar is grouped (the owner's request, 2026-12-13, to compare layouts): changed at once.
+    lay->addWidget(sectionTitle(tr("MENUS")));
+    {
+        auto* row = new QHBoxLayout;
+        row->setSpacing(10);
+        row->addWidget(new QLabel(tr("Menu Layout")));
+        m_menuLayout = new QComboBox;
+        m_menuLayout->setProperty("testId", "menuLayout");
+        m_menuLayout->addItem(tr("Standard (File, Edit, View, Go, Tools)"), QStringLiteral("standard"));
+        m_menuLayout->addItem(tr("By Activity (Library, Book, View, Words)"), QStringLiteral("activity"));
+        m_menuLayout->setCurrentIndex(qMax(0, m_menuLayout->findData(m_settings.menuLayout)));
+        row->addWidget(m_menuLayout);
+        row->addStretch(1);
+        lay->addLayout(row);
+        lay->addWidget(muted(tr("The same commands and shortcuts either way; only where they are in the menus differs. "
+                                "Right-click a command in a menu to change its shortcut.")));
+        connect(m_menuLayout, &QComboBox::activated, this, [this] {
+            m_settings.menuLayout = m_menuLayout->currentData().toString();
+            emit menuLayoutChanged();
+        });
+    }
+    lay->addStretch(1);
+    frameSections(lay);
+    return page;
+}
+
+// ---------------------------------------------------------------- Reading
+
+QWidget* SettingsDialog::buildReadingTab()
+{
+    auto* page = new QWidget;
+    auto* lay = new QVBoxLayout(page);
+    lay->setContentsMargins(12, 4, 12, 8);
+    lay->setSpacing(8);
     // Text and layout: what the button resets, said beside it.
     lay->addWidget(sectionTitle(tr("TEXT AND LAYOUT")));
     auto* lookRow = new QHBoxLayout;
@@ -1584,6 +1756,11 @@ QWidget* SettingsDialog::buildGeneralTab()
     connect(m_turnSpeed, &QSlider::valueChanged, this, sendTurns);
     connect(m_turnArrows, &QCheckBox::toggled, this, sendTurns);
     fillPageTurns();   // as the settings are now (Duration and Motion greyed out with no animation)
+    // While reading, and what joins the Word List (made in buildTranslationTab, with the switches they belong to).
+    lay->addWidget(sectionTitle(tr("WHILE READING")));
+    lay->addWidget(m_whileReadingBox);
+    lay->addWidget(sectionTitle(tr("WORD LIST")));
+    lay->addWidget(m_wordListBox);
     lay->addStretch(1);
     connect(resetLook, &QPushButton::clicked, this, [this] {
         m_lookReset = true;
@@ -1591,6 +1768,7 @@ QWidget* SettingsDialog::buildGeneralTab()
         m_message->setText(tr("Text and layout for all books are back to the defaults (Cancel puts them back)."));
         m_message->show();
     });
+    frameSections(lay);
     return page;
 }
 
@@ -1941,6 +2119,7 @@ QWidget* SettingsDialog::buildAudioTab()
     });
 #endif
     lay->addStretch(1);
+    frameSections(lay);
     fillAudio();
     return page;
 }

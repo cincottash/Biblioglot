@@ -87,15 +87,18 @@ public:
     void setListBook(int choice);
     int listBook() const;
     QStringList listWords() const;   // the words the Word List shows (tests)
-    // The Word List's pages (as many words a page as it has room for): 0-based; out of range is clamped.
-    void showListPage(int page);
-    int listPage() const { return m_listPage; }
+    // The Word List is one list that scrolls on (the owner's request, 2026-12-13: "I would rather it be infinite
+    // scroll"; numbered pages before): its rows are made kListChunk at a time, the next ones as the scrolling nears the
+    // end. How many words it has, how many rows are made, and scrolling to the end of those (tests).
+    static constexpr int kListChunk = 200;
+    int listWordCount() const { return int(m_listEntries.size()); }
+    int listRowsMade() const;
+    void scrollListToEnd();
     // The Word List's order (a Settings::wordListSort key: "meaning", "meaning-za" and so on); kept in the settings.
     void setListSort(const QString& key);
     QString listSort() const;
     // The Word List's column widths back to their defaults, for the room it has now (its headings' right-click).
     void resetListColumns();
-    int listPageCount() const { return m_listPages; }
     // A word's right-click menu in the Word List (Go to Word, Change Meaning); the caller owns it (tests).
     class QMenu* wordMenuForRow(int row);
     // A word's meanings to choose from (its Meaning cell's "+N ▾" button, and right-click > Meanings): the one shown
@@ -250,8 +253,10 @@ private:
     void starSelected();
     void startOverSelected();
     void deleteSelected();
-    int listRowsPerPage() const;
-    void buildListRows(int first, int count);   // the rows of the page showing (only those are made)
+    void buildListRows(int first, int count);   // rows for these words: from 0 the list anew, further on added
+    void showListRows();                          // the list made (again) when it changed
+    void loadMoreListRows();                      // the next kListChunk rows
+    bool m_listFromTop = true;                    // made again from the top (another search, book or order)
     void sortListEntries();                       // m_listEntries in the order chosen
     bool listIsWide() const;                      // the full window, or the panel maximized
     void fitListColumns();                        // the kept widths, or the meaning filling the rest
@@ -264,19 +269,10 @@ private:
     QComboBox* m_listSort = nullptr;                    // the order (each once)
     class QToolButton* m_listSortDirection = nullptr;   // its direction: up (ascending) or down
     void showListSort();                                // both on the order in the settings
-    void updatePageNumbers();
-    class QToolButton* m_prevPage = nullptr;
-    class QToolButton* m_nextPage = nullptr;
-    QWidget* m_pageNumbers = nullptr;   // the pages' numbers between Previous and Next
-    int m_listPage = 0, m_listPages = 1;
     QList<core::WordEntry> m_listEntries;   // every word the Word List has (search and book applied), in order
     bool m_listDirty = true;                 // the rows showing need making again
-    int m_builtPage = -1, m_builtPer = 0;    // the page and rows a page the rows showing were made for
-    mutable int m_rowHeight = 0;             // a row's height, once measured (every row is as tall)
     QSet<int> m_keepSelected;                // word ids selected again when the rows are made again
     int m_keepCurrent = 0;
-    QString m_numbersMade;                   // what the page numbers showing were made for
-    int m_wheel = 0;
     class QMenu* wordMenu(QTreeWidgetItem* it);
     class QMenu* meaningsMenu(QTreeWidgetItem* it, QWidget* parent);
     class QMenu* placesMenu(QTreeWidgetItem* it, QWidget* parent, bool tickShown);
@@ -348,6 +344,7 @@ private:
     QLabel* m_empty;
     QComboBox* m_book;
     QCheckBox* m_dir[4];
+    QLabel* m_dirHint[4] = {nullptr, nullptr, nullptr, nullptr};   // under each: what the card shows and asks
     QCheckBox* m_passages;
     QCheckBox* m_starred;
     // How (the owner's request, 2026-12-10: "this menu is really confusing and I think it has too many options"): two

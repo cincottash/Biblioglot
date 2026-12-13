@@ -21,6 +21,13 @@ struct Command {
     QKeySequence shortcut;          // in effect (the default, or the one set in Settings)
     QKeySequence defaultShortcut;
     QString mouse;                  // a mouse button that runs it ("Back", "Ctrl+Forward"), set in Settings
+    // Second keys people expect, in effect while the command keeps its default (F1 for Show Commands): shown with it in
+    // Keyboard Shortcuts, so no key works without being listed.
+    QList<QKeySequence> alsoKeys;
+    // Where it is in the menus now (the menu's name, "Tools ▸ Translation"; "Other" when in none), and its place in
+    // their order: Keyboard Shortcuts lists the commands grouped the same way (the owner's request, 2026-12-13).
+    QString group;
+    int order = 0;
     std::function<void()> run;
     std::function<bool()> enabled;   // null = always
     QAction* action = nullptr;

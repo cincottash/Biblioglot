@@ -43,7 +43,8 @@ struct DictionaryInfo;
 class SettingsDialog : public QDialog {
     Q_OBJECT
 public:
-    enum Tab { GeneralTab = 0, TranslationTab = 1, AudioTab = 2, ShortcutsTab = 3, SyncTab = 4 };
+    // The pages in their order (Reading since 2026-12-13: page turns, text and layout, what happens while reading).
+    enum Tab { GeneralTab = 0, ReadingTab = 1, TranslationTab = 2, AudioTab = 3, ShortcutsTab = 4, SyncTab = 5 };
 
     SettingsDialog(Settings& settings, const std::vector<Command*>& commands, core::GeminiProvider* gemini,
                    core::LmStudioProvider* lmStudio, bool interactive, QWidget* parent);
@@ -61,6 +62,9 @@ public:
     QString setMouseShortcut(const QString& id, const QString& binding);
     void resetShortcuts();
     QTreeWidget* shortcutList() const { return m_list; }
+    // The list again as the commands are now (a shortcut changed from a menu, or the menus grouped another way: the list
+    // is grouped as they are).
+    void reloadShortcuts() { fill(); }
     void setDataFolder(const QString& folder, bool temporary);
 
     // Translation tab (also used by tests)
@@ -152,6 +156,7 @@ signals:
     void addLibraryFolderRequested();
     void cancelled();   // the settings were put back: apply them again
     void pageTurnChanged();   // the page turn animation, its duration or motion, or the arrows changed: apply and save
+    void menuLayoutChanged();   // General > Menus: the menu bar grouped the other way, at once
 
 private:
     QWidget* buildTranslationTab();
@@ -159,7 +164,13 @@ private:
     class QListWidget* m_order = nullptr;
     QWidget* buildShortcutsTab();
     QWidget* buildGeneralTab();
+    QWidget* buildReadingTab();
+    void filterShortcuts();
     QWidget* buildAudioTab();
+    QWidget* m_whileReadingBox = nullptr;   // made with the translation switches, shown on the Reading page
+    QWidget* m_wordListBox = nullptr;
+    QComboBox* m_menuLayout = nullptr;
+    QLineEdit* m_shortcutSearch = nullptr;
     void fillAudio();
     void fill();
     void fillPageTurns();   // Settings > General > Page Turns, from the settings

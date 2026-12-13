@@ -130,7 +130,13 @@ public:
     // at once when a highlight, note or bookmark is made on it (readHere).
     static constexpr int kTurnsToRead = 2;
     int turnsHere() const { return m_turnsHere; }
-    void readHere();
+    // `at`: where on the screen shown it was made. The place read is then that point, not the screen's start: a
+    // computer's screen holds several of a phone's, so the screen's start sent the phone back to where the screen
+    // began, or nowhere (the owner's report, 2026-12-13: read a screen on the computer, bookmarked its end, and the
+    // phone "doesn't go to the most recent page"). A look-up (lookedUpAt) moves that point too, on a page being read.
+    void readHere(const core::Position& at = {-1, 0});
+    void lookedUpAt(const core::Position& at);
+    core::Position readTo() const { return m_readTo; }
 
     // Highlights, notes, bookmarks (phase 4).
     void setAnnotations(core::Annotations* a) { m_notes = a; }
@@ -374,6 +380,8 @@ private:
     int m_syncChipMs = kSyncChipMs;
     core::Position m_syncTarget{-1, 0};
     core::Position m_savedAt{-1, 0};   // the place saved last (or opened at)
+    core::Position m_readTo{-1, 0};    // how far the reading got on the screen shown (readHere), until another screen
+    bool readFurther(const core::Position& at);
     core::Position m_openedAt{-1, 0};  // the place the book opened at
     bool m_movedSinceOpen = false;     // a page turned or another place since: a later place arriving is offered, not gone to
     NotePopup* m_note;

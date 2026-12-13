@@ -286,7 +286,11 @@ public:
     // Pages turned forward since the last jump: a place counts as read (and goes to the other devices) after two, or
     // at once when a highlight, note or bookmark is made on it (readHere).
     static constexpr int kTurnsToRead = 2;
-    void readHere();
+    // `at`: where on the screen shown it was made; the place read is then that point, not the screen's start (as on
+    // the desktop, ReaderView::readHere). A look-up (lookedUpAt) moves that point too, on a page being read.
+    void readHere(const core::Position& at = {-1, 0});
+    void lookedUpAt(const core::Position& at);
+    core::Position readTo() const { return m_readTo; }
     // Away this long (the app in the background, the screen off), the open book counts as opened again for a later
     // place arriving from another device: gone to, not only offered.
     static constexpr qint64 kAwayMs = 60 * 1000;
@@ -802,8 +806,12 @@ private:
     core::Position m_savedAt{-1, 0};     // the place saved last (or opened at): only a move from it is saved
     bool m_movedSinceOpen = false;       // a page turned or a jump since the book opened (a later place arriving moves
                                          // the book there until then; offered after), or since the app came back
-    QElapsedTimer m_awaySince;           // the app in the background (or the screen off) since
+    // The app in the background (or the screen off) since: the clock's time, not a QElapsedTimer, which stands still
+    // on Android while the phone sleeps (an hour away could count as seconds).
+    qint64 m_awaySince = 0;
     qint64 m_awayMs = kAwayMs;
+    core::Position m_readTo{-1, 0};      // how far the reading got on the screen shown (readHere), until another screen
+    bool readFurther(const core::Position& at);
     core::Position m_screenEnd{-1, 0};   // the end of what the screen shows (two pages side by side: both)
     core::Position m_screenStart{-1, 0};
     QTimer m_alongsideTimer;             // a quick run of page turns asks once, for the page it stops on

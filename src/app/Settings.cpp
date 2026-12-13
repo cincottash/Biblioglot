@@ -107,6 +107,7 @@ void fields(Settings& s, F&& f)
     f("card_next_ms", s.cardNextMs);
     f("card_motion", s.cardMotion);
     f("word_list_sort", s.wordListSort);
+    f("menu_layout", s.menuLayout);
     f("word_list_columns", s.wordListColumns);
     f("word_list_columns_wide", s.wordListColumnsWide);
     f("gemini_wait_ms", s.geminiWaitMs);
