@@ -2438,6 +2438,91 @@ QVariantList MobileApp::wordPlaces(int id) const
     return out;
 }
 
+QVariantMap MobileApp::wordDetails(int id) const
+{
+    // Everything about the word on one page (the owner's request, 2026-12-11: "all the information on a one page"), as
+    // the desktop's Word Details: its meanings, every place with the whole sentence, what it means there and the
+    // sentence's translation, how often it was looked up, its decks.
+    if (!m_words) return {};
+    const core::WordEntry w = m_words->word(id);
+    if (!w.id) return {};
+    const QStringList forms{w.text, w.lemma};
+    QVariantList places;
+    QStringList books;
+    int notAsked = 0, index = 0, counted = 0;
+    bool ownIsPlace = false;
+    for (const core::WordSeenAt& p : m_words->places(id)) {
+        counted += p.times;
+        if (!books.contains(p.bookTitle)) books << p.bookTitle;
+        if (!w.sentence.trimmed().isEmpty() && p.sentence.simplified() == w.sentence.simplified()) ownIsPlace = true;
+        const bool asked = !p.contextChecked.isEmpty();
+        if (!asked && p.meaning.isEmpty()) ++notAsked;
+        QStringList where;
+        if (!p.pageLabel.isEmpty()) where << tr("Page %1").arg(p.pageLabel);
+        if (!p.chapter.isEmpty()) where << p.chapter;
+        if (p.times > 1) where << tr("Looked Up %1 Times").arg(p.times);
+        places << QVariantMap{{QStringLiteral("index"), index++},
+                              {QStringLiteral("bookKey"), p.bookTitle},
+                              {QStringLiteral("book"), p.bookTitle.isEmpty() ? tr("A book no longer in the library") : p.bookTitle},
+                              {QStringLiteral("where"), where.join(QStringLiteral(" · "))},
+                              {QStringLiteral("sentence"), core::sentenceWithWordHtml(p.sentence, forms)},
+                              {QStringLiteral("hasSentence"), !p.sentence.trimmed().isEmpty()},
+                              {QStringLiteral("meaning"), p.meaning},
+                              {QStringLiteral("pos"), p.partOfSpeech},
+                              {QStringLiteral("translation"), p.sentenceTranslation},
+                              {QStringLiteral("asked"), asked},
+                              {QStringLiteral("here"), p.bookId != 0}};
+    }
+    // Book by book (the books in the order of their latest place, each book's places the latest first); the first of
+    // each book carries its title above it.
+    QVariantList grouped;
+    for (const QString& book : std::as_const(books)) {
+        bool first = true;
+        for (const QVariant& v : std::as_const(places)) {
+            QVariantMap m = v.toMap();
+            if (m.value(QStringLiteral("bookKey")).toString() != book) continue;
+            m.insert(QStringLiteral("firstOfBook"), first);
+            first = false;
+            grouped << m;
+        }
+    }
+    places = grouped;
+    QStringList about;
+    if (!w.partOfSpeech.isEmpty()) about << w.partOfSpeech;
+    about << core::languages::displayName(w.language.isEmpty() ? QStringLiteral("es") : w.language);
+    QStringList decks;
+    for (const core::Deck& d : m_words->decks())
+        if (m_words->deckWords(d.id).contains(w.id)) decks << d.name;
+    auto day = [](const QDateTime& t) { return t.isValid() ? QLocale().toString(t.toLocalTime().date(), QLocale::LongFormat) : QString(); };
+    QVariantMap out{{QStringLiteral("id"), w.id},
+                    {QStringLiteral("text"), w.text},
+                    {QStringLiteral("lemma"), !w.lemma.isEmpty() && w.lemma.compare(w.text, Qt::CaseInsensitive) != 0 ? w.lemma : QString()},
+                    {QStringLiteral("about"), about.join(QStringLiteral(" · "))},
+                    {QStringLiteral("meaning"), w.translation},
+                    {QStringLiteral("edited"), w.edited},
+                    {QStringLiteral("others"), w.alternatives},
+                    {QStringLiteral("definition"), w.definition},
+                    {QStringLiteral("note"), w.note},
+                    {QStringLiteral("userNote"), w.userNote},
+                    {QStringLiteral("starred"), w.starred},
+                    {QStringLiteral("lookups"), w.lookups},
+                    {QStringLiteral("added"), day(w.added)},
+                    {QStringLiteral("lastSeen"), day(w.lastSeen)},
+                    {QStringLiteral("decks"), decks},
+                    {QStringLiteral("booksCount"), int(books.size())},
+                    {QStringLiteral("notAsked"), notAsked},
+                    // Looked up before every place was kept (2026-12-08): those lookups' places are unknown.
+                    {QStringLiteral("earlier"), !places.isEmpty() && counted < w.lookups},
+                    {QStringLiteral("places"), places}};
+    // The sentence saved with the word when it is no place's (a typed translation, or saved before places were kept).
+    if (!w.sentence.trimmed().isEmpty() && !ownIsPlace) {
+        out.insert(QStringLiteral("ownSentence"), core::sentenceWithWordHtml(w.sentence, forms));
+        out.insert(QStringLiteral("ownTranslation"), w.sentenceTranslation);
+        out.insert(QStringLiteral("ownMeaning"), w.contextChecked.isEmpty() ? QString() : w.translation);
+    }
+    return out;
+}
+
 void MobileApp::showWordPlace(int id, int index)
 {
     // One of the word's places (wordPlaces), as Show in Book goes to its latest.

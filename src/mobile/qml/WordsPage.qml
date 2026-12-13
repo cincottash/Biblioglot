@@ -137,21 +137,19 @@ Page {
         property string meaning: ""
         property string headword: ""
         property int lookups: 0
-        property var places: []
-        onAboutToShow: places = words.app.wordPlaces(wordId)
+        // Everything about the word on one page (the owner's request, 2026-12-11, as the desktop's Word Details…): its
+        // meanings and every place it was read in (Places… before), Star, Start Over and Delete.
+        MenuItem {
+            objectName: "wordDetailsItem"
+            text: qsTr("Word Details")
+            font.weight: Font.DemiBold
+            onTriggered: wordDetails.openFor(wordMenu.wordId)
+        }
         MenuItem {
             objectName: "wordShowInBook"
             text: qsTr("Show in Book")
             // Back to the reader (its book, or the word's book once it opens).
             onTriggered: { words.app.showWordInBook(wordMenu.wordId); words.closeRequested() }
-        }
-        // Every place it was looked up or highlighted (the owner's request, 2026-12-08: "reveal all the locations"),
-        // as the desktop's right-click > Places.
-        MenuItem {
-            objectName: "wordPlaces"
-            text: qsTr("Places (%1)…").arg(wordMenu.places.length)
-            enabled: wordMenu.places.length > 0
-            onTriggered: placesSheet.open()
         }
         MenuItem {
             objectName: "wordChangeMeaning"
@@ -163,11 +161,6 @@ Page {
             objectName: "wordSelect"
             text: qsTr("Select (for Practice or a Deck)")
             onTriggered: words.chosen = [wordMenu.wordId]
-        }
-        MenuItem {
-            objectName: "wordStartOver"
-            text: qsTr("Start Over")
-            onTriggered: words.app.startOverWord(wordMenu.wordId)
         }
     }
     // Change Meaning (the owner's request, 2026-12-08, as on the desktop): type a meaning, or tap one of the word's own
@@ -298,67 +291,14 @@ Page {
             else words.app.setWordMeaning(wordId, meaningField.text)
         }
     }
-    // The word's places (wordMenu.places), the latest first: a tap goes there, in the reader.
-    Dialog {
-        id: placesSheet
-        objectName: "placesSheet"
-        anchors.centerIn: parent
-        width: parent.width - 32
-        modal: true
-        // The word, as the list behind the sheet is covered.
-        title: wordMenu.headword !== "" ? qsTr("Places: %1").arg(wordMenu.headword) : qsTr("Places")
-        standardButtons: Dialog.Close
-        // Looked up before every place was kept: those lookups' places are unknown.
-        readonly property int counted: wordMenu.places.reduce(function(sum, p) { return sum + p.times }, 0)
-        contentItem: ListView {
-            objectName: "placeList"
-            clip: true
-            implicitHeight: Math.min(contentHeight, words.height - 220)
-            model: wordMenu.places
-            delegate: ItemDelegate {
-                id: placeRow
-                required property var modelData
-                required property int index
-                objectName: "place" + index
-                width: ListView.view.width
-                enabled: modelData.here
-                contentItem: ColumnLayout {
-                    spacing: 2
-                    Label {
-                        Layout.fillWidth: true
-                        text: placeRow.modelData.where
-                        color: words.theme.fg
-                        font.weight: Font.DemiBold
-                        elide: Text.ElideRight
-                    }
-                    Label {
-                        Layout.fillWidth: true
-                        visible: text !== ""
-                        text: placeRow.modelData.here ? placeRow.modelData.sentence : qsTr("This book isn't in the library on this device.")
-                        color: words.theme.muted
-                        font.pixelSize: 13
-                        wrapMode: Text.Wrap
-                        maximumLineCount: 3
-                        elide: Text.ElideRight
-                    }
-                }
-                onClicked: {
-                    placesSheet.close()
-                    words.app.showWordPlace(wordMenu.wordId, placeRow.index)
-                    words.closeRequested()
-                }
-            }
-            footer: Label {
-                objectName: "placesEarlier"
-                width: ListView.view ? ListView.view.width : 0
-                visible: placesSheet.counted < wordMenu.lookups
-                height: visible ? implicitHeight + 16 : 0
-                topPadding: 12
-                text: qsTr("Earlier Lookups: No Place Kept")
-                color: words.theme.muted
-                font.pixelSize: 13
-            }
-        }
+    // Word Details (the owner's request, 2026-12-11, as on the desktop): everything about one word on one page, every
+    // place with its whole sentence included (the places' own sheet before).
+    WordDetailsSheet {
+        id: wordDetails
+        app: words.app
+        theme: words.theme
+        onChangeMeaningRequested: (id, headword, meaning) => meaningDialog.openFor(id, headword, meaning)
+        onPlaceOpened: words.closeRequested()
     }
     // Redefine in Context: what is left, asked before a run.
     Dialog {

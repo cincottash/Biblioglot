@@ -50,6 +50,7 @@ qt_add_qml_module(freereader_mobile
         qml/SearchSheet.qml
         qml/ThemeList.qml
         qml/WordsPage.qml
+        qml/WordDetailsSheet.qml
         qml/LookPanel.qml
         qml/NotebookTools.qml
         qml/StatsPage.qml
