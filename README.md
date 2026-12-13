@@ -195,8 +195,9 @@ Each section below has a short summary; click **More…** under it for the detai
   meaning, or its card has a **Look Up Meaning** button). Each session goes through all your cards in the **Order**
   you choose: Random, Alphabetical, Newest First, Oldest First, or Book Order. Click the card or the space above and
   below it (or press Space) to turn it, and again to turn it back; click left of the card for the card before, right
-  of it for the next (on the phone, tap the sides or swipe). **Next Card** (→) and **Previous Card** (←), beside **Show
-  Answer**, do the same. Nothing is rated. The back lists the word's **Other Meanings**.
+  of it for the next. **Next Card** (→) and **Previous Card** (←), beside **Show Answer**, do the same. On the phone,
+  tap the card to turn it over and back; tap beside it, or swipe, for the card before or the next (a tap on the card
+  itself never changes the card). Nothing is rated. The back lists the word's **Other Meanings**.
 - The card turns over, and the next card comes in, with an animation you choose under **Animations** on the practice
   page: the same styles as the page turns (Card Flip, Slide, Page Curl and more, or None), how long each takes, and
   their **Motion**.
