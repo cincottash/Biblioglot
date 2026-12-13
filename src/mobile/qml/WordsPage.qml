@@ -135,6 +135,30 @@ Page {
             font.pixelSize: 12
         }
     }
+    // A button in the accent color with round corners (Practice Menu, End Session; the owner's request, 2026-12-13).
+    component SoftButton: Button {
+        id: soft
+        highlighted: true
+        leftPadding: 22
+        rightPadding: 22
+        topPadding: 12
+        bottomPadding: 12
+        contentItem: Label {
+            text: soft.text
+            font: soft.font
+            color: words.theme.accentText
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+            elide: Text.ElideRight
+        }
+        background: Rectangle {
+            objectName: soft.objectName + "Background"
+            implicitHeight: words.theme.touch
+            radius: 14
+            color: soft.down ? Qt.darker(words.theme.accent, 1.15) : words.theme.accent
+            opacity: soft.enabled ? 1 : 0.5
+        }
+    }
     // A practice option: a check box bound to one of the app's options by name.
     component Option: CheckBox {
         id: opt
@@ -870,14 +894,17 @@ Page {
             }
             }
 
-            // A card.
+            // A card. The card's own row reaches the screen's sides: the strips beside the card take taps (cardArea).
             ColumnLayout {
                 visible: words.p.active === true && words.p.atMenu !== true
                 anchors.fill: parent
-                anchors.margins: 20
+                anchors.topMargin: 20
+                anchors.bottomMargin: 20
                 spacing: 10
                 RowLayout {
                     Layout.fillWidth: true
+                    Layout.leftMargin: 20
+                    Layout.rightMargin: 20
                     Label { text: words.p.direction || ""; color: words.theme.muted; font.pixelSize: words.theme.small; Layout.fillWidth: true }
                     Label { text: words.p.progress || ""; color: words.theme.muted; font.pixelSize: words.theme.small }
                     // Marks the card's word (Starred Words Only, the Word List); a card is never marked by itself.
@@ -891,14 +918,18 @@ Page {
                         onClicked: words.app.starCard()
                     }
                 }
-                // The card (the owner's requests, 2026-11-29 and 30): a tap anywhere turns it over (and back); a swipe
-                // left brings the next card, a swipe right the one before, turned over or not. Nothing is rated.
+                // The card (the owner's requests, 2026-11-29 and 30, and 2026-12-13): a tap on it turns it over, the next
+                // tap back; a tap beside it (the strips at the screen's sides) brings the card before (left) or the next
+                // (right), as a swipe does (left: the next card, right: the one before), turned over or not. A tap on
+                // the card never changes the card (the owner's report, 2026-12-13: a tap near its sides did). Nothing
+                // is rated.
                 Item {
                     id: cardArea
                     objectName: "cardArea"
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     property real dx: 0
+                    readonly property real edge: 32   // each strip beside the card
                     readonly property real threshold: width * 0.28
                     function swipe(right) {
                         // Right: the card before (none at the first: it springs back).
@@ -916,29 +947,57 @@ Page {
                         away.right = right
                         away.start()
                     }
+                    // Beside the card: the card before (left) and the next one (right).
+                    Item {
+                        objectName: "cardEdgeLeft"
+                        x: 0
+                        width: cardArea.edge
+                        height: parent.height
+                        TapHandler { onTapped: if (words.p.first !== true) words.goCard(false) }
+                    }
+                    Item {
+                        objectName: "cardEdgeRight"
+                        x: cardArea.width - cardArea.edge
+                        width: cardArea.edge
+                        height: parent.height
+                        TapHandler { onTapped: words.goCard(true) }
+                    }
                     Rectangle {
                         id: face
                         objectName: "cardFace"
-                        width: parent.width
+                        width: parent.width - 2 * cardArea.edge
                         height: parent.height
-                        x: cardArea.dx
+                        x: cardArea.edge + cardArea.dx
                         rotation: cardArea.dx / 40
                         radius: 16
                         color: words.theme.surface
                         border.color: words.theme.line
                         border.width: 1
+                // The card's words; a long answer side scrolls. The tap that turns the card over is in here, on all of the
+                // card: below the scrolling, which took the tap (a long answer side couldn't be turned back; the owner's
+                // report, 2026-12-13).
                 Flickable {
                     id: cardFlick
                     anchors.fill: parent
-                    anchors.margins: 16
+                    anchors.margins: 1   // inside the border
                     contentWidth: width
-                    contentHeight: card.implicitHeight
+                    contentHeight: cardContent.height
                     flickableDirection: Flickable.VerticalFlick
-                    interactive: contentHeight > height + 1   // only a long card scrolls; taps and swipes go to the card
+                    interactive: contentHeight > height + 1   // only a long card scrolls
                     clip: true
+                    Item {
+                        id: cardContent
+                        width: cardFlick.width
+                        height: Math.max(cardFlick.height, card.implicitHeight + 30)
+                        TapHandler {
+                            objectName: "cardTap"
+                            onTapped: words.flipCard()
+                        }
                     ColumnLayout {
                         id: card
-                        width: cardFlick.width
+                        x: 15
+                        y: 15
+                        width: cardContent.width - 30
                         spacing: 10
                         Label {
                             objectName: "cardFront"
@@ -1024,24 +1083,16 @@ Page {
                             color: words.theme.muted
                         }
                     }
-                }
                     }
-                    // A tap in the middle turns the card over; on the left fifth, the card before; on the right fifth, the
-                    // next one (the owner's request, 2026-12-10, as on the desktop).
-                    TapHandler {
-                        objectName: "cardTap"
-                        onTapped: (eventPoint, button) => {
-                            const x = eventPoint.position.x
-                            if (x < cardArea.width / 5) { if (words.p.first !== true) words.goCard(false) }
-                            else if (x > cardArea.width - cardArea.width / 5) words.goCard(true)
-                            else words.flipCard()
-                        }
+                }
                     }
                     // The card turning (animateCard): over the card, its pictures before and after.
                     CardTurn {
                         id: turnLayer
                         objectName: "cardTurn"
-                        anchors.fill: parent
+                        x: cardArea.edge
+                        width: face.width
+                        height: face.height
                         visible: false
                         z: 5
                         background: words.theme.bg
@@ -1080,6 +1131,8 @@ Page {
                 // Type the Answer (as on the desktop): a field and Check instead of Show Answer.
                 RowLayout {
                     Layout.fillWidth: true
+                    Layout.leftMargin: 20
+                    Layout.rightMargin: 20
                     visible: words.p.revealed !== true && words.p.typed === true
                     TextField {
                         id: answer
@@ -1096,54 +1149,37 @@ Page {
                         onClicked: words.checkAnswer()
                     }
                 }
-                // Previous Card and Next Card, on both sides of the card (the owner's requests, 2026-12-08, as on the
-                // desktop, where they sit beside Show Answer): alike and one width; they go as a swipe would.
+                // Practice Menu (the session kept: Continue Practice comes back here) and End Session, right under the
+                // card where Previous Card and Next Card were (gone, 2026-12-13: a swipe or a tap beside the card does
+                // it): one width, round corners (the owner's request, 2026-12-13: "really tight edges with 90-degree
+                // turns ... make them a bit softer").
                 RowLayout {
-                    objectName: "cardButtons"
+                    objectName: "sessionButtons"
                     Layout.alignment: Qt.AlignHCenter
                     spacing: 12
-                    Button {
-                        id: previousButton
-                        objectName: "previousCard"
-                        text: qsTr("Previous Card")
-                        highlighted: true
-                        enabled: words.p.first !== true
-                        Layout.preferredWidth: Math.max(implicitWidth, nextButton.implicitWidth)
-                        onClicked: words.goCard(false)
-                    }
-                    Button {
-                        id: nextButton
-                        objectName: "nextCard"
-                        text: qsTr("Next Card")
-                        highlighted: true
-                        Layout.preferredWidth: Math.max(implicitWidth, previousButton.implicitWidth)
-                        onClicked: words.goCard(true)
-                    }
-                }
-                // Practice Menu (the session kept: Continue Practice comes back here) and End Session: buttons as the
-                // card's own (the owner's request, 2026-12-10).
-                RowLayout {
-                    Layout.alignment: Qt.AlignHCenter
-                    spacing: 12
-                    Button {
+                    SoftButton {
+                        id: menuButton
                         objectName: "practiceMenu"
-                        highlighted: true
                         text: qsTr("Practice Menu")
+                        Layout.preferredWidth: Math.max(implicitWidth, endButton.implicitWidth)
                         onClicked: words.app.showPracticeMenu()
                     }
-                    Button {
+                    SoftButton {
+                        id: endButton
                         objectName: "endSession"
-                        highlighted: true
                         text: qsTr("End Session")
+                        Layout.preferredWidth: Math.max(implicitWidth, menuButton.implicitWidth)
                         onClicked: words.app.endPractice()
                     }
                 }
                 Label {
                     objectName: "cardHint"
                     Layout.fillWidth: true
+                    Layout.leftMargin: 20
+                    Layout.rightMargin: 20
                     horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.Wrap
-                    text: qsTr("Tap the middle to turn over · Tap the left or right side, or swipe, for the card before or the next")
+                    text: qsTr("Tap the card to turn it over · Tap beside it, or swipe, for the card before or the next")
                     font.pixelSize: words.theme.small
                     color: words.theme.muted
                 }
