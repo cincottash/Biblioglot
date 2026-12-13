@@ -1575,6 +1575,7 @@ core::ContextMeanings* MainWindow::contextPassMade()
     if (!m_context) {
         m_context = new core::ContextMeanings(m_words.get(), m_library, this);
         m_context->setAutoFolder(appdata::folder());
+        m_context->setLogFile(QDir(appdata::folder()).filePath(QStringLiteral("context-log.txt")));
         // New words defined by themselves: the Word Lists and flashcards show their meanings (the window, when open,
         // says so too).
         connect(m_context, &core::ContextMeanings::finished, this, [this] {

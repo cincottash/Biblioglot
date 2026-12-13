@@ -2658,6 +2658,7 @@ void MobileApp::ensureContextPass()
     if (m_context || !m_words) return;
     m_context = new core::ContextMeanings(m_words.get(), m_library.get(), this);
     m_context->setAutoFolder(m_folder);
+    m_context->setLogFile(QDir(m_folder).filePath(QStringLiteral("context-log.txt")));
     connect(m_context, &core::ContextMeanings::progress, this, [this] {
         m_contextNote.clear();
         emit contextPassChanged();
