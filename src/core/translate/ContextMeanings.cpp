@@ -518,6 +518,7 @@ bool ContextMeanings::begin(QList<Word> words, bool trial, bool automatic)
     }
     if (!q.words.isEmpty()) m_queue << q;
     m_running = true;
+    m_stopping = false;
     ++m_runId;        // answers of a run before are dropped from now on
     m_onTheWay = 0;   // so they no longer count as on their way
     m_lastProblem.clear();
@@ -531,15 +532,42 @@ bool ContextMeanings::begin(QList<Word> words, bool trial, bool automatic)
 
 void ContextMeanings::stop()
 {
+    // Stop (the owner's rule, 2026-12-15: "stop, finish should save the questions already on their way, but only if
+    // they're complete ... make sure that we don't drop any data"): nothing more is asked; the questions already sent
+    // are waited for, and an answer that comes back whole is saved. One that doesn't (an error, an answer cut short
+    // or unreadable) leaves its words unasked, for the next run: a word is marked asked only when its answer is saved.
     if (!m_running && !m_resume->isActive()) return;
     m_resume->stop();
     m_resumesAt = {};
-    ++m_runId;   // what is on its way is dropped
-    m_onTheWay = 0;
     m_queue.clear();
     m_pending.clear();   // the new words waiting too (Start asks them with the others)
     m_soon->stop();
+    if (m_running && m_onTheWay > 0) {
+        if (m_stopping) return;
+        m_stopping = true;
+        m_savedWhileStopping = 0;
+        writeLog(QStringLiteral("stopping: waiting for the %1 questions on their way").arg(m_onTheWay));
+        m_status = m_onTheWay == 1 ? tr("Stopping: waiting for the question already sent (its answer is saved if it comes back whole)…")
+                                   : tr("Stopping: waiting for the %1 questions already sent (their answers are saved if they come back whole)…")
+                                         .arg(m_onTheWay);
+        emit progress();
+        return;
+    }
+    ++m_runId;   // nothing is on its way
+    m_onTheWay = 0;
     end(false, tr("Stopped. Start again to go on with the words left."));
+}
+
+void ContextMeanings::finishStopping()
+{
+    m_stopping = false;
+    m_queue.clear();
+    ++m_runId;
+    auto counted = [](int n, const char* one, const char* many) { return n == 1 ? tr(one) : tr(many).arg(QLocale().toString(n)); };
+    end(false, m_savedWhileStopping > 0
+                   ? tr("Stopped. The answers that came back after Stop were saved (%1). Start again to go on with the words left.")
+                         .arg(counted(m_savedWhileStopping, "1 word", "%1 words"))
+                   : tr("Stopped. Start again to go on with the words left."));
 }
 
 void ContextMeanings::end(bool completed, const QString& why)
@@ -640,6 +668,26 @@ void ContextMeanings::send(Question q)
                      .arg(status)
                      .arg(status == 0 ? QStringLiteral(" (") + reply->errorString() + QLatin1Char(')') : QString())
                      .arg(reason.isEmpty() ? QString() : QStringLiteral(": ") + reason));
+        if (m_stopping) {
+            // Stopping: a whole answer is saved; anything else is asked by the next run (its words stay unasked).
+            QString finish;
+            const QJsonObject answer = status == 200 ? parseAnswer(o, &finish) : QJsonObject();
+            const bool whole = !answer.value(QLatin1String("words")).toArray().isEmpty() && (finish.isEmpty() || finish == QLatin1String("STOP"));
+            if (whole) {
+                const int before = m_doneWords - m_failedWords;
+                answered(q, answer);
+                m_savedWhileStopping += (m_doneWords - m_failedWords) - before;
+                writeLog(QStringLiteral("  kept while stopping: question %1").arg(q.serial));
+            } else {
+                writeLog(QStringLiteral("  not kept while stopping: question %1 (%2), its %3 words are asked next time")
+                             .arg(q.serial)
+                             .arg(status == 200 ? (finish.isEmpty() ? QStringLiteral("unreadable") : finish) : QStringLiteral("HTTP %1").arg(status))
+                             .arg(q.words.size()));
+            }
+            if (m_onTheWay == 0) finishStopping();
+            else emit progress();
+            return;
+        }
         auto failedAgain = [&](QString what) {
             // Asked again after a growing pause; after many failures in a row, the run stops (what's done stays).
             if (!reason.isEmpty() && !what.contains(reason)) what += QStringLiteral(": ") + reason;
@@ -744,18 +792,13 @@ void ContextMeanings::send(Question q)
         QJsonObject answer;
         QString finish;   // why Google stopped writing ("STOP"; "MAX_TOKENS": cut short)
         if (status == 200) {
-            QString text;
-            const QJsonObject candidate = o.value(QLatin1String("candidates")).toArray().first().toObject();
-            finish = candidate.value(QLatin1String("finishReason")).toString();
-            for (const QJsonValue& p : candidate.value(QLatin1String("content")).toObject().value(QLatin1String("parts")).toArray())
-                if (!p.toObject().value(QLatin1String("thought")).toBool()) text += p.toObject().value(QLatin1String("text")).toString();
-            const int a = text.indexOf(QLatin1Char('{')), b = text.lastIndexOf(QLatin1Char('}'));
-            if (a >= 0 && b > a) answer = QJsonDocument::fromJson(text.mid(a, b - a + 1).toUtf8()).object();
+            int chars = 0;
+            answer = parseAnswer(o, &finish, &chars);
             writeLog(QStringLiteral("  %1 of %2 words answered (finish reason %3, %4 characters)")
                          .arg(answer.value(QLatin1String("words")).toArray().size())
                          .arg(q.words.size())
                          .arg(finish.isEmpty() ? QStringLiteral("none") : finish)
-                         .arg(text.size()));
+                         .arg(chars));
         }
         if (answer.value(QLatin1String("words")).toArray().isEmpty() && finish == QLatin1String("MAX_TOKENS") && q.words.size() > 1) {
             // Cut short for its length: asked again as two smaller questions (the same one again would be cut short
@@ -806,6 +849,20 @@ void ContextMeanings::send(Question q)
         answered(q, answer);
         askNext();
     });
+}
+
+QJsonObject ContextMeanings::parseAnswer(const QJsonObject& o, QString* finish, int* chars)
+{
+    // The answer's JSON (its text without the model's thoughts, from the first "{" to the last "}"), and why Google
+    // stopped writing.
+    QString text;
+    const QJsonObject candidate = o.value(QLatin1String("candidates")).toArray().first().toObject();
+    if (finish) *finish = candidate.value(QLatin1String("finishReason")).toString();
+    for (const QJsonValue& p : candidate.value(QLatin1String("content")).toObject().value(QLatin1String("parts")).toArray())
+        if (!p.toObject().value(QLatin1String("thought")).toBool()) text += p.toObject().value(QLatin1String("text")).toString();
+    if (chars) *chars = int(text.size());
+    const int a = text.indexOf(QLatin1Char('{')), b = text.lastIndexOf(QLatin1Char('}'));
+    return a >= 0 && b > a ? QJsonDocument::fromJson(text.mid(a, b - a + 1).toUtf8()).object() : QJsonObject();
 }
 
 void ContextMeanings::answered(const Question& q, const QJsonObject& answer)

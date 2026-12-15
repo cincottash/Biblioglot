@@ -12,9 +12,13 @@
 #include "core/translate/Translation.h"
 
 #include <QFrame>
+#include <QList>
 #include <QUrl>
 
+#include <functional>
+
 class QLabel;
+class QMenu;
 class QPushButton;
 class QScrollArea;
 class QVBoxLayout;
@@ -79,7 +83,40 @@ public:
     QSize chosenSize() const { return m_chosen; }
     class PopupGrips* grips() const { return m_grips; }
 
+    // A word of the entry looked up (a double-click on it, or right-click > Look Up; the owner's request, 2026-12-15): its
+    // card, in the language of the side showing, shown by the owner's finder (its error, or empty when shown); the card
+    // before is kept, and Back to … (goBack) shows it again. A word no dictionary has: the error under the title, the
+    // card as it was.
+    using WordFinder = std::function<QString(const QString& word, const QString& language, const QRect& anchor)>;
+    void setWordFinder(WordFinder f) { m_finder = std::move(f); }
+    bool lookUpWord(const QString& word, const QString& language);
+    void goBack();
+    void clearTrail();   // a new word from the page: no Back
+    int trailSize() const { return int(m_trail.size()); }
+    QString language() const;   // what the side showing is written in
+    QRect anchorRect() const { return m_anchor; }
+    QString headword() const;   // the entry's word (what Back to … names)
+    struct Snapshot {
+        bool twoSides = false, front = true;
+        Side sides[2];
+        Side single;
+        QString speakText, speakLanguage, back, geminiOriginal;
+        bool translateLink = true;
+        GeminiButton gemini = GeminiButton::Hidden;
+    };
+    Snapshot snapshot() const;
+    void restore(const Snapshot& s);
+    void setBack(const QString& word);   // empty: no Back
+    QString backWord() const { return m_backWord; }
+    void showNotice(const QString& text);   // a line under the title (a word no dictionary has)
+    QString notice() const;
+    void lookUpBodySelection();             // the entry's selected words (tests: after selecting them)
+    QLabel* body() const { return m_body; }
+    QMenu* bodyMenu();                      // the entry's right-click menu (Look Up, Copy); it deletes itself
+
 signals:
+    void wordLookedUp(const QString& word, const QString& language);   // its card shows now
+    void cameBack(bool toFirst);                                       // Back; toFirst: the card the trail began with
     void sizeChosen(const QSize& size);   // dragged to this size; empty: the automatic size again (a double-click)
     void translateRequested();
     void askGeminiRequested();
@@ -97,6 +134,7 @@ public:
 
 protected:
     void wheelEvent(QWheelEvent* e) override;   // scrolls the card; never turns the page behind (keepPopupWheel)
+    bool eventFilter(QObject* watched, QEvent* e) override;
 
 private:
     void place();
@@ -107,6 +145,11 @@ private:
 
     bool m_twoSides = false, m_front = true;
     Side m_sides[2];
+    Side m_single;   // showCard's card, for snapshot()
+    QPushButton* m_back = nullptr;
+    QString m_backWord;
+    WordFinder m_finder;
+    QList<Snapshot> m_trail;
     QPushButton* m_flip;
 
     Theme m_theme = Theme::midnight();

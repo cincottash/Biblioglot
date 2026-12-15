@@ -6,6 +6,7 @@
 #include "ElidingComboBox.h"
 #include "Icons.h"
 #include "MeaningDialog.h"
+#include "ResizeGrips.h"
 #include "WordDetailsDialog.h"
 #include "SegmentedTabs.h"
 #include "Settings.h"
@@ -44,6 +45,7 @@
 #include <QScrollBar>
 #include <QSet>
 #include <QSlider>
+#include <QTimer>
 #include <QSpinBox>
 #include <QVariantAnimation>
 #include <QStackedWidget>
@@ -693,6 +695,52 @@ QWidget* PracticeView::buildStart()
     anim->addWidget(new QLabel(tr("Motion")), 4, 0);
     anim->addWidget(m_cardMotion, 4, 1, 1, 2);
     lay->addLayout(anim);
+    // The cards' text (the owner's request, 2026-12-15): a font and a size. The card's own size: dragged at its edges.
+    lay->addWidget(sectionTitle(tr("CARD TEXT")));
+    auto* text = new QGridLayout;
+    text->setHorizontalSpacing(10);
+    text->setVerticalSpacing(8);
+    text->setColumnStretch(1, 1);
+    m_cardFont = new QComboBox;
+    m_cardFont->setProperty("testId", "cardFont");
+    m_cardFont->addItem(tr("Literata (Usual)"), QString());
+    for (const QString& f : Appearance::bundledFonts())
+        if (f != QLatin1String("Literata")) m_cardFont->addItem(f, f);
+    m_cardFont->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    m_cardFont->setMinimumContentsLength(10);
+    m_cardFont->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    m_cardTextSize = new QSlider(Qt::Horizontal);
+    m_cardTextSize->setRange(60, 200);
+    m_cardTextSize->setSingleStep(10);
+    m_cardTextSize->setPageStep(10);
+    m_cardTextSize->setProperty("testId", "cardTextSize");
+    m_cardTextSize->setToolTip(tr("The size of the card's text"));
+    m_cardTextSizeValue = valueLabel("cardTextSizeValue");
+    text->addWidget(new QLabel(tr("Font")), 0, 0);
+    text->addWidget(m_cardFont, 0, 1, 1, 2);
+    text->addWidget(new QLabel(tr("Text Size")), 1, 0);
+    text->addWidget(m_cardTextSize, 1, 1);
+    text->addWidget(m_cardTextSizeValue, 1, 2);
+    lay->addLayout(text);
+    QLabel* sizeHint = wrapLabel("cardSizeHint", "Muted");
+    sizeHint->setText(tr("Drag a card's edges or corners to make it bigger; a double-click on them, the usual size again."));
+    lay->addWidget(sizeHint);
+    connect(m_cardFont, &QComboBox::activated, this, [this] {
+        m_settings.cardFont = m_cardFont->currentData().toString();
+        applyCardText();
+        emit settingsChanged();
+    });
+    connect(m_cardTextSize, &QSlider::valueChanged, this, [this](int v) {
+        const int snapped = qRound(v / 10.0) * 10;
+        if (snapped != v) {
+            const QSignalBlocker b(m_cardTextSize);
+            m_cardTextSize->setValue(snapped);
+        }
+        m_settings.cardTextPct = snapped;
+        m_cardTextSizeValue->setText(QStringLiteral("%1%").arg(snapped));
+        applyCardText();
+        emit settingsChanged();
+    });
     for (QComboBox* b : {m_flipStyle, m_nextStyle, m_cardMotion}) connect(b, &QComboBox::activated, this, &PracticeView::saveAnimationOptions);
     for (QSlider* s : {m_flipMs, m_nextMs})
         connect(s, &QSlider::valueChanged, this, [this, s](int v) {
@@ -817,6 +865,17 @@ void PracticeView::loadAnimationOptions()
         m_flipMs->setValue(m_settings.cardFlipMs);
         m_nextMs->setValue(m_settings.cardNextMs);
     }
+    {
+        const QSignalBlocker b1(m_cardFont), b2(m_cardTextSize);
+        int at = m_cardFont->findData(m_settings.cardFont);
+        if (at < 0 && !m_settings.cardFont.isEmpty()) {   // a font chosen elsewhere (the phone) this computer lacks
+            m_cardFont->addItem(m_settings.cardFont, m_settings.cardFont);
+            at = m_cardFont->count() - 1;
+        }
+        m_cardFont->setCurrentIndex(qMax(0, at));
+        m_cardTextSize->setValue(m_settings.cardTextPct);
+        m_cardTextSizeValue->setText(QStringLiteral("%1%").arg(m_settings.cardTextPct));
+    }
     // None: no duration or motion to choose.
     const bool flip = m_settings.cardFlip != QLatin1String("none"), next = m_settings.cardNext != QLatin1String("none");
     m_flipMs->setEnabled(flip);
@@ -845,10 +904,19 @@ void PracticeView::refreshCounts()
     m_saveChosen->setVisible(m_book->currentData().toInt() == kChosenWords);
     m_empty->setVisible(words == 0);
     m_counts->setText(tr("%1 to practice · %2 in the word log").arg(count(cards, tr("card"), tr("cards")), count(words, tr("word"), tr("words"))));
-    m_start->setEnabled(cards > 0);
-    if (cards > 0) m_startHint->clear();
+    // A deck (or the words chosen) of one word isn't practised (the owner's rule, 2026-12-15: "a deck with only one
+    // word needs 2 to be practiced ... Why would you want to practice just one word?").
+    const bool tooFew = tooFewWords(filter());
+    m_start->setEnabled(cards > 0 && !tooFew);
+    if (tooFew) m_startHint->setText(tr("A deck needs two or more words to practice."));
+    else if (cards > 0) m_startHint->clear();
     else if (words == 0) m_startHint->setText(tr("Translate or highlight some words while reading first."));
     else m_startHint->setText(tr("No words match these choices."));
+}
+
+bool PracticeView::tooFewWords(const core::WordLog::Filter& f)
+{
+    return f.onlyWords && f.words.size() < 2;
 }
 
 // ---------------------------------------------------------------- Card page
@@ -888,8 +956,37 @@ QWidget* PracticeView::buildCard()
     row->addStretch(1);
     outer->addLayout(row);
     auto* lay = new QVBoxLayout(card);
-    lay->setContentsMargins(28, 24, 28, 20);
+    lay->setContentsMargins(28, 12, 12, 20);
     lay->setSpacing(8);
+    // Hear the word, and its star, at the card's top right (the owner's request, 2026-12-15: "add text to speech",
+    // "add option to star cards"); a star marks the word for Starred Words Only and Restart > Starred Cards Only.
+    auto* cardTop = new QHBoxLayout;
+    cardTop->setSpacing(2);
+    cardTop->addStretch(1);
+    m_cardHear = new QToolButton;
+    m_cardHear->setObjectName(QStringLiteral("Icon"));
+    m_cardHear->setFixedSize(32, 32);
+    m_cardHear->setIconSize(QSize(18, 18));
+    m_cardHear->setToolTip(tr("Hear Pronunciation"));
+    m_cardHear->setCursor(Qt::PointingHandCursor);
+    m_cardHear->setFocusPolicy(Qt::NoFocus);
+    m_cardHear->setProperty("testId", "cardHear");
+    cardTop->addWidget(m_cardHear);
+    m_cardStar = new QToolButton;
+    m_cardStar->setObjectName(QStringLiteral("Icon"));
+    m_cardStar->setFixedSize(32, 32);
+    m_cardStar->setCursor(Qt::PointingHandCursor);
+    m_cardStar->setFocusPolicy(Qt::NoFocus);
+    m_cardStar->setProperty("testId", "cardStar");
+    cardTop->addWidget(m_cardStar);
+    lay->addLayout(cardTop);
+    connect(m_cardHear, &QToolButton::clicked, this, &PracticeView::hearCard);
+    connect(m_cardStar, &QToolButton::clicked, this, &PracticeView::starCard);
+    auto* inner = new QVBoxLayout;
+    inner->setContentsMargins(0, 0, 16, 0);
+    inner->setSpacing(8);
+    lay->addLayout(inner);
+    lay = inner;
 
     m_front = wrapLabel("cardFront");
     m_front->setAlignment(Qt::AlignCenter);
@@ -998,6 +1095,14 @@ QWidget* PracticeView::buildCard()
     end->setCursor(Qt::PointingHandCursor);
     end->setProperty("testId", "endSession");
     bottom->addWidget(end);
+    // Restart: the session again from its first card, with every card or the starred ones only (the owner's request,
+    // 2026-12-15: "restart cards or restart only starred cards option").
+    m_restart = new QPushButton(tr("Restart"));
+    m_restart->setObjectName(QStringLiteral("Primary"));
+    m_restart->setCursor(Qt::PointingHandCursor);
+    m_restart->setProperty("testId", "restartSession");
+    m_restart->setMenu(restartMenu(m_restart));
+    bottom->addWidget(m_restart);
     bottom->addStretch(1);
     auto* keys = wrapLabel("cardKeys", "Muted");
     keys->setWordWrap(false);
@@ -1012,6 +1117,33 @@ QWidget* PracticeView::buildCard()
         l->installEventFilter(this);
         l->setCursor(Qt::PointingHandCursor);
     }
+    // The card's edges and corners, dragged: a bigger (or smaller) card, kept (the owner's request, 2026-12-15). The card
+    // stays in the middle of the page, so it grows on both sides: twice what the edge moved.
+    m_cardGrips = new PopupGrips(card, "cardGrip");
+    m_cardGrips->minimum = QSize(320, 160);
+    m_cardGrips->apply = [this](const QRect& r) {
+        if (!m_cardResizing) {
+            m_cardResizing = true;
+            m_cardResizeFrom = m_cardFrame->size();
+        }
+        const QSize to(m_cardResizeFrom.width() + 2 * (r.width() - m_cardResizeFrom.width()),
+                       m_cardResizeFrom.height() + 2 * (r.height() - m_cardResizeFrom.height()));
+        setCardSize(to, false);
+    };
+    m_cardGrips->done = [this](const QSize&) {
+        m_cardResizing = false;
+        m_settings.cardWidth = m_cardFrame->width();
+        m_settings.cardHeight = m_cardFrame->height();
+        emit settingsChanged();
+    };
+    m_cardGrips->reset = [this] {
+        m_cardResizing = false;
+        m_settings.cardWidth = m_settings.cardHeight = 0;
+        applyCardSize();
+        emit settingsChanged();
+    };
+    applyCardText();
+    applyCardSize();
     connect(m_show, &QPushButton::clicked, this, &PracticeView::revealAnswer);
     connect(m_check, &QPushButton::clicked, this, &PracticeView::checkTyped);
     // Enter in the answer box: the first checks, the next takes the suggested rating. The box keeps the key, so
@@ -1021,9 +1153,141 @@ QWidget* PracticeView::buildCard()
     return page;
 }
 
-bool PracticeView::startSession()
+core::practice::SentenceMark PracticeView::sentenceMark() const
 {
-    m_queue = m_log->allCards(filter(), m_settings.practiceOrder, now());
+    // The word in its sentence: bold, in the accent color, on a tint of it over the card's own color.
+    const QColor a = m_theme.accent, bg = m_theme.pop;
+    return {a, QColor::fromRgbF(a.redF() * 0.22 + bg.redF() * 0.78, a.greenF() * 0.22 + bg.greenF() * 0.78, a.blueF() * 0.22 + bg.blueF() * 0.78)};
+}
+
+void PracticeView::applyCardText()
+{
+    // The card's font (Settings: the Practice page's Card Text) and every text on it scaled together.
+    if (!m_front) return;
+    const double s = m_settings.cardTextPct / 100.0;
+    const QString family = m_settings.cardFont.isEmpty() ? QStringLiteral("Literata") : m_settings.cardFont;
+    auto set = [&](QLabel* l, const QString& fam, int px) {
+        QFont f = fam.isEmpty() ? font() : QFont(fam);
+        if (!fam.isEmpty()) f.setFamilies({fam, QStringLiteral("Literata")});
+        f.setPixelSize(qMax(8, qRound(px * s)));
+        l->setFont(f);
+    };
+    set(m_front, family, m_frontIsLong ? 18 : 28);
+    set(m_backMain, family, 22);
+    set(m_frontSentence, family, 16);
+    set(m_backSentence, family, 16);
+    set(m_frontDetail, QString(), 13);
+    set(m_backDetail, QString(), 14);
+    set(m_verdict, QString(), 14);
+    set(m_backSource, QString(), 12);
+    m_backSource->setStyleSheet(QString());   // its size is the font's now
+    m_cardStar->setStyleSheet(QStringLiteral("font-size: 18px;"));
+    if (m_cardFrame && m_cardFrame->layout()) m_cardFrame->layout()->activate();
+}
+
+void PracticeView::setCardSize(const QSize& asked, bool keep)
+{
+    // Inside the page, at least the card's smallest; the card's own layout may still ask for more height.
+    if (!m_cardFrame) return;
+    const QSize room = m_cardPage ? m_cardPage->size() - QSize(40, 120) : QSize(4000, 4000);
+    const int w = qBound(320, asked.width(), qMax(320, room.width()));
+    const int h = qBound(160, asked.height(), qMax(160, room.height()));
+    m_cardFrame->setMinimumWidth(w);
+    m_cardFrame->setMaximumWidth(w);
+    m_cardFrame->setMinimumHeight(h);
+    if (keep) {
+        m_settings.cardWidth = w;
+        m_settings.cardHeight = h;
+    }
+    if (m_cardGrips) QTimer::singleShot(0, this, [this] { m_cardGrips->place(); });
+}
+
+void PracticeView::applyCardSize()
+{
+    if (!m_cardFrame) return;
+    if (m_settings.cardWidth <= 0 || m_settings.cardHeight <= 0) {
+        // The usual size: as wide as the page lets it be, between 360 and 620; as tall as its text.
+        m_cardFrame->setMinimumWidth(360);
+        m_cardFrame->setMaximumWidth(620);
+        m_cardFrame->setMinimumHeight(0);
+        if (m_cardGrips) QTimer::singleShot(0, this, [this] { m_cardGrips->place(); });
+        return;
+    }
+    setCardSize(QSize(m_settings.cardWidth, m_settings.cardHeight), false);
+}
+
+QSize PracticeView::cardSize() const { return m_cardFrame ? m_cardFrame->size() : QSize(); }
+
+void PracticeView::updateCardStar()
+{
+    const bool on = m_word.starred;
+    m_cardStar->setText(on ? QStringLiteral("★") : QStringLiteral("☆"));
+    m_cardStar->setToolTip(on ? tr("Unstar") : tr("Star"));
+    QPalette p = m_cardStar->palette();
+    p.setColor(QPalette::ButtonText, on ? m_theme.accent : m_theme.muted);
+    m_cardStar->setPalette(p);
+    m_cardStar->setStyleSheet(QStringLiteral("font-size: 18px; color: %1;").arg((on ? m_theme.accent : m_theme.muted).name()));
+    m_cardHear->setIcon(icons::icon("speaker", m_theme.fg));
+}
+
+void PracticeView::hearCard()
+{
+    // The card's word as it was read, in its language, whichever side shows.
+    if (m_word.id == 0) return;
+    emit speakRequested(m_word.text, m_word.language.isEmpty() ? QStringLiteral("es") : m_word.language);
+}
+
+void PracticeView::starCard()
+{
+    // The card's word starred in the Word List too (Starred Words Only), or no longer.
+    if (m_word.id == 0) return;
+    core::WordEntry w = m_log->word(m_word.id);
+    if (w.id == 0) return;
+    w.starred = !w.starred;
+    m_log->update(w);
+    m_word.starred = w.starred;
+    updateCardStar();
+    m_listDirty = true;   // the Word List shows the star when it shows next
+}
+
+QMenu* PracticeView::restartMenu(QWidget* parent)
+{
+    auto* menu = new QMenu(parent);
+    menu->setProperty("testId", "restartMenu");
+    QAction* all = menu->addAction(tr("All Cards"));
+    all->setProperty("testId", "restartAll");
+    all->setToolTip(tr("The session again from its first card"));
+    QAction* starred = menu->addAction(tr("Starred Cards Only"));
+    starred->setProperty("testId", "restartStarred");
+    menu->setToolTipsVisible(true);
+    // Starred Cards Only greyed out when no card of the session's words is starred.
+    connect(menu, &QMenu::aboutToShow, this, [this, starred] {
+        core::WordLog::Filter f = filter();
+        f.starredOnly = true;
+        const bool any = m_log->practisableCount(f) > 0;
+        starred->setEnabled(any);
+        starred->setToolTip(any ? tr("The session again with the starred cards only") : tr("No card is starred yet: the star on a card marks it."));
+    });
+    connect(all, &QAction::triggered, this, [this] { restartSession(false); });
+    connect(starred, &QAction::triggered, this, [this] { restartSession(true); });
+    return menu;
+}
+
+bool PracticeView::restartSession(bool starredOnly)
+{
+    // From the first card again: every card of the words chosen, or those starred. Nothing is rated or forgotten.
+    return startSession(starredOnly);
+}
+
+bool PracticeView::startSession(bool starredOnly)
+{
+    core::WordLog::Filter f = filter();
+    if (tooFewWords(f)) {   // one word alone isn't practised
+        refreshCounts();
+        return false;
+    }
+    if (starredOnly) f.starredOnly = true;
+    m_queue = m_log->allCards(f, m_settings.practiceOrder, now());
     if (m_queue.isEmpty()) {
         refreshCounts();
         return false;
@@ -1065,13 +1329,14 @@ void PracticeView::displayCard()
     m_lookUp->setEnabled(true);
     m_lookUp->hide();
     const QString d = m_card.direction;
-    const core::practice::CardFace face = core::practice::cardFace(m_word, d, m_settings.practiceSentenceFront, m_settings.practiceTyped, m_theme.muted);
+    const core::practice::CardFace face =
+        core::practice::cardFace(m_word, d, m_settings.practiceSentenceFront, m_settings.practiceTyped, m_theme.muted, sentenceMark());
     m_frontSentence->setText(face.frontSentenceHtml);
     m_front->setText(face.front);
     const QString detail = face.frontDetail;
-    QFont ff = m_front->font();
-    ff.setPixelSize(face.frontIsLong ? 18 : 28);
-    m_front->setFont(ff);
+    m_frontIsLong = face.frontIsLong;
+    applyCardText();
+    updateCardStar();
     m_frontDetail->setText(detail);
     m_frontDetail->setVisible(!detail.isEmpty());
     m_frontSentence->setVisible(!m_frontSentence->text().isEmpty());
@@ -1181,7 +1446,7 @@ void PracticeView::showBack()
     if (m_revealed || page() != CardPage) return;
     m_revealed = true;
     const core::practice::CardFace face = core::practice::cardFace(m_word, m_card.direction, m_settings.practiceSentenceFront,
-                                                                   m_settings.practiceTyped, m_theme.muted);
+                                                                   m_settings.practiceTyped, m_theme.muted, sentenceMark());
     m_lookUp->setVisible(m_word.translation.isEmpty() && m_translator);
     m_backMain->setText(face.back);
     m_backDetail->setText(face.backDetail.join(QLatin1Char('\n')));
@@ -1319,6 +1584,12 @@ QWidget* PracticeView::buildDone()
     again->setObjectName(QStringLiteral("Primary"));
     again->setProperty("testId", "doneBack");
     row->addWidget(again);
+    // The same session again from its first card, all of it or its starred cards (as Restart on the card's page).
+    auto* restart = new QPushButton(tr("Restart"));
+    restart->setObjectName(QStringLiteral("Primary"));
+    restart->setProperty("testId", "doneRestart");
+    restart->setMenu(restartMenu(restart));
+    row->addWidget(restart);
     row->addStretch(1);
     lay->addLayout(row);
     lay->addStretch(2);
@@ -1604,6 +1875,8 @@ QMenu* PracticeView::wordMenu(QTreeWidgetItem* it)
     QAction* change = add(tr("Change Meaning…"), "wordChangeMeaning");
     change->setToolTip(tr("Type a meaning, or choose one from your Word List, the dictionaries or the translation engines."));
     QAction* dictionary = add(tr("Dictionary"), "wordDictionary");
+    // The word read aloud in its language (the owner's request, 2026-12-15: "add text to speech in the word list menu").
+    QAction* hear = add(tr("Hear Pronunciation"), "wordHear");
     menu->addSeparator();
     // The words selected, practised on their own or kept in a deck (the owner's request, 2026-12-10). Practised only
     // when two or more are selected (the owner's rule, 2026-12-10: "The 'practice this word' option should not exist,
@@ -1630,6 +1903,13 @@ QMenu* PracticeView::wordMenu(QTreeWidgetItem* it)
     });
     connect(go, &QAction::triggered, this, [this, item] { goToWord(item()); });
     connect(dictionary, &QAction::triggered, this, [this, item] { showDictionary(item()); });
+    connect(hear, &QAction::triggered, this, [this, item] {
+        if (QTreeWidgetItem* i = item()) {
+            // As Word Details' Hear: the word as it was read.
+            const core::WordEntry e = m_log->word(i->data(0, Qt::UserRole).toInt());
+            if (e.id) emit speakRequested(e.text, e.language.isEmpty() ? QStringLiteral("es") : e.language);
+        }
+    });
     connect(change, &QAction::triggered, this, [this, item] {
         if (QTreeWidgetItem* i = item()) openMeaningDialog(i);
     });
@@ -1827,9 +2107,11 @@ QMenu* PracticeView::decksMenu()
             QAction* a = practiceDeckMenu->addAction(tr("%1 (%2)").arg(d.name).arg(d.words));
             a->setProperty("testId", "deckPracticeChoice");
             a->setProperty("deckId", d.id);
-            a->setEnabled(d.words > 0);
+            a->setEnabled(d.words >= 2);
+            if (d.words < 2) a->setToolTip(tr("A deck needs two or more words to practice."));
             connect(a, &QAction::triggered, this, [this, id = d.id] { practiceDeck(id); });
         }
+        practiceDeckMenu->setToolTipsVisible(true);
         menu->addMenu(practiceDeckMenu);
     }
     if (const int deck = shownDeck()) {
@@ -1841,7 +2123,8 @@ QMenu* PracticeView::decksMenu()
         connect(out, &QAction::triggered, this, &PracticeView::removeSelectedFromDeck);
         QAction* whole = menu->addAction(tr("Practice This Deck"));
         whole->setProperty("testId", "decksPracticeDeck");
-        whole->setEnabled(d.words > 0);
+        whole->setEnabled(d.words >= 2);
+        if (d.words < 2) whole->setToolTip(tr("A deck needs two or more words to practice."));
         connect(whole, &QAction::triggered, this, [this, deck] { practiceDeck(deck); });
         QAction* rename = menu->addAction(tr("Rename This Deck…"));
         rename->setProperty("testId", "decksRename");
@@ -2127,6 +2410,20 @@ void PracticeView::showDictionary(QTreeWidgetItem* it)
         m_dictCard = new DictionaryPopup(this);
         connect(m_dictCard, &DictionaryPopup::speakRequested, this, &PracticeView::speakRequested);
         connect(m_dictCard, &DictionaryPopup::settingsRequested, this, &PracticeView::translationSettingsRequested);
+        // A word of the entry double-clicked: its card from the dictionaries (as the reader's card does).
+        m_dictCard->setWordFinder([this](const QString& word, const QString& language, const QRect& anchor) -> QString {
+            if (!m_settings.useDictionary) return tr("The offline dictionaries are turned off (Settings > Translation).");
+            const core::FoundCard f = core::findDictionaryCard(m_dictionaries, word, language);
+            if (!f.found()) return tr("No dictionary here has “%1”.").arg(word);
+            const core::FoundCard defs = core::findDictionaryCard(m_dictionaries, word, language, core::DictionaryKind::Definitions);
+            const core::FoundCard trans = core::findDictionaryCard(m_dictionaries, word, language, core::DictionaryKind::Translating);
+            if (defs.found() && trans.found() && trans.dictionary->info().target != language)
+                m_dictCard->showSides({defs.card, defs.title, defs.source, defs.fullDefinition, language},
+                                      {trans.card, trans.title, trans.source, trans.fullDefinition, trans.dictionary->info().target}, anchor);
+            else
+                m_dictCard->showCard(f.card, f.title, f.source, f.fullDefinition, anchor, false);
+            return QString();
+        });
         connect(m_dictCard, &DictionaryPopup::fullDefinitionRequested, this, [this](const QUrl& url) {
             if (m_interactive) QDesktopServices::openUrl(url);
         });
@@ -2185,6 +2482,7 @@ void PracticeView::showDictionary(QTreeWidgetItem* it)
     const QRect anchor(m_list->viewport()->mapTo(this, row.topLeft()), row.size());
     m_dictCard->setTheme(m_theme);
     m_dictCard->setTranslateLink(false);
+    m_dictCard->clearTrail();
     m_dictCard->setSpeech(text, book);
     m_dictCard->setHighlight(false, false, QColor());
     if (book == mine || reader.card.isEmpty()) {

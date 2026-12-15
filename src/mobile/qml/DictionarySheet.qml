@@ -128,13 +128,47 @@ Drawer {
                     onClicked: sheet.app.flipCard()
                 }
             }
-            Text {
+            // Back to the card a word was looked up from (below).
+            Label {
+                objectName: "cardBack"
+                visible: (sheet.c.back || "").length > 0
+                text: "‹ " + qsTr("Back to %1").arg(sheet.c.back || "")
+                color: sheet.theme.accent
+                font.pixelSize: sheet.theme.small
+                MouseArea { anchors.fill: parent; anchors.margins: -10; onClicked: sheet.app.cardBack() }
+            }
+            // A tap on a word of the entry looks that word up, in the language of the side showing (the owner's request,
+            // 2026-12-15: a word of a Spanish definition one didn't know). Read-only text that knows where a tap is.
+            TextEdit {
+                id: body
                 objectName: "cardBody"
                 Layout.fillWidth: true
                 text: sheet.c.html || ""
-                textFormat: Text.RichText
-                wrapMode: Text.Wrap
+                textFormat: TextEdit.RichText
+                wrapMode: TextEdit.Wrap
+                readOnly: true
+                selectByMouse: false
+                activeFocusOnPress: false
                 color: sheet.theme.fg
+                function wordAt(x, y) {
+                    return sheet.app.wordAround(body.getText(0, body.length), body.positionAt(x, y))
+                }
+                // Over all of the entry (a drag still scrolls a long entry: the sheet's Flickable takes it over).
+                MouseArea {
+                    objectName: "cardWordTap"
+                    anchors.fill: parent
+                    onClicked: (mouse) => {
+                        const w = body.wordAt(mouse.x, mouse.y)
+                        if (w.length > 0) sheet.app.lookUpInCard(w, sheet.c.side || 0)
+                    }
+                }
+            }
+            Label {
+                Layout.fillWidth: true
+                text: qsTr("Tap a word of the entry to look it up.")
+                color: sheet.theme.muted
+                font.pixelSize: 12
+                wrapMode: Text.Wrap
             }
             RowLayout {
                 spacing: 16

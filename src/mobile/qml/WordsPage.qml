@@ -188,6 +188,12 @@ Page {
             font.weight: Font.DemiBold
             onTriggered: wordDetails.openFor(wordMenu.wordId)
         }
+        // Read aloud (the owner's request, 2026-12-15: "add text to speech in the word list menu").
+        MenuItem {
+            objectName: "wordHear"
+            text: qsTr("Hear Pronunciation")
+            onTriggered: words.app.hearWord(wordMenu.wordId)
+        }
         MenuItem {
             objectName: "wordShowInBook"
             text: qsTr("Show in Book")
@@ -704,8 +710,19 @@ Page {
                     Layout.alignment: Qt.AlignHCenter
                     text: qsTr("Start Practice")
                     highlighted: words.p.atMenu !== true
-                    enabled: (words.p.cards || 0) > 0
+                    enabled: (words.p.cards || 0) > 0 && words.p.tooFew !== true
                     onClicked: words.app.startPractice()
+                }
+                // A deck of one word isn't practised (the owner's rule, 2026-12-15).
+                Label {
+                    objectName: "practiceTooFew"
+                    Layout.fillWidth: true
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.Wrap
+                    visible: words.p.tooFew === true
+                    text: qsTr("A deck needs two or more words to practice.")
+                    font.pixelSize: words.theme.small
+                    color: words.theme.muted
                 }
                 Label {
                     Layout.fillWidth: true
@@ -891,6 +908,31 @@ Page {
                     currentIndex: Math.max(0, indexOfValue(words.app.options.cardMotion || "smooth"))
                     onActivated: words.app.setOption("cardMotion", currentValue)
                 }
+                // The cards' text (the owner's request, 2026-12-15, as on the desktop): a font and a size.
+                Section { text: qsTr("CARD TEXT") }
+                Label { text: qsTr("Font"); color: words.theme.fg }
+                ComboBox {
+                    objectName: "cardFont"
+                    Layout.fillWidth: true
+                    textRole: "name"
+                    valueRole: "key"
+                    // The phone's fonts, Literata (the card's usual one) first.
+                    model: words.app ? [{"key": "", "name": qsTr("Literata (Usual)")}].concat(words.app.fonts().slice(1).filter(f => f.key !== "Literata")) : []
+                    currentIndex: Math.max(0, indexOfValue(words.app.options.cardFont || ""))
+                    onActivated: words.app.setOption("cardFont", currentValue)
+                }
+                Label {
+                    text: qsTr("Text Size: %1 %").arg(Math.round(cardTextSize.value))
+                    color: words.theme.fg
+                }
+                Slider {
+                    id: cardTextSize
+                    objectName: "cardTextSize"
+                    Layout.fillWidth: true
+                    from: 60; to: 200; stepSize: 10; snapMode: Slider.SnapAlways
+                    value: words.app.options.cardTextPct || 100
+                    onPressedChanged: if (!pressed) words.app.setOption("cardTextPct", value)
+                }
             }
             }
 
@@ -907,6 +949,14 @@ Page {
                     Layout.rightMargin: 20
                     Label { text: words.p.direction || ""; color: words.theme.muted; font.pixelSize: words.theme.small; Layout.fillWidth: true }
                     Label { text: words.p.progress || ""; color: words.theme.muted; font.pixelSize: words.theme.small }
+                    // Hear the card's word (the owner's request, 2026-12-15: "add text so speech").
+                    IconButton {
+                        objectName: "cardHear"
+                        theme: words.theme
+                        iconName: "speaker"
+                        text: qsTr("Hear Pronunciation")
+                        onClicked: words.app.hearWord(words.p.wordId || 0)
+                    }
                     // Marks the card's word (Starred Words Only, the Word List); a card is never marked by itself.
                     IconButton {
                         objectName: "cardStar"
@@ -999,6 +1049,10 @@ Page {
                         y: 15
                         width: cardContent.width - 30
                         spacing: 10
+                        // Practice › Card Text (the owner's request, 2026-12-15): a font (Literata at first) and a size for
+                        // all of the card's text.
+                        readonly property string family: (words.app.options.cardFont || "").length > 0 ? words.app.options.cardFont : words.theme.serif
+                        readonly property real scale: (words.app.options.cardTextPct || 100) / 100
                         Label {
                             objectName: "cardFront"
                             Layout.fillWidth: true
@@ -1006,8 +1060,8 @@ Page {
                             horizontalAlignment: Text.AlignHCenter
                             wrapMode: Text.Wrap
                             text: words.p.front || ""
-                            font.family: words.theme.serif
-                            font.pixelSize: words.p.frontIsLong ? 19 : 30
+                            font.family: card.family
+                            font.pixelSize: Math.round((words.p.frontIsLong ? 19 : 30) * card.scale)
                             color: words.theme.fg
                         }
                         Label {
@@ -1016,18 +1070,20 @@ Page {
                             wrapMode: Text.Wrap
                             visible: text.length > 0
                             text: words.p.frontDetail || ""
-                            font.pixelSize: words.theme.small
+                            font.pixelSize: Math.round(words.theme.small * card.scale)
                             color: words.theme.muted
                         }
+                        // The sentence, the word in it marked (the owner's request, 2026-12-15): rich text, for its tint.
                         Text {
+                            objectName: "cardFrontSentence"
                             Layout.fillWidth: true
                             horizontalAlignment: Text.AlignHCenter
                             wrapMode: Text.Wrap
                             visible: text.length > 0
-                            textFormat: Text.StyledText
+                            textFormat: Text.RichText
                             text: words.p.frontSentence || ""
-                            font.family: words.theme.serif
-                            font.pixelSize: words.theme.body
+                            font.family: card.family
+                            font.pixelSize: Math.round(words.theme.body * card.scale)
                             color: words.theme.fg
                         }
                         Rectangle { Layout.fillWidth: true; Layout.topMargin: 8; height: 1; color: words.theme.line; visible: words.p.revealed === true }
@@ -1039,7 +1095,7 @@ Page {
                             wrapMode: Text.Wrap
                             visible: words.p.revealed === true && (words.p.verdict || "").length > 0
                             text: words.p.verdict || ""
-                            font.pixelSize: words.theme.body
+                            font.pixelSize: Math.round(words.theme.body * card.scale)
                             font.weight: Font.DemiBold
                             color: words.p.suggested >= 3 ? words.theme.accent : words.theme.fg
                         }
@@ -1050,8 +1106,8 @@ Page {
                             wrapMode: Text.Wrap
                             visible: words.p.revealed === true
                             text: words.p.back || ""
-                            font.family: words.theme.serif
-                            font.pixelSize: 22
+                            font.family: card.family
+                            font.pixelSize: Math.round(22 * card.scale)
                             color: words.theme.accent
                         }
                         Label {
@@ -1060,18 +1116,19 @@ Page {
                             wrapMode: Text.Wrap
                             visible: words.p.revealed === true && text.length > 0
                             text: words.p.backDetail || ""
-                            font.pixelSize: words.theme.small
+                            font.pixelSize: Math.round(words.theme.small * card.scale)
                             color: words.theme.fg
                         }
                         Text {
+                            objectName: "cardBackSentence"
                             Layout.fillWidth: true
                             horizontalAlignment: Text.AlignHCenter
                             wrapMode: Text.Wrap
                             visible: words.p.revealed === true && text.length > 0
-                            textFormat: Text.StyledText
+                            textFormat: Text.RichText
                             text: words.p.backSentence || ""
-                            font.family: words.theme.serif
-                            font.pixelSize: words.theme.body
+                            font.family: card.family
+                            font.pixelSize: Math.round(words.theme.body * card.scale)
                             color: words.theme.fg
                         }
                         Label {
@@ -1079,7 +1136,7 @@ Page {
                             horizontalAlignment: Text.AlignHCenter
                             visible: words.p.revealed === true && text.length > 0
                             text: words.p.source || ""
-                            font.pixelSize: 12
+                            font.pixelSize: Math.round(12 * card.scale)
                             color: words.theme.muted
                         }
                     }
@@ -1156,18 +1213,46 @@ Page {
                 RowLayout {
                     objectName: "sessionButtons"
                     Layout.alignment: Qt.AlignHCenter
-                    spacing: 12
+                    spacing: 8
                     SoftButton {
                         id: menuButton
                         objectName: "practiceMenu"
                         text: qsTr("Practice Menu")
+                        leftPadding: 14
+                        rightPadding: 14
                         Layout.preferredWidth: Math.max(implicitWidth, endButton.implicitWidth)
                         onClicked: words.app.showPracticeMenu()
+                    }
+                    // Restart (the owner's request, 2026-12-15): from the first card again, all of them or the starred ones.
+                    SoftButton {
+                        objectName: "restartSession"
+                        text: qsTr("Restart")
+                        leftPadding: 14
+                        rightPadding: 14
+                        onClicked: restartMenu.popup()
+                        Menu {
+                            id: restartMenu
+                            objectName: "restartMenu"
+                            onAboutToShow: restartStarred.enabled = words.app.starredCards() > 0
+                            MenuItem {
+                                objectName: "restartAll"
+                                text: qsTr("All Cards")
+                                onTriggered: words.app.restartPractice(false)
+                            }
+                            MenuItem {
+                                id: restartStarred
+                                objectName: "restartStarred"
+                                text: qsTr("Starred Cards Only")
+                                onTriggered: words.app.restartPractice(true)
+                            }
+                        }
                     }
                     SoftButton {
                         id: endButton
                         objectName: "endSession"
                         text: qsTr("End Session")
+                        leftPadding: 14
+                        rightPadding: 14
                         Layout.preferredWidth: Math.max(implicitWidth, menuButton.implicitWidth)
                         onClicked: words.app.endPractice()
                     }
@@ -1242,6 +1327,12 @@ Page {
                             objectName: "deckPractice"
                             flat: true
                             text: qsTr("Practice")
+                            // Two or more words (the owner's rule, 2026-12-15): a deck of one word isn't practised.
+                            enabled: {
+                                words.app.wordCount
+                                const d = words.app.decks().find(x => x.id === parent.deckId)
+                                return d !== undefined && d.words >= 2
+                            }
                             onClicked: {
                                 words.app.setOption("practiceBook", words.app.options.wordBook)
                                 words.tab = 0
@@ -1392,7 +1483,8 @@ Page {
                     Label {
                         objectName: "contextStatus"
                         Layout.fillWidth: true
-                        text: contextRow.running ? (contextRow.c.automatic === true
+                        text: contextRow.c.stopping === true ? (contextRow.c.status || "")
+                              : contextRow.running ? (contextRow.c.automatic === true
                                                     ? qsTr("Defining new words in context: %1 of %2").arg(contextRow.c.done || 0).arg(contextRow.c.total || 0)
                                                     : qsTr("Defining in context: %1 of %2 words").arg(contextRow.c.done || 0).arg(contextRow.c.total || 0))
                                                  : (contextRow.c.status || "")
@@ -1405,7 +1497,8 @@ Page {
                     Button {
                         objectName: "contextStart"
                         flat: true
-                        text: contextRow.running ? qsTr("Stop") : qsTr("Redefine in Context…")
+                        text: contextRow.c.stopping === true ? qsTr("Stopping…") : contextRow.running ? qsTr("Stop") : qsTr("Redefine in Context…")
+                        enabled: contextRow.c.stopping !== true
                         onClicked: {
                             if (contextRow.running) { words.app.stopContextPass(); return }
                             words.app.countContextPass()

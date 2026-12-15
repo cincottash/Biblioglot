@@ -380,6 +380,16 @@ ReaderView::ReaderView(core::BookEngine* engine, core::Library* library, Setting
     connect(m_translate, &TranslationPopup::speechSettingsRequested, this, speechSettings);
     connect(m_dictCard, &DictionaryPopup::speechSettingsRequested, this, speechSettings);
     connect(m_dictCard, &DictionaryPopup::speakRequested, this, &ReaderView::speak);
+    // A word of the card's entry looked up there (the owner's request, 2026-12-15): its card from the dictionaries, read
+    // aloud as a lookup is; Back to the first card: the page's word, with its Highlight again.
+    m_dictCard->setWordFinder([this](const QString& word, const QString& language, const QRect& anchor) {
+        if (!m_settings.useDictionary) return tr("The offline dictionaries are turned off (Settings > Translation).");
+        return showDictionaryCardFor(word, language, anchor) ? QString() : tr("No dictionary here has “%1”.").arg(word);
+    });
+    connect(m_dictCard, &DictionaryPopup::wordLookedUp, this, [this](const QString& word, const QString& language) { readWordAloud(word, language); });
+    connect(m_dictCard, &DictionaryPopup::cameBack, this, [this](bool toFirst) {
+        if (toFirst) updateLookupHighlight();
+    });
     // The read-aloud settings in both pop-ups, beside the speaker (the owner's request, 2026-12-06): speed, volume and
     // the voice for the book's language, the same settings as Settings > Audio, saved at once.
     auto voices = [this] {
@@ -1347,6 +1357,7 @@ void ReaderView::translateSelection(bool dictionaryFirst)
     if (text.isEmpty()) return;
     m_note->hide();
     m_dictCard->hide();
+    forgetCardTrail();
     const QRect anchor = m_pages->rangeRect(m_pages->selectionSpine(), m_pages->selectionStart(), m_pages->selectionEnd());
     m_lookupAnchor = anchor;
     m_lookupText = text;
@@ -1366,6 +1377,7 @@ void ReaderView::translateSelection(bool dictionaryFirst)
     m_lookupStart = m_pages->selectionStart();
     m_lookupEnd = m_pages->selectionEnd();
     readHere({m_lookupSpine, m_lookupStart});   // read up to this word
+    readWordAloud(text);
     m_lookupSentence = r.sentence.isEmpty() ? r.text : r.sentence;
     m_lookupKind = core::TranslationRequest::Kind::Lookup;
     m_lookupIsWord = r.isWord();
@@ -1446,26 +1458,39 @@ void ReaderView::showDictionary()
     m_dictCard->setTranslateLink(true);
     m_dictCard->setAskGemini(false);
     forgetGeminiAnswer();
+    forgetCardTrail();
     m_dictCard->setSpeech(text, languageCode());
     updateLookupHighlight();
-    // A book in another language: two sides, the book's language first, then the reader's (Flip turns it over).
-    // Flip is there even when no dictionary of definitions has the word: that side says why (the owner's request,
-    // 2026-11-25).
-    const core::FoundCard defs = core::findDictionaryCard(m_dictionaries, text, languageCode(), core::DictionaryKind::Definitions);
-    const core::FoundCard trans = core::findDictionaryCard(m_dictionaries, text, languageCode(), core::DictionaryKind::Translating);
-    if (trans.found() && trans.dictionary->info().target != languageCode()) {
+    readWordAloud(text);
+    showDictionaryCardFor(text, languageCode(), anchor);
+}
+
+bool ReaderView::showDictionaryCardFor(const QString& text, const QString& language, const QRect& anchor)
+{
+    const core::FoundCard f = m_settings.useDictionary ? core::findDictionaryCard(m_dictionaries, text, language) : core::FoundCard();
+    if (!f.found()) return false;
+    // A word in another language than the reader's: two sides, its language first, then the reader's (Flip turns it
+    // over). Flip is there even when no dictionary of definitions has the word: that side says why (the owner's
+    // request, 2026-11-25).
+    const core::FoundCard defs = core::findDictionaryCard(m_dictionaries, text, language, core::DictionaryKind::Definitions);
+    const core::FoundCard trans = core::findDictionaryCard(m_dictionaries, text, language, core::DictionaryKind::Translating);
+    if (trans.found() && trans.dictionary->info().target != language) {
         const DictionaryPopup::Side reader{trans.card, trans.title, trans.source, trans.fullDefinition, trans.dictionary->info().target};
         if (defs.found())
-            m_dictCard->showSides({defs.card, defs.title, defs.source, defs.fullDefinition, languageCode()}, reader, anchor);
+            m_dictCard->showSides({defs.card, defs.title, defs.source, defs.fullDefinition, language}, reader, anchor);
         else
-            m_dictCard->showSides(reader, missingDefinitions(m_dictionaries, languageCode(), true), anchor);
-        return;
+            m_dictCard->showSides(reader, missingDefinitions(m_dictionaries, language, true), anchor);
+        return true;
     }
     m_dictCard->showCard(f.card, f.title, f.source, f.fullDefinition, anchor, false);
+    return true;
 }
+
+void ReaderView::forgetCardTrail() { m_dictCard->clearTrail(); }
 
 void ReaderView::showWordCardForSelection(const core::TranslationResult& r, bool dictionaryFirst)
 {
+    forgetCardTrail();
     m_lookupAnchor = m_pages->rangeRect(m_pages->selectionSpine(), m_pages->selectionStart(), m_pages->selectionEnd());
     m_lookupText = m_pages->selectedText().trimmed();
     m_lookupSpine = m_pages->selectionSpine();
@@ -1919,6 +1944,22 @@ bool ReaderView::isReadingAloud() const
 #else
     return false;
 #endif
+}
+
+bool ReaderView::readWordAloud(const QString& text, const QString& language)
+{
+    // A word looked up (up to four: a passage isn't), in the book's language, as its answer is asked for; quietly
+    // nothing when this computer has no voice for the language (Hear Pronunciation says why when pressed).
+    if (!m_settings.readWordsAloud) return false;
+    const QString t = text.simplified();
+    const int words = int(t.split(QLatin1Char(' '), Qt::SkipEmptyParts).size());
+    bool letters = false;
+    for (const QChar c : t) letters = letters || c.isLetter();
+    if (words < 1 || words > 4 || !letters) return false;
+    const QString lang = language.isEmpty() ? languageCode() : language;
+    if (!speechProblem(lang).isEmpty()) return false;
+    speak(t, lang);
+    return true;
 }
 
 void ReaderView::speak(const QString& text, const QString& language)

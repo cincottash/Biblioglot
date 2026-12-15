@@ -86,6 +86,7 @@ void fields(Settings& s, F&& f)
     f("welcome_shown", s.welcomeShown);
     f("speech_rate_pct", s.speechRatePct);
     f("speech_volume_pct", s.speechVolumePct);
+    f("read_words_aloud", s.readWordsAloud);
     f("speech_voices", s.speechVoices);
     f("tap_selects_word", s.tapSelectsWord);
     f("lookup_sheet_pct", s.lookupSheetPct);
@@ -107,6 +108,10 @@ void fields(Settings& s, F&& f)
     f("card_next", s.cardNext);
     f("card_next_ms", s.cardNextMs);
     f("card_motion", s.cardMotion);
+    f("card_font", s.cardFont);
+    f("card_text_pct", s.cardTextPct);
+    f("card_width", s.cardWidth);
+    f("card_height", s.cardHeight);
     f("word_list_sort", s.wordListSort);
     f("word_list_columns", s.wordListColumns);
     f("word_list_columns_wide", s.wordListColumnsWide);
@@ -225,6 +230,9 @@ bool Settings::load(const QString& path)
     if (!motions.contains(cardMotion)) cardMotion = QStringLiteral("smooth");
     cardFlipMs = qBound(100, cardFlipMs, 1000);
     cardNextMs = qBound(100, cardNextMs, 1000);
+    cardTextPct = qBound(60, cardTextPct, 200);
+    cardWidth = cardWidth <= 0 ? 0 : qBound(320, cardWidth, 4000);
+    cardHeight = cardHeight <= 0 ? 0 : qBound(160, cardHeight, 4000);
     {
         QStringList keep;
         for (const QString& d : practiceDirections)

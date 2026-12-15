@@ -260,6 +260,7 @@ public:
     QString engineLabel(const QString& name) const;
     Q_INVOKABLE void addTranslationToWordList();   // a word or short phrase translated into the reader's language
     Q_INVOKABLE void hearIn(const QString& text, const QString& language);
+    Q_INVOKABLE void hearWord(int wordId);   // a word of the Word List (or a card's), as read, in its language
 
     // Sync with the user's own Google Drive (the same as the desktop's): sign in (Google Play services on the phone),
     // Sync Now, and on its own when the app comes to the front or goes to the back, when a book opens or closes,
@@ -490,6 +491,15 @@ public:
 
     // The Dictionary card for the page's selection; false when no dictionary knows the word (then look it up).
     Q_INVOKABLE bool showDictionary(QObject* page);
+    // A word in the card's own text (a tap on it): its card, in the language of side `side`; the card before is kept for
+    // Back (cardBack; the card's "back" is the word Back returns to). False, and a message, when no dictionary has it.
+    Q_INVOKABLE bool lookUpInCard(const QString& word, int side);
+    Q_INVOKABLE void cardBack();
+    // The word (letters, an apostrophe or hyphen inside) at `position` of `text`; empty when it is no word.
+    Q_INVOKABLE QString wordAround(const QString& text, int position) const;
+    bool showDictionaryFor(const QString& text, const QString& language);
+    // Settings › Audio › Read Words Aloud When Translated: a word looked up is read aloud. True when it was.
+    bool readWordAloud(const QString& text);
     Q_INVOKABLE void closeCard();
     Q_INVOKABLE void flipCard();   // the card's other side (the book's language, or the reader's)
     QVariantMap card() const { return m_card; }
@@ -568,7 +578,10 @@ public:
     // Practice (flashcards, the same cards and schedule as the desktop)
     QVariantMap practice() const;
     Q_INVOKABLE void refreshPractice();   // the counts on the start screen
-    Q_INVOKABLE bool startPractice();
+    Q_INVOKABLE bool startPractice(bool starredOnly = false);
+    // Restart (the card's screen): from the first card again, every card or the starred ones only; how many starred.
+    Q_INVOKABLE bool restartPractice(bool starredOnly);
+    Q_INVOKABLE int starredCards() const;
     Q_INVOKABLE void revealCard();
     Q_INVOKABLE void checkTyped(const QString& typed);   // Type the Answer: checks it, then shows the card's back
     Q_INVOKABLE QVariantList wordBooks() const;           // {id, title} of the books the Word List has words from
@@ -779,6 +792,7 @@ private:
     QHash<QString, double> m_progressByKey;
     std::unique_ptr<core::Annotations> m_notes;
     QVariantMap m_card;
+    QVariantList m_cardTrail;   // the cards shown before, a word of each looked up in it (cardBack)
     int m_searchId = 0;
     QList<core::SearchHit> m_hits;
     QString m_searchSummary;

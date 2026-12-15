@@ -162,6 +162,11 @@ Each section below has a short summary; click **More…** under it for the detai
 - <img src=".github/readme/selection-menu.png" align="right" width="200" alt="The right-click menu of a selection, with Read Aloud">
   **Read Aloud** (right-click a selection, or the command list) reads the selected words in the book's language;
   **Stop Reading Aloud** in the same menu stops it.
+- **A word you translate is read aloud** as its answer comes (up to four words; passages aren't), unless you turn
+  off **Read Words Aloud When Translated** in **Settings ▸ Audio…**.
+- **Look up a word inside an entry:** in a dictionary card, double-click a word of the definition (or right-click it
+  ▸ **Look Up**; on the phone, tap it) and the card shows that word's entry, with **‹ Back to …** to return. Handy for
+  learning to read the Spanish definitions themselves.
 - **Hear Pronunciation** and Read Aloud use the computer's own voices. **Settings ▸ Audio…** sets the speed, the
   volume and a voice for each language, with **Play Sample** to hear it. Windows: add a voice for the book's
   language (free) in Settings ▸ Time & Language ▸ Speech; the pop-up says when one is missing. Linux:
@@ -197,7 +202,12 @@ Each section below has a short summary; click **More…** under it for the detai
   below it (or press Space) to turn it, and again to turn it back; click left of the card for the card before, right
   of it for the next. **Next Card** (→) and **Previous Card** (←), beside **Show Answer**, do the same. On the phone,
   tap the card to turn it over and back; tap beside it, or swipe, for the card before or the next (a tap on the card
-  itself never changes the card). Nothing is rated. The back lists the word's **Other Meanings**.
+  itself never changes the card). Nothing is rated. The back lists the word's **Other Meanings**, and the word is
+  highlighted in its sentence.
+- **On the card:** the speaker reads the word aloud; the star marks it (Starred Words Only, the Word List). **Restart**
+  starts the session again from its first card, with every card or the **Starred Cards Only**.
+- **Card Text** on the practice page: the cards' font and text size. On the computer, drag a card's edges or corners
+  to make it bigger (a double-click on them: the usual size again).
 - The card turns over, and the next card comes in, with an animation you choose under **Animations** on the practice
   page: the same styles as the page turns (Card Flip, Slide, Page Curl and more, or None), how long each takes, and
   their **Motion**.
@@ -205,13 +215,14 @@ Each section below has a short summary; click **More…** under it for the detai
   **Practice Menu** goes back to the practice page with **Continue Practice**; on the phone, Back does the same.
 - Choose the directions: Spanish → English, English → Spanish, or Definition → Word. **Answer:** turn the card, or
   type it (missing accents are accepted but pointed out). **Card Front:** the word alone, or the word in its sentence.
-  Whether highlighted and looked-up words join the Word List is in **Settings ▸ Translation**.
+  Whether highlighted and looked-up words join the Word List is in **Settings ▸ Reading**.
 - **Redefine in Context** (the Word List's button): every sentence each word was read in goes to Gemini Flash, which
   says what the word means in that sentence (a place saved without its sentence gets it from the book). A meaning a
   word doesn't have yet is added, so each word ends with its distinct meanings; the one shown becomes the meaning in its
   own sentence, unless you chose it, and each place keeps its sentence's translation. **Try 20 Words** shows the before
   and after without changing anything; a run copies the library first, can stop and go on later (or by itself after
-  Google's daily free limit renews), and **Undo Last Run** puts the words back.
+  Google's daily free limit renews), and **Undo Last Run** puts the words back. **Stop** waits for the questions
+  already sent and saves each answer that comes back whole; a word whose answer didn't is asked next time.
   - New words are defined the same way by themselves, a few seconds after they join the Word List (**Define New Words
     in Context** in **Settings ▸ Translation**, on unless switched off; it needs a Gemini key).
   - **Remove Unused Meanings…** takes away the meanings a word had before that none of its sentences uses, once all
@@ -220,8 +231,8 @@ Each section below has a short summary; click **More…** under it for the detai
   ![A flashcard with its answer shown](.github/readme/practice.png)
 - **Word List:** every word with its meaning, book and page, in one list that scrolls on and on. Search, and
   **Export…** a file Anki can import.
-  Double-click a word to see it in the book; right-click it for Go to Word, Change Meaning, Dictionary, decks, Star
-  and Delete.
+  Double-click a word to see it in the book; right-click it for Go to Word, Change Meaning, Dictionary, Hear
+  Pronunciation, decks, Star and Delete.
 - **Word Details** (right-click a word ▸ **Word Details…**; on the phone, tap a word ▸ **Word Details**): everything
   about the word on one page. It shows the meaning shown and its other meanings, then every place you read it, book by
   book: the whole sentence with the word in bold, what it means there and the sentence's translation (once Redefine in
@@ -242,8 +253,8 @@ Each section below has a short summary; click **More…** under it for the detai
 - **Decks:** select words in the Word List (Ctrl+Click or Shift+Click; on the phone, hold a word), then **Decks ▾**
   (or right-click) ▸ **Practice Selected Words** to practise only them now, two or more (**Save as Deck…** on the
   practice page keeps them), or **Add Selected Words to Deck** to keep them in a deck with a name. Decks are listed in **Words
-  From** and in the Word List's book box, where a deck can be practised, lose words, be renamed or deleted (its words
-  stay). Decks sync between your devices, with the words in them.
+  From** and in the Word List's book box, where a deck of two or more words can be practised, lose words, be renamed or
+  deleted (its words stay). Decks sync between your devices, with the words in them.
 - **One word however you read it:** "los tobillos" and "tobillo" are one word, and so are a verb's forms, filed
   under the infinitive: "aflojaron", "aflojando" and "se aflojó" are all **aflojar**, "aterrorizada" is
   **aterrorizar**.
@@ -382,9 +393,9 @@ in closed testing on Google Play.
   it, the common settings (one click opens each), and questions and answers.
 - **Settings** window, in tabs, each a few framed groups: **General** (Ctrl+,: languages, the app data folder, the
   library folders), **Reading** (page turns, resetting text and layout, what joins the Word List, the bookmark
-  question),
-  **Translation**, **Audio**, **Keyboard Shortcuts** (grouped as the menus are, with a search) and **Sync**; the
-  Settings menu opens each. Changes show at once; **OK** keeps them and **Cancel** puts back what you changed.
+  question), **Translation**, **Audio**, **Keyboard Shortcuts** (grouped as the menus are, with a search) and
+  **Sync**; the Settings menu opens each. Changes show at once; **OK** keeps them and **Cancel** puts back what you
+  changed. The phone's Settings has the same groups on one page, with buttons at the top to go to each.
 
 Page numbers stay the same whatever the text size or the window: one page is 1,800 characters of the book, or
 the publisher's own page numbers when the book has them.

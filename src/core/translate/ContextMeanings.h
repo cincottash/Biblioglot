@@ -119,7 +119,11 @@ public:
     // asked but written nowhere (changes() says what would change). One at a time.
     bool start();
     bool startTrial(int words = kTrialWords);
+    // Stop: nothing more is asked; the questions already on their way are waited for (isStopping), and an answer that
+    // comes back whole is saved; then the run ends. With nothing on its way: at once.
     void stop();
+    bool isStopping() const { return m_stopping; }
+    int questionsOnTheWay() const { return m_onTheWay; }
     bool isRunning() const { return m_running; }
     bool isTrial() const { return m_trial; }
     int totalWords() const { return m_totalWords; }
@@ -181,6 +185,10 @@ private:
     void askNext();
     void send(Question q);
     void answered(const Question& q, const QJsonObject& answer);
+    static QJsonObject parseAnswer(const QJsonObject& reply, QString* finish, int* chars = nullptr);
+    void finishStopping();
+    bool m_stopping = false;
+    int m_savedWhileStopping = 0;
     void putBack(const Question& q, int delayMs);
     void end(bool completed, const QString& why);
     QString stamp() const;
