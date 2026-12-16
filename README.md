@@ -163,7 +163,8 @@ Each section below has a short summary; click **More…** under it for the detai
   **Read Aloud** (right-click a selection, or the command list) reads the selected words in the book's language;
   **Stop Reading Aloud** in the same menu stops it.
 - **A word you translate is read aloud** as its answer comes (up to four words; passages aren't), unless you turn
-  off **Read Words Aloud When Translated** in **Settings ▸ Audio…**.
+  off **Read Words Aloud When Translated**: in the translation's own settings (the button beside the speaker, with the
+  speed and the volume) or in **Settings ▸ Audio…**.
 - **Look up a word inside an entry:** in a dictionary card, double-click a word of the definition (or right-click it
   ▸ **Look Up**; on the phone, tap it) and the card shows that word's entry, with **‹ Back to …** to return. Handy for
   learning to read the Spanish definitions themselves.
@@ -203,9 +204,11 @@ Each section below has a short summary; click **More…** under it for the detai
   of it for the next. **Next Card** (→) and **Previous Card** (←), beside **Show Answer**, do the same. On the phone,
   tap the card to turn it over and back; tap beside it, or swipe, for the card before or the next (a tap on the card
   itself never changes the card). Nothing is rated. The back lists the word's **Other Meanings**, and the word is
-  highlighted in its sentence.
+  highlighted in its sentence. A card whose text is too long for it shows it smaller until it all fits, instead of
+  scrolling. The keys and taps are also in Help (on the phone: **How the Cards Work** in the card's ⋮ menu).
 - **On the card:** the speaker reads the word aloud; the star marks it (Starred Words Only, the Word List). **Restart**
-  starts the session again from its first card, with every card or the **Starred Cards Only**.
+  starts the session again from its first card, with every card or the **Starred Cards Only**. On the phone, the ⋮
+  beside the star holds Practice Menu, Restart and End Session.
 - **Card Text** on the practice page: the cards' font and text size. On the computer, drag a card's edges or corners
   to make it bigger (a double-click on them: the usual size again).
 - The card turns over, and the next card comes in, with an animation you choose under **Animations** on the practice
@@ -353,8 +356,11 @@ in closed testing on Google Play.
 - **The translation sheet** slides up from the bottom; drag its top edge to make it taller or shorter (it remembers),
   pull it down to close it, double-tap the edge to fit the answer again. A swipe never turns the page under it.
 - **Pinch** for the text size: fingers apart, larger; together, smaller. The text changes as your fingers move.
+- **Practice, Word List and Translate** have their own buttons in the library, under the search.
 - **Practice under the book:** flashcards, the Word List and Translate share the screen with the page; drag the edge
-  between them to give either one more room, or move them above the book (on its left when the phone is on its side).
+  between them to give either one more room, drag or flick it all the way up for the whole screen (and down again for
+  the page), or move them above the book (on its left when the phone is on its side). While any of the three is open
+  there, a swipe doesn't turn the book's page (a tap still selects a word).
 - **Statistics:** the same cards as on the computer; hold one to move it, tap it to open it.
 - **Back** goes back a screen; pull down in the library to refresh and sync.
 

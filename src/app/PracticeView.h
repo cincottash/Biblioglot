@@ -180,6 +180,12 @@ public:
     void applyCardSize();
     void setCardSize(const QSize& size, bool keep);
     QSize cardSize() const;
+    // A card too tall for the page shown smaller (the owner's report, 2026-12-16, on the phone: a long side had to be
+    // scrolled): every text on it scaled down together until the card page needs no scrolling, to half the size
+    // chosen at most. cardTextFit: the factor now (1: as chosen); cardPageScrolls: the page still taller than its room.
+    void fitCardText();
+    double cardTextFit() const { return m_cardFit; }
+    bool cardPageScrolls() const;
     class PopupGrips* cardGrips() const { return m_cardGrips; }
     class QFrame* cardFrame() const { return m_cardFrame; }
     void revealAnswer();
@@ -335,7 +341,6 @@ private:
     class QHBoxLayout* m_startOuter = nullptr;
     QLabel* m_startTitle = nullptr;
     QFrame* m_cardFrame = nullptr;
-    QLabel* m_cardKeys = nullptr;
     QPushButton* m_exportButton = nullptr;
 
     core::WordLog* m_log;
@@ -402,6 +407,11 @@ private:
     bool m_cardResizing = false;
     QSize m_cardResizeFrom;
     bool m_frontIsLong = false;
+    double m_cardFit = 1.0;
+    bool m_fitting = false;
+    bool m_fitQueued = false;
+    class QScrollArea* m_cardScroll = nullptr;
+    int cardPageNeeds() const;
     void updateCardStar();
     core::practice::SentenceMark sentenceMark() const;
     QList<QLabel*> m_cardLabels;              // the card's texts: a click on one (not a drag to select) turns it

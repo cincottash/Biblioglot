@@ -1,6 +1,8 @@
 // The read-aloud settings inside the translation pop-up and the Dictionary card (the owner's request, 2026-12-06: "when
 // I click the listen out loud button, I want to have the listen out loud settings available in the translation card"):
-// the speed, the volume and the voice for the book's language. The same settings as Settings > Audio.
+// the speed, the volume and the voice for the book's language, and Read Words Aloud When Translated (the owner's request,
+// 2026-12-16: an option to turn it off "near the existing settings ... such as the volume and the speed"). The same
+// settings as Settings > Audio.
 #pragma once
 
 #include <QLocale>
@@ -9,6 +11,7 @@
 #include <functional>
 
 struct Settings;
+class QCheckBox;
 class QComboBox;
 class QLabel;
 class QSlider;
@@ -39,4 +42,5 @@ private:
     QLabel* m_volumeLabel;
     QLabel* m_voiceLabel;
     QComboBox* m_voice;
+    QCheckBox* m_readAloud;   // Read Words Aloud When Translated
 };

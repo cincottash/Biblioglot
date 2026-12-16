@@ -53,6 +53,8 @@
 #include <QPainter>
 #include <QStyle>
 #include <QStyledItemDelegate>
+
+#include <cmath>
 #include <QToolButton>
 #include <QTreeWidget>
 #include <QVBoxLayout>
@@ -326,6 +328,8 @@ PracticeView::PracticeView(core::WordLog* log, Settings& settings, QWidget* pare
         cardScroll->setWidget(buildCard());
         cardScroll->widget()->setAutoFillBackground(false);
         m_pages->addWidget(cardScroll);
+        m_cardScroll = cardScroll;
+        cardScroll->viewport()->installEventFilter(this);   // a new room for the card: its text fitted again
     }
     m_pages->addWidget(buildDone());
     m_pages->addWidget(buildList());
@@ -361,6 +365,7 @@ void PracticeView::resumeCard()
     if (m_cardTurn) m_cardTurn->finish();
     m_atMenu = false;
     m_pages->setCurrentIndex(CardPage);
+    fitCardText();   // Card Text may have changed at the menu
     m_tabPractice->setChecked(true);
     m_tabList->setChecked(false);
     if (m_answer->isVisible() && !m_revealed) m_answer->setFocus();
@@ -727,7 +732,7 @@ QWidget* PracticeView::buildStart()
     lay->addWidget(sizeHint);
     connect(m_cardFont, &QComboBox::activated, this, [this] {
         m_settings.cardFont = m_cardFont->currentData().toString();
-        applyCardText();
+        fitCardText();
         emit settingsChanged();
     });
     connect(m_cardTextSize, &QSlider::valueChanged, this, [this](int v) {
@@ -738,7 +743,7 @@ QWidget* PracticeView::buildStart()
         }
         m_settings.cardTextPct = snapped;
         m_cardTextSizeValue->setText(QStringLiteral("%1%").arg(snapped));
-        applyCardText();
+        fitCardText();
         emit settingsChanged();
     });
     for (QComboBox* b : {m_flipStyle, m_nextStyle, m_cardMotion}) connect(b, &QComboBox::activated, this, &PracticeView::saveAnimationOptions);
@@ -1094,6 +1099,7 @@ QWidget* PracticeView::buildCard()
     end->setObjectName(QStringLiteral("Primary"));
     end->setCursor(Qt::PointingHandCursor);
     end->setProperty("testId", "endSession");
+    end->setToolTip(tr("Esc"));
     bottom->addWidget(end);
     // Restart: the session again from its first card, with every card or the starred ones only (the owner's request,
     // 2026-12-15: "restart cards or restart only starred cards option").
@@ -1104,12 +1110,9 @@ QWidget* PracticeView::buildCard()
     m_restart->setMenu(restartMenu(m_restart));
     bottom->addWidget(m_restart);
     bottom->addStretch(1);
-    auto* keys = wrapLabel("cardKeys", "Muted");
-    keys->setWordWrap(false);
-    // No rating since 2026-12-07: Space (or a click on the card) turns it, the arrows go through the cards.
-    keys->setText(tr("Space turns the card · → next · ← back · Esc ends"));   // (each arrow kept with its word)
-    m_cardKeys = keys;
-    bottom->addWidget(keys);
+    // No line of keys under the card since 2026-12-16 (the owner's request, on the phone: "I don't think we need to
+    // have that explanation. Maybe in a help menu"): the buttons' tooltips name their keys, and Help > Getting Started
+    // has them all.
     outer->addLayout(bottom);
 
     m_cardLabels = {m_front, m_frontDetail, m_frontSentence, m_verdict, m_backMain, m_backDetail, m_backSentence, m_backSource};
@@ -1162,9 +1165,10 @@ core::practice::SentenceMark PracticeView::sentenceMark() const
 
 void PracticeView::applyCardText()
 {
-    // The card's font (Settings: the Practice page's Card Text) and every text on it scaled together.
+    // The card's font (Settings: the Practice page's Card Text) and every text on it scaled together; smaller while
+    // the card wouldn't fit (fitCardText).
     if (!m_front) return;
-    const double s = m_settings.cardTextPct / 100.0;
+    const double s = m_settings.cardTextPct / 100.0 * m_cardFit;
     const QString family = m_settings.cardFont.isEmpty() ? QStringLiteral("Literata") : m_settings.cardFont;
     auto set = [&](QLabel* l, const QString& fam, int px) {
         QFont f = fam.isEmpty() ? font() : QFont(fam);
@@ -1183,6 +1187,44 @@ void PracticeView::applyCardText()
     m_backSource->setStyleSheet(QString());   // its size is the font's now
     m_cardStar->setStyleSheet(QStringLiteral("font-size: 18px;"));
     if (m_cardFrame && m_cardFrame->layout()) m_cardFrame->layout()->activate();
+}
+
+int PracticeView::cardPageNeeds() const
+{
+    // The card page's height as the scroll area works it out (QScrollArea: the larger of its height for the width and
+    // its smallest size; word-wrapped text in a narrow panel makes the second one the taller): more than its room, and
+    // it scrolls.
+    if (!m_cardPage || !m_cardScroll) return 0;
+    const int w = m_cardScroll->viewport()->width();
+    const int hfw = m_cardPage->hasHeightForWidth() ? m_cardPage->heightForWidth(w) : 0;
+    return qMax(hfw, qMax(m_cardPage->minimumSizeHint().height(), m_cardPage->minimumHeight()));
+}
+
+bool PracticeView::cardPageScrolls() const
+{
+    return m_cardScroll && cardPageNeeds() > m_cardScroll->viewport()->height() + 1;
+}
+
+void PracticeView::fitCardText()
+{
+    if (!m_cardScroll || !m_cardPage || m_fitting) return;
+    m_fitting = true;
+    const double was = m_cardFit;
+    m_cardFit = 1.0;
+    applyCardText();
+    const int room = m_cardScroll->viewport()->height();
+    // A page not laid out yet (hidden, or a window still opening) has no room to measure: the size chosen.
+    if (room >= 120 && page() == CardPage) {
+        for (int i = 0; i < 12; ++i) {
+            settleCardLayout();
+            const int need = cardPageNeeds();
+            if (need <= room || m_cardFit <= 0.5) break;
+            m_cardFit = qMax(0.5, m_cardFit * qBound(0.8, std::sqrt(double(room) / need), 0.97));
+            applyCardText();
+        }
+    }
+    if (!qFuzzyCompare(was, m_cardFit) && m_cardGrips) QTimer::singleShot(0, this, [this] { m_cardGrips->place(); });
+    m_fitting = false;
 }
 
 void PracticeView::setCardSize(const QSize& asked, bool keep)
@@ -1355,6 +1397,7 @@ void PracticeView::displayCard()
     const int total = m_done + int(m_queue.size()) + 1;
     m_progress->setText(tr("%1 of %2").arg(QLocale().toString(m_done + 1), QLocale().toString(total)));
     m_direction->setText(directionLabel(d));
+    fitCardText();
     if (typed) m_answer->setFocus();
     else setFocus();
 }
@@ -1461,6 +1504,7 @@ void PracticeView::showBack()
     m_answer->setReadOnly(true);
     updateRateButtons();
     m_rateRow->show();
+    fitCardText();
     if (!m_answer->isVisible()) setFocus();
 }
 
@@ -1481,6 +1525,7 @@ void PracticeView::showFront()
     m_revealed = false;
     m_backBox->hide();
     m_show->show();
+    fitCardText();
     setFocus();
 }
 
@@ -2801,7 +2846,6 @@ void PracticeView::setCompact(bool on)
     m_startTitle->setFont(tf);
     m_startTitle->setText(on ? tr("Practice While You Read") : tr("Practice Your Words"));
     m_cardFrame->setMinimumWidth(on ? 0 : 360);
-    m_cardKeys->setWordWrap(on);
     placeCardButtons(on);
     applyListColumns();
 }
@@ -3006,6 +3050,15 @@ QStringList PracticeView::listWords() const
 
 bool PracticeView::eventFilter(QObject* o, QEvent* e)
 {
+    // The card's room changed (the window, the panel beside the book, a scroll bar come or gone): its text fitted again,
+    // once the resizing is done.
+    if (m_cardScroll && o == m_cardScroll->viewport() && e->type() == QEvent::Resize && !m_fitting && !m_fitQueued) {
+        m_fitQueued = true;
+        QTimer::singleShot(0, this, [this] {
+            m_fitQueued = false;
+            fitCardText();
+        });
+    }
     // The Dictionary card over the Word List closes on a click anywhere else, or Esc, as the reader's does (the owner's
     // report, 2026-12-07: it wouldn't go away).
     if (m_dictCard && m_dictCard->isVisible()) {

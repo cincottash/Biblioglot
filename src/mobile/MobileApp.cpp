@@ -3399,6 +3399,7 @@ QVariantMap MobileApp::options() const
             {QStringLiteral("lookupSheetPct"), s.lookupSheetPct},
             {QStringLiteral("cardSheetPct"), s.cardSheetPct},
             {QStringLiteral("practiceDockPct"), s.practiceDockPct},
+            {QStringLiteral("practiceDockFull"), s.practiceDockFull},
             {QStringLiteral("practiceOnLeft"), s.practiceOnLeft},
             {QStringLiteral("statsRangeDays"), s.statsRangeDays},
             {QStringLiteral("statsLocked"), s.statsLocked},
@@ -3618,7 +3619,8 @@ void MobileApp::setOption(const QString& key, const QVariant& value)
     else if (key == QLatin1String("askBookmarkOnClose")) s.askBookmarkOnClose = value.toBool();
     else if (key == QLatin1String("lookupSheetPct")) s.lookupSheetPct = value.toInt() <= 0 ? 0 : qBound(20, value.toInt(), 92);
     else if (key == QLatin1String("cardSheetPct")) s.cardSheetPct = value.toInt() <= 0 ? 0 : qBound(20, value.toInt(), 92);
-    else if (key == QLatin1String("practiceDockPct")) s.practiceDockPct = qBound(20, value.toInt(), 80);
+    else if (key == QLatin1String("practiceDockPct")) s.practiceDockPct = qBound(20, value.toInt(), 85);
+    else if (key == QLatin1String("practiceDockFull")) s.practiceDockFull = value.toBool();
     else if (key == QLatin1String("practiceOnLeft")) s.practiceOnLeft = value.toBool();
     else if (key == QLatin1String("statsRangeDays")) s.statsRangeDays = qMax(0, value.toInt());
     else if (key == QLatin1String("statsLocked")) s.statsLocked = value.toBool();

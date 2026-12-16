@@ -92,6 +92,7 @@ void fields(Settings& s, F&& f)
     f("lookup_sheet_pct", s.lookupSheetPct);
     f("card_sheet_pct", s.cardSheetPct);
     f("practice_dock_pct", s.practiceDockPct);
+    f("practice_dock_full", s.practiceDockFull);
     f("practice_translate_engine", s.practiceTranslateEngine);
     f("translation_order", s.translationOrder);
     f("practice_directions", s.practiceDirections);
