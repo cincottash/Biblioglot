@@ -254,7 +254,9 @@ QString HelpPanel::html() const
              "Gemini Flash; new meanings are added. Try 20 Words first: nothing is changed. New words are defined by "
              "themselves a few seconds after they join (Settings ▸ Translation: Define New Words in Context). "
              "<b>Remove Unused Meanings…</b> takes away the meanings none of a word's sentences uses."),
-          tr("<b>Cards:</b> click the card to turn it, left of it for the card before, right of it for the next."),
+          tr("<b>Cards:</b> click the card to turn it, left of it for the card before, right of it for the next. Keys: "
+             "Space turns the card, → the next, ← the one before, Esc ends the session. A card's text too long for it is "
+             "made smaller until it fits."),
           tr("<b>Statistics:</b> %1: time read, days in a row, words and reviews.").arg(link(QStringLiteral("statistics"), tr("Open Statistics")))});
 
     section("library");

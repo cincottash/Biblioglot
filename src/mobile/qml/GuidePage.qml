@@ -45,7 +45,9 @@ Page {
             qsTr("In Settings: use Gemini only for Explain This Sentence, how long to wait for it, and Keep This Book Offline."),
             qsTr("Show %1 Alongside (the menu's bottom bar) shows each paragraph of the page in your language, under the page or beside it on a tablet.").arg(guide.app.alongsideText.title || "") ] },
         { title: qsTr("Practice"), lines: [
-            qsTr("Every word you translate or highlight joins the Word List (Words, in the library). Practice shows them as flashcards, with the same schedule as the desktop."),
+            qsTr("Every word you translate or highlight joins the Word List. Practice shows them as flashcards, with the same schedule as the desktop. In the library, Practice, Word List and Translate are under the search; while reading, the menu's Practice opens them under the book."),
+            qsTr("On a card: tap it to turn it over and back; tap left of it for the card before, right of it for the next, or swipe it. The ⋮ beside the star: Practice Menu, Restart, End Session."),
+            qsTr("Under the book, drag the bar at the top of the cards for more cards or more page; drag or flick it all the way up for the whole screen."),
             qsTr("Choose which words (from a book, starred), which kind of card, whether to type the answer, and the order on the start screen."),
             qsTr("Tap a word in the Word List for Word Details (its meanings and every sentence it was read in), Show in Book or Change Meaning."),
             qsTr("Hold a word in the Word List to select words, then Practice only them (two or more) or Add to Deck; decks are chosen in Words From."),

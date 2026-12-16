@@ -20,6 +20,9 @@ Page {
     property double pinchedAt: 0   // when a pinch last ended: its fingers lifting is no swipe
     // The translation or the dictionary up (or closing): the page under it doesn't turn.
     function sheetUp() { return sheet.visible || card.visible }
+    // Flashcards showing beside the book: its pages don't turn (the owner's report, 2026-12-16: a page turned while
+    // changing cards).
+    function cardsUp() { return practiceShown && dockLoader.item !== null && dockLoader.item.cardsShowing === true }
     signal settingsRequested()
     signal closeRequested()
 
@@ -70,7 +73,11 @@ Page {
     // with the book, just like on desktop"); beside it on a wide screen.
     property bool practiceShown: false
     // Practice's height under the book, as last dragged (half the screen at first).
-    readonly property real dockHeight: Math.round(height * Math.max(20, Math.min(80, app ? (app.options.practiceDockPct || 50) : 50)) / 100)
+    readonly property real dockHeight: Math.round(height * Math.max(20, Math.min(85, app ? (app.options.practiceDockPct || 50) : 50)) / 100)
+    // Pulled or flicked all the way up (the owner's request, 2026-12-16): over the whole page, the book's layout kept
+    // under it (laid out for the height above, not for none); dragged down, the height it is let go at.
+    readonly property bool dockFull: !wide && app ? app.options.practiceDockFull === true : false
+    readonly property real fullDockHeight: alongsidePanel.visible ? alongsidePanel.y : footer.y
 
     // Practice on the other side (the owner's request, 2026-12-07, as on the desktop): on a wide screen on the book's
     // left, upright above it.
@@ -135,22 +142,27 @@ Page {
             xAxis.enabled: true
             yAxis.enabled: reader.selecting
             property real swipeX: 0   // how far the finger moved sideways, while it is down
+            property real swipeY: 0   // and up or down
             // Begun with the translation or the dictionary up (a swipe that only closes it), or part of a pinch: no
             // page turn (the owner's request, 2026-12-06: the page changed with the translation up).
             property bool noTurn: false
             onCentroidChanged: {
                 if (!active) return
                 swipeX = centroid.position.x - centroid.pressPosition.x
+                swipeY = centroid.position.y - centroid.pressPosition.y
                 if (reader.selecting) book.extendSelectionTo(centroid.position.x, centroid.position.y)
             }
             onActiveChanged: {
                 if (active) {
                     swipeX = 0
-                    noTurn = reader.sheetUp()
+                    swipeY = 0
+                    noTurn = reader.sheetUp() || reader.cardsUp()
                     return
                 }
                 if (reader.selecting) return
-                if (noTurn || pagePinch.active || Date.now() - reader.pinchedAt < 400) return
+                if (noTurn || reader.cardsUp() || pagePinch.active || Date.now() - reader.pinchedAt < 400) return
+                // Mostly sideways: a finger that went more up or down than across (scrolling something) turns nothing.
+                if (Math.abs(swipeY) * 1.2 > Math.abs(swipeX)) return
                 // Right to left, a swipe to the right goes forward.
                 const forward = reader.app.rightToLeft ? swipeX > 40 : swipeX < -40
                 const back = reader.app.rightToLeft ? swipeX < -40 : swipeX > 40
@@ -205,8 +217,18 @@ Page {
         x: reader.wide && !reader.dockFirst ? parent.width - width : 0
         y: reader.wide || reader.dockFirst ? 0 : (alongsidePanel.visible ? alongsidePanel.y : footer.y) - height
         width: reader.wide ? Math.min(420, parent.width * 0.45) : parent.width
-        height: reader.wide ? parent.height - footer.height : (dockResizer.dragHeight > 0 ? dockResizer.dragHeight : reader.dockHeight)
+        height: reader.wide ? parent.height - footer.height
+              : dockResizer.dragHeight > 0 ? dockResizer.dragHeight
+              : reader.dockFull ? reader.fullDockHeight : reader.dockHeight
         z: 2
+        // Every touch on it stays on it: none reaches the page under it (or under the dock pulled over the whole page).
+        MouseArea {
+            objectName: "practiceDockBlocker"
+            anchors.fill: parent
+            z: -1
+            acceptedButtons: Qt.AllButtons
+            onWheel: (wheel) => wheel.accepted = true
+        }
         // The line between it and the book, on the book's side.
         Rectangle {
             x: reader.wide && reader.dockFirst ? parent.width - 1 : 0
@@ -217,7 +239,9 @@ Page {
             z: 1
         }
         // Its edge facing the book: drag toward the book for more practice, away for more page (the owner's request,
-        // 2026-12-06). The page is laid out again for the new height when the finger lifts.
+        // 2026-12-06). The page is laid out again for the new height when the finger lifts. All the way (or a flick
+        // that way): over the whole page; from there dragged back, the height it is let go at (the owner's request,
+        // 2026-12-16). A double tap: the whole page, or back.
         MouseArea {
             id: dockResizer
             objectName: "practiceResizer"
@@ -225,27 +249,59 @@ Page {
             z: 3
             anchors.left: parent.left
             anchors.right: parent.right
-            y: reader.dockFirst ? parent.height - 16 : -12
-            height: 28
+            // Inside the dock when it covers the page (nothing of the book left to reach into), in a strip of its own
+            // above the sections (over them, it took the taps on their upper half).
+            y: reader.dockFirst ? parent.height - (reader.dockFull ? 18 : 16) : (reader.dockFull ? 0 : -12)
+            height: reader.dockFull ? 18 : 28
             preventStealing: true
             property real startY: 0
             property real startHeight: 0
             property real dragHeight: -1
+            // The finger's last moves (toward a taller dock: positive), for a flick's speed.
+            property real lastGrow: 0
+            property double lastAt: 0
+            property real speed: 0   // pixels a millisecond, toward a taller dock
+            property double pressAt: 0
+            function grow(sceneY) { return reader.dockFirst ? sceneY - startY : startY - sceneY }
             onPressed: (mouse) => {
                 startY = mapToItem(null, mouse.x, mouse.y).y
                 startHeight = practiceDock.height
+                lastGrow = 0
+                lastAt = Date.now()
+                pressAt = lastAt
+                speed = 0
             }
             onPositionChanged: (mouse) => {
-                const dy = mapToItem(null, mouse.x, mouse.y).y - startY
+                const g = grow(mapToItem(null, mouse.x, mouse.y).y)
+                const now = Date.now()
+                if (now > lastAt) speed = speed * 0.3 + 0.7 * (g - lastGrow) / (now - lastAt)
+                lastGrow = g
+                lastAt = now
                 // Under the book its top edge is dragged (up: taller); above the book its bottom edge (down: taller).
-                dragHeight = Math.max(reader.height * 0.2, Math.min(reader.height * 0.8, startHeight + (reader.dockFirst ? dy : -dy)))
+                dragHeight = Math.max(reader.height * 0.2, Math.min(reader.fullDockHeight, startHeight + g))
             }
             onReleased: {
                 const h = dragHeight
                 dragHeight = -1
-                if (h > 0) reader.app.setOption("practiceDockPct", Math.round(h * 100 / reader.height))
+                if (h < 0) return   // a tap
+                // A flick lasts only while the finger moves: one stopped a moment ago is no flick. A short, quick
+                // drag counts too (its moves can come too close together to time).
+                const now = Date.now()
+                const quick = now - pressAt < 180 && Math.abs(lastGrow) >= 48 ? (lastGrow > 0 ? 1 : -1) : 0
+                const flick = quick !== 0 ? quick : (now - lastAt < 120 ? speed : 0)
+                if (flick > 0.8 || h >= reader.fullDockHeight * 0.92) {
+                    reader.app.setOption("practiceDockFull", true)
+                    return
+                }
+                if (flick < -0.8 && reader.dockFull) {   // flicked back down from the whole page: its height before
+                    reader.app.setOption("practiceDockFull", false)
+                    return
+                }
+                reader.app.setOption("practiceDockPct", Math.round(h * 100 / reader.height))
+                reader.app.setOption("practiceDockFull", false)
             }
             onCanceled: dragHeight = -1
+            onDoubleClicked: reader.app.setOption("practiceDockFull", !reader.dockFull)
             // The grip, in the middle of the edge.
             Rectangle {
                 anchors.centerIn: parent
@@ -259,8 +315,8 @@ Page {
         Loader {
             id: dockLoader
             anchors.fill: parent
-            anchors.topMargin: reader.wide || reader.dockFirst ? 0 : 1
-            anchors.bottomMargin: !reader.wide && reader.dockFirst ? 1 : 0
+            anchors.topMargin: reader.wide || reader.dockFirst ? 0 : reader.dockFull ? 18 : 1
+            anchors.bottomMargin: !reader.wide && reader.dockFirst ? (reader.dockFull ? 18 : 1) : 0
             anchors.leftMargin: reader.wide && !reader.dockFirst ? 1 : 0
             anchors.rightMargin: reader.wide && reader.dockFirst ? 1 : 0
             active: reader.practiceShown

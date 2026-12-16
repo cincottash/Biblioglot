@@ -13,7 +13,7 @@ Page {
     property MobileApp app
     property Theme theme
     signal settingsRequested()
-    signal wordsRequested()
+    signal wordsRequested(int tab)   // 0 Practice, 1 Word List, 2 Translate
     signal statisticsRequested()
     signal guideRequested()
 
@@ -95,15 +95,18 @@ Page {
                 visible: page.app.bookCount > 0
                 onClicked: page.app.goToLatestBookmark()
             }
+            // With books, Practice, the Word List and Translate have their buttons under the search (wordsRow); with
+            // none (words synced from another device), this way to them.
             ToolButton {
                 id: wordsButton
                 objectName: "wordsButton"
+                visible: page.app.bookCount === 0
                 text: qsTr("Words")
                 font.pixelSize: page.theme.body
                 implicitHeight: page.theme.touch
                 contentItem: Label { text: wordsButton.text; color: page.theme.accent; font: wordsButton.font; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                 background: Item {}
-                onClicked: page.wordsRequested()
+                onClicked: page.wordsRequested(0)
             }
             // Settings, Statistics, Getting Started, About.
             IconButton {
@@ -162,27 +165,35 @@ Page {
             Layout.leftMargin: 12
             Layout.rightMargin: 12
             spacing: 8
+            // The filter and the order share the row's width: neither covers the other (the owner's screenshot,
+            // 2026-12-16: "All Books" was cut to "All B" behind Recently Read). Each shortens its name if it must.
             Button {
+                id: filterButton
                 objectName: "filterButton"
                 Layout.fillWidth: true
+                Layout.preferredWidth: filterText.implicitWidth + 22 + leftPadding + rightPadding
+                Layout.minimumWidth: 80
                 flat: true
                 font.pixelSize: page.theme.small
                 text: page.filterName
                 // The name and a drawn chevron (the phone's fonts lack ▾: it showed as a box, 2026-11-29).
-                contentItem: Row {
+                contentItem: RowLayout {
                     spacing: 6
                     Label {
-                        anchors.verticalCenter: parent.verticalCenter
+                        id: filterText
+                        objectName: "filterText"
+                        Layout.fillWidth: true
+                        Layout.maximumWidth: implicitWidth
                         text: page.filterName
-                        font: parent.parent.font
+                        font: filterButton.font
+                        elide: Text.ElideRight
                         color: page.theme.fg
                     }
                     Icon {
-                        anchors.verticalCenter: parent.verticalCenter
                         name: "chevronDown"
                         color: page.theme.muted
-                        width: 16
-                        height: 16
+                        Layout.preferredWidth: 16
+                        Layout.preferredHeight: 16
                     }
                 }
                 onClicked: filters.open()
@@ -190,7 +201,9 @@ Page {
             ComboBox {
                 id: sortBox
                 objectName: "librarySort"
-                Layout.preferredWidth: 196   // "Leídos recientemente" in full
+                Layout.fillWidth: true
+                Layout.preferredWidth: 196   // "Leídos recientemente" in full, when there is room
+                Layout.minimumWidth: 110
                 font.pixelSize: page.theme.small
                 textRole: "name"
                 valueRole: "key"
@@ -301,6 +314,69 @@ Page {
                     text: qsTr("Continue")
                     highlighted: true
                     onClicked: page.app.openBook(page.app.continueReading.id)
+                }
+            }
+        }
+
+        // Practice, the Word List and Translate from the library, without opening a book (the owner's report,
+        // 2026-12-16: "no easy way ... from the home screen"; the Words button in the header wasn't seen as the way).
+        RowLayout {
+            objectName: "wordsRow"
+            Layout.fillWidth: true
+            Layout.leftMargin: 12
+            Layout.rightMargin: 12
+            Layout.topMargin: 6
+            visible: page.app.librarySearch.length === 0 && page.movingBookId <= 0
+            spacing: 8
+            Repeater {
+                model: [{ icon: "cards", text: qsTr("Practice"), tab: 0, id: "libraryPractice" },
+                        { icon: "list", text: qsTr("Word List"), tab: 1, id: "libraryWordList" },
+                        { icon: "translate", text: qsTr("Translate"), tab: 2, id: "libraryTranslate" }]
+                delegate: AbstractButton {
+                    id: wordsTile
+                    required property var modelData
+                    objectName: modelData.id
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1   // the three of one width
+                    implicitHeight: 46
+                    text: modelData.text
+                    background: Rectangle {
+                        radius: 10
+                        color: wordsTile.down ? page.theme.pop : page.theme.surface
+                        border.color: page.theme.line
+                    }
+                    contentItem: Item {
+                        id: tileFace
+                        readonly property real room: wordsTile.width - 12
+                        readonly property bool withIcon: room >= 20 + 6 + tileText.implicitWidth
+                        Row {
+                            anchors.centerIn: parent
+                            spacing: 6
+                            Icon {
+                                anchors.verticalCenter: parent.verticalCenter
+                                visible: tileFace.withIcon
+                                width: 20
+                                height: 20
+                                name: wordsTile.modelData.icon
+                                color: page.theme.accent
+                            }
+                            Label {
+                                id: tileText
+                                objectName: wordsTile.modelData.id + "Text"
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: Math.min(implicitWidth, tileFace.room - (tileFace.withIcon ? 26 : 0))
+                                text: wordsTile.modelData.text
+                                font.pixelSize: page.theme.small + 1
+                                font.weight: Font.DemiBold
+                                fontSizeMode: Text.HorizontalFit
+                                minimumPixelSize: 9
+                                elide: Text.ElideRight
+                                horizontalAlignment: Text.AlignHCenter
+                                color: page.theme.fg
+                            }
+                        }
+                    }
+                    onClicked: page.wordsRequested(modelData.tab)
                 }
             }
         }

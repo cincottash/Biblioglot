@@ -57,7 +57,7 @@ ApplicationWindow {
             app: win.app
             theme: appTheme
             onSettingsRequested: stack.push(settingsScreen)
-            onWordsRequested: stack.push(wordsScreen)
+            onWordsRequested: (tab) => stack.push(wordsScreen, { tab: tab })
             onStatisticsRequested: stack.push(statsScreen)
             onGuideRequested: stack.push(guideScreen)
         }

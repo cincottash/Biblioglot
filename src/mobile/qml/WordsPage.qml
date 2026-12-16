@@ -15,6 +15,8 @@ Page {
     property bool docked: false
     signal closeRequested()
     readonly property var p: app ? app.practice : ({})
+    // A flashcard showing (not the practice menu): the book beside it doesn't turn its pages (ReaderPage.cardsUp).
+    readonly property bool cardsShowing: tab === 0 && p.active === true && p.atMenu !== true
 
     function startPractice() { tab = 0; app.startPractice() }
     // Android's Back inside this screen first (Main.goBack): from a card to the practice menu, the session kept (the
@@ -133,30 +135,6 @@ Page {
             wrapMode: Text.Wrap
             color: words.theme.muted
             font.pixelSize: 12
-        }
-    }
-    // A button in the accent color with round corners (Practice Menu, End Session; the owner's request, 2026-12-13).
-    component SoftButton: Button {
-        id: soft
-        highlighted: true
-        leftPadding: 22
-        rightPadding: 22
-        topPadding: 12
-        bottomPadding: 12
-        contentItem: Label {
-            text: soft.text
-            font: soft.font
-            color: words.theme.accentText
-            horizontalAlignment: Text.AlignHCenter
-            verticalAlignment: Text.AlignVCenter
-            elide: Text.ElideRight
-        }
-        background: Rectangle {
-            objectName: soft.objectName + "Background"
-            implicitHeight: words.theme.touch
-            radius: 14
-            color: soft.down ? Qt.darker(words.theme.accent, 1.15) : words.theme.accent
-            opacity: soft.enabled ? 1 : 0.5
         }
     }
     // A practice option: a check box bound to one of the app's options by name.
@@ -550,7 +528,7 @@ Page {
             objectName: "closeDockedWords"
             visible: words.docked
             anchors.right: parent.right
-            anchors.rightMargin: 4
+            anchors.rightMargin: 2
             anchors.verticalCenter: parent.verticalCenter
             theme: words.theme
             iconName: "close"
@@ -563,7 +541,7 @@ Page {
             objectName: "moveDockedWords"
             visible: words.docked
             anchors.right: parent.right
-            anchors.rightMargin: 52
+            anchors.rightMargin: 48
             anchors.verticalCenter: parent.verticalCenter
             theme: words.theme
             iconName: "swap"
@@ -588,7 +566,7 @@ Page {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 44
                 Layout.leftMargin: 12
-                Layout.rightMargin: words.docked ? 104 : 12   // docked: room for Move and Close
+                Layout.rightMargin: words.docked ? 96 : 12   // docked: room for Move and Close
                 Layout.topMargin: words.docked ? 4 : 0
                 Layout.bottomMargin: 6
                 radius: 14
@@ -619,22 +597,36 @@ Page {
                             width: sections.segment
                             height: sections.height - 8
                             background: Item {}
+                            // Inside its own part, whatever the width (the owner's screenshot, 2026-12-16: under the
+                            // book on a phone the three ran into each other): the icon only when there is room for it
+                            // too, the words smaller when they still don't fit.
                             contentItem: Item {
+                                id: tabFace
+                                readonly property real room: sections.segment - 10
+                                readonly property bool withIcon: room >= 18 + 6 + tabText.implicitWidth
                                 Row {
                                     anchors.centerIn: parent
                                     spacing: 6
                                     Icon {
                                         anchors.verticalCenter: parent.verticalCenter
+                                        visible: tabFace.withIcon
                                         width: 18
                                         height: 18
                                         name: modelData.icon
                                         color: words.tab === index ? words.theme.accentText : words.theme.muted
                                     }
                                     Label {
+                                        id: tabText
+                                        objectName: modelData.id + "Text"
                                         anchors.verticalCenter: parent.verticalCenter
+                                        width: Math.min(implicitWidth, tabFace.room - (tabFace.withIcon ? 24 : 0))
                                         text: modelData.text
                                         font.pixelSize: words.theme.small + 1
                                         font.weight: Font.DemiBold
+                                        fontSizeMode: Text.HorizontalFit
+                                        minimumPixelSize: 9
+                                        elide: Text.ElideRight
+                                        horizontalAlignment: Text.AlignHCenter
                                         color: words.tab === index ? words.theme.accentText : words.theme.muted
                                     }
                                 }
@@ -967,6 +959,50 @@ Page {
                         iconColor: words.p.starred === true ? words.theme.accent : words.theme.muted
                         onClicked: words.app.starCard()
                     }
+                    // The session's commands in a menu (the owner's request, 2026-12-16: the big buttons under the card
+                    // took too much room): Practice Menu (the session kept: Continue Practice comes back here), Restart
+                    // (all the cards, or the starred ones), End Session, and how the cards work (no hint under the card).
+                    IconButton {
+                        id: sessionButton
+                        objectName: "sessionMenuButton"
+                        theme: words.theme
+                        iconName: "more"
+                        filled: true
+                        text: qsTr("Session")
+                        onClicked: sessionMenu.popup(sessionButton, sessionButton.width - sessionMenu.width, sessionButton.height)
+                        Menu {
+                            id: sessionMenu
+                            objectName: "sessionMenu"
+                            onAboutToShow: restartStarred.enabled = words.app.starredCards() > 0
+                            MenuItem {
+                                objectName: "practiceMenu"
+                                text: qsTr("Practice Menu")
+                                onTriggered: words.app.showPracticeMenu()
+                            }
+                            MenuItem {
+                                objectName: "restartAll"
+                                text: qsTr("Restart: All Cards")
+                                onTriggered: words.app.restartPractice(false)
+                            }
+                            MenuItem {
+                                id: restartStarred
+                                objectName: "restartStarred"
+                                text: qsTr("Restart: Starred Cards Only")
+                                onTriggered: words.app.restartPractice(true)
+                            }
+                            MenuItem {
+                                objectName: "endSession"
+                                text: qsTr("End Session")
+                                onTriggered: words.app.endPractice()
+                            }
+                            MenuSeparator {}
+                            MenuItem {
+                                objectName: "cardsHelp"
+                                text: qsTr("How the Cards Work")
+                                onTriggered: cardsHelp.open()
+                            }
+                        }
+                    }
                 }
                 // The card (the owner's requests, 2026-11-29 and 30, and 2026-12-13): a tap on it turns it over, the next
                 // tap back; a tap beside it (the strips at the screen's sides) brings the card before (left) or the next
@@ -1045,6 +1081,7 @@ Page {
                         }
                     ColumnLayout {
                         id: card
+                        objectName: "cardColumn"
                         x: 15
                         y: 15
                         width: cardContent.width - 30
@@ -1052,7 +1089,34 @@ Page {
                         // Practice › Card Text (the owner's request, 2026-12-15): a font (Literata at first) and a size for
                         // all of the card's text.
                         readonly property string family: (words.app.options.cardFont || "").length > 0 ? words.app.options.cardFont : words.theme.serif
-                        readonly property real scale: (words.app.options.cardTextPct || 100) / 100
+                        readonly property real chosen: (words.app.options.cardTextPct || 100) / 100
+                        readonly property real scale: chosen * fit
+                        // Smaller text for a card that wouldn't fit (the owner's report, 2026-12-16: a long answer
+                        // side had to be scrolled to be read): its words made smaller until they all show, down to
+                        // half the size chosen; only past that does the card scroll.
+                        property real fit: 1
+                        function refit() {
+                            fit = 1
+                            const room = cardFlick.height - 30
+                            if (room <= 0) return
+                            for (let i = 0; i < 12; ++i) {
+                                card.ensurePolished()
+                                const need = card.implicitHeight
+                                if (need <= room || fit <= 0.5) break
+                                fit = Math.max(0.5, fit * Math.min(0.97, Math.max(0.8, Math.sqrt(room / need))))
+                            }
+                        }
+                        onChosenChanged: refit()
+                        onFamilyChanged: refit()
+                        Connections {
+                            target: words
+                            function onPChanged() { card.refit() }
+                        }
+                        Connections {
+                            target: cardFlick
+                            function onHeightChanged() { card.refit() }
+                            function onWidthChanged() { card.refit() }
+                        }
                         Label {
                             objectName: "cardFront"
                             Layout.fillWidth: true
@@ -1206,67 +1270,24 @@ Page {
                         onClicked: words.checkAnswer()
                     }
                 }
-                // Practice Menu (the session kept: Continue Practice comes back here) and End Session, right under the
-                // card where Previous Card and Next Card were (gone, 2026-12-13: a swipe or a tap beside the card does
-                // it): one width, round corners (the owner's request, 2026-12-13: "really tight edges with 90-degree
-                // turns ... make them a bit softer").
-                RowLayout {
-                    objectName: "sessionButtons"
-                    Layout.alignment: Qt.AlignHCenter
-                    spacing: 8
-                    SoftButton {
-                        id: menuButton
-                        objectName: "practiceMenu"
-                        text: qsTr("Practice Menu")
-                        leftPadding: 14
-                        rightPadding: 14
-                        Layout.preferredWidth: Math.max(implicitWidth, endButton.implicitWidth)
-                        onClicked: words.app.showPracticeMenu()
-                    }
-                    // Restart (the owner's request, 2026-12-15): from the first card again, all of them or the starred ones.
-                    SoftButton {
-                        objectName: "restartSession"
-                        text: qsTr("Restart")
-                        leftPadding: 14
-                        rightPadding: 14
-                        onClicked: restartMenu.popup()
-                        Menu {
-                            id: restartMenu
-                            objectName: "restartMenu"
-                            onAboutToShow: restartStarred.enabled = words.app.starredCards() > 0
-                            MenuItem {
-                                objectName: "restartAll"
-                                text: qsTr("All Cards")
-                                onTriggered: words.app.restartPractice(false)
-                            }
-                            MenuItem {
-                                id: restartStarred
-                                objectName: "restartStarred"
-                                text: qsTr("Starred Cards Only")
-                                onTriggered: words.app.restartPractice(true)
-                            }
-                        }
-                    }
-                    SoftButton {
-                        id: endButton
-                        objectName: "endSession"
-                        text: qsTr("End Session")
-                        leftPadding: 14
-                        rightPadding: 14
-                        Layout.preferredWidth: Math.max(implicitWidth, menuButton.implicitWidth)
-                        onClicked: words.app.endPractice()
-                    }
-                }
+            }
+            // How the cards work: from the session's menu (the owner's request, 2026-12-16: not under the card).
+            Dialog {
+                id: cardsHelp
+                objectName: "cardsHelpDialog"
+                anchors.centerIn: parent
+                width: Math.min(parent.width - 32, 420)
+                modal: true
+                title: qsTr("How the Cards Work")
+                standardButtons: Dialog.Close
                 Label {
-                    objectName: "cardHint"
-                    Layout.fillWidth: true
-                    Layout.leftMargin: 20
-                    Layout.rightMargin: 20
-                    horizontalAlignment: Text.AlignHCenter
+                    objectName: "cardsHelpText"
+                    width: Math.min(words.width - 32, 420) - 48   // the dialog's width less its padding (bound to it: a loop)
                     wrapMode: Text.Wrap
-                    text: qsTr("Tap the card to turn it over · Tap beside it, or swipe, for the card before or the next")
-                    font.pixelSize: words.theme.small
-                    color: words.theme.muted
+                    color: words.theme.fg
+                    text: qsTr("Tap the card to turn it over, and again to turn it back.") + "\n\n"
+                          + qsTr("Tap left of the card for the card before, right of it for the next; or swipe the card to the left for the next, to the right for the one before.") + "\n\n"
+                          + qsTr("Under the book, drag the bar at the top of the cards to make them taller or shorter; drag or flick it all the way up to cover the page, and down again to see it.")
                 }
             }
         }
