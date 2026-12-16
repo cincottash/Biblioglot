@@ -264,6 +264,7 @@ private:
     std::function<QList<Voice>()> m_voiceSource;
     std::function<QString(const QString&)> m_playSample;
     class QSlider* m_rate = nullptr;
+    QCheckBox* m_readWordsAloud = nullptr;   // Read Words Aloud When Translated
     class QSlider* m_volume = nullptr;
     QLabel* m_rateLabel = nullptr;
     QLabel* m_volumeLabel = nullptr;

@@ -7,17 +7,37 @@
 
 namespace core::practice {
 
-QString withBold(const QString& sentence, const QString& word)
+int wordIndexIn(const QString& sentence, const QString& word)
 {
-    const int at = word.isEmpty() ? -1 : int(sentence.indexOf(word, 0, Qt::CaseInsensitive));
+    if (word.isEmpty()) return -1;
+    auto letter = [&](int i) { return i >= 0 && i < int(sentence.size()) && (sentence[i].isLetterOrNumber() || sentence[i].isMark()); };
+    int first = -1;
+    for (int at = int(sentence.indexOf(word, 0, Qt::CaseInsensitive)); at >= 0; at = int(sentence.indexOf(word, at + 1, Qt::CaseInsensitive))) {
+        if (first < 0) first = at;
+        if (!letter(at - 1) && !letter(at + int(word.size()))) return at;   // a whole word
+    }
+    return first;
+}
+
+QString withBold(const QString& sentence, const QString& word) { return withMark(sentence, word, {}); }
+
+QString withMark(const QString& sentence, const QString& word, const SentenceMark& mark)
+{
+    const int at = wordIndexIn(sentence, word);
     if (at < 0) return sentence.toHtmlEscaped();
-    return sentence.left(at).toHtmlEscaped() + QStringLiteral("<b>") + sentence.mid(at, word.size()).toHtmlEscaped() + QStringLiteral("</b>") +
+    QString open = QStringLiteral("<b>"), close = QStringLiteral("</b>");
+    if (mark.text.isValid()) {
+        open = QStringLiteral("<span style=\"font-weight:700; color:%1;%2\">")
+                   .arg(mark.text.name(), mark.background.isValid() ? QStringLiteral(" background-color:%1;").arg(mark.background.name()) : QString());
+        close = QStringLiteral("</span>");
+    }
+    return sentence.left(at).toHtmlEscaped() + open + sentence.mid(at, word.size()).toHtmlEscaped() + close +
            sentence.mid(at + int(word.size())).toHtmlEscaped();
 }
 
 QString withGap(const QString& sentence, const QString& word)
 {
-    const int at = int(sentence.indexOf(word, 0, Qt::CaseInsensitive));
+    const int at = wordIndexIn(sentence, word);
     if (at < 0) return sentence;
     return sentence.left(at) + QStringLiteral("_____") + sentence.mid(at + int(word.size()));
 }
@@ -37,8 +57,10 @@ QStringList otherMeanings(const WordEntry& w)
     return out;
 }
 
-CardFace cardFace(const WordEntry& w, const QString& d, bool sentenceFrontOption, bool typedOption, const QColor& muted)
+CardFace cardFace(const WordEntry& w, const QString& d, bool sentenceFrontOption, bool typedOption, const QColor& muted,
+                  const SentenceMark& mark)
 {
+    auto withBold = [&mark](const QString& sentence, const QString& word) { return withMark(sentence, word, mark); };
     CardFace f;
     const bool sentenceFront = sentenceFrontOption && !w.sentence.isEmpty() && !w.passage;
     // Front

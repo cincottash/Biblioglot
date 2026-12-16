@@ -256,10 +256,12 @@ void SettingsDialog::reject()
         s.pageTurnMotion = b.pageTurnMotion;
         s.pageTurnArrows = b.pageTurnArrows;
         fillPageTurns();
-        const bool audio = s.speechRatePct != b.speechRatePct || s.speechVolumePct != b.speechVolumePct || s.speechVoices != b.speechVoices;
+        const bool audio = s.speechRatePct != b.speechRatePct || s.speechVolumePct != b.speechVolumePct || s.speechVoices != b.speechVoices ||
+                           s.readWordsAloud != b.readWordsAloud;
         s.speechRatePct = b.speechRatePct;
         s.speechVolumePct = b.speechVolumePct;
         s.speechVoices = b.speechVoices;
+        s.readWordsAloud = b.readWordsAloud;
         const bool language = s.readerLanguage != b.readerLanguage;
         s.readerLanguage = b.readerLanguage;
         core::languages::setReaderLanguage(s.readerLanguage);
@@ -2081,6 +2083,15 @@ QWidget* SettingsDialog::buildAudioTab()
     lay->addLayout(grid);
     connect(m_rate, &QSlider::valueChanged, this, [this](int v) { setSpeechRate(v); });
     connect(m_volume, &QSlider::valueChanged, this, [this](int v) { setSpeechVolume(v); });
+    m_readWordsAloud = new QCheckBox(tr("Read Words Aloud When Translated"));
+    m_readWordsAloud->setToolTip(tr("A word, or a phrase of up to four, is read aloud in the book's language when it is translated or "
+                                    "looked up in the dictionary. Passages aren't."));
+    m_readWordsAloud->setProperty("testId", "readWordsAloud");
+    lay->addWidget(m_readWordsAloud);
+    connect(m_readWordsAloud, &QCheckBox::toggled, this, [this](bool on) {
+        m_settings.readWordsAloud = on;
+        emit audioChanged();
+    });
 
     lay->addWidget(sectionTitle(tr("VOICES")));
     lay->addWidget(muted(tr("The voice for each language. The system's choice is the voice set as the default for that "
@@ -2115,7 +2126,8 @@ QWidget* SettingsDialog::buildAudioTab()
 void SettingsDialog::fillAudio()
 {
     if (!m_rate) return;
-    const QSignalBlocker b1(m_rate), b2(m_volume);
+    const QSignalBlocker b1(m_rate), b2(m_volume), b3(m_readWordsAloud);
+    m_readWordsAloud->setChecked(m_settings.readWordsAloud);
     m_rate->setValue(m_settings.speechRatePct);
     m_volume->setValue(m_settings.speechVolumePct);
     m_rateLabel->setText(rateText(m_settings.speechRatePct));

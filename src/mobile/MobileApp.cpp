@@ -2108,6 +2108,7 @@ void MobileApp::lookUp(QObject* object)
     r.from = languageCode();
     m_asked = {page->selectionSpine(), page->selectionStart(), page->selectionEnd(), r.sentence.isEmpty() ? r.text : r.sentence};
     readHere({page->selectionSpine(), page->selectionStart()});   // read up to this word
+    readWordAloud(text);
     m_lookup = QVariantMap{{QStringLiteral("text"), text}, {QStringLiteral("loading"), true}, {QStringLiteral("isWord"), r.isWord()}};
     emit lookupChanged();
     m_lastRequest = r;
@@ -2240,6 +2241,15 @@ void MobileApp::addTranslationToWordList()
 }
 
 void MobileApp::hearIn(const QString& text, const QString& language) { speak(text, language); }
+
+void MobileApp::hearWord(int id)
+{
+    // A word of the Word List or a flashcard, read aloud as it was read, in its own language (the owner's request,
+    // 2026-12-15).
+    if (!m_words) return;
+    const core::WordEntry w = m_words->word(id);
+    if (w.id) speak(w.text, w.language.isEmpty() ? QStringLiteral("es") : w.language);
+}
 
 void MobileApp::onTranslated(int id, const core::TranslationResult& r, const QString& why)
 {
@@ -2744,6 +2754,7 @@ QVariantMap MobileApp::contextPass() const
         m.insert(QStringLiteral("done"), m_context->doneWords());
         m.insert(QStringLiteral("total"), m_context->totalWords());
         m.insert(QStringLiteral("automatic"), m_context->isAuto());
+        m.insert(QStringLiteral("stopping"), m_context->isStopping());   // waiting for the answers already sent
     }
     m.insert(QStringLiteral("canUndo"), !lastContextUndo().isEmpty());
     return m;
@@ -2931,6 +2942,10 @@ QVariantMap MobileApp::practice() const
     const QDateTime now = QDateTime::currentDateTimeUtc();
     // Every card is practiced, in the order chosen (no "due" or "new today", as on the desktop).
     m[QStringLiteral("cards")] = m_words->practisableCount(practiceFilterNow());
+    {
+        const core::WordLog::Filter f = practiceFilterNow();
+        m[QStringLiteral("tooFew")] = f.onlyWords && f.words.size() < 2;   // a deck of one word: not practised
+    }
     m[QStringLiteral("book")] = m_practiceBook;
     m[QStringLiteral("starredOnly")] = m_practiceStarred;
     m[QStringLiteral("typed")] = m_settings.practiceTyped;
@@ -2942,7 +2957,12 @@ QVariantMap MobileApp::practice() const
     if (!active) return m;
     const core::WordEntry& w = m_session->word();
     const QString d = m_session->card().direction;
-    const core::practice::CardFace f = core::practice::cardFace(w, d, m_settings.practiceSentenceFront, false, pageColors().muted);
+    // The word marked in its sentence: bold, in the accent color, on a tint of it over the card's color.
+    const Colors c = pageColors();
+    const QColor tint = QColor::fromRgbF(c.accent.redF() * 0.22 + c.surface.redF() * 0.78, c.accent.greenF() * 0.22 + c.surface.greenF() * 0.78,
+                                         c.accent.blueF() * 0.22 + c.surface.blueF() * 0.78);
+    const core::practice::CardFace f = core::practice::cardFace(w, d, m_settings.practiceSentenceFront, false, c.muted, {c.accent, tint});
+    m[QStringLiteral("wordId")] = w.id;
     m[QStringLiteral("direction")] = directionName(d, w.language);
     m[QStringLiteral("front")] = f.front;
     m[QStringLiteral("frontDetail")] = f.frontDetail;
@@ -2974,7 +2994,22 @@ void MobileApp::setPracticeOrder(const QString& order)
     emit practiceChanged();
 }
 
-bool MobileApp::startPractice()
+bool MobileApp::restartPractice(bool starredOnly)
+{
+    // Restart (the owner's request, 2026-12-15, as on the desktop): from the first card again, every card of the words
+    // chosen, or the starred ones only. Nothing is rated or forgotten.
+    return startPractice(starredOnly);
+}
+
+int MobileApp::starredCards() const
+{
+    if (!m_words) return 0;
+    core::WordLog::Filter f = practiceFilterNow();
+    f.starredOnly = true;
+    return m_words->practisableCount(f);
+}
+
+bool MobileApp::startPractice(bool starredOnly)
 {
     if (!m_words) return false;
     if (!m_session) m_session = std::make_unique<core::practice::Session>(m_words.get());
@@ -2983,7 +3018,15 @@ bool MobileApp::startPractice()
     m_revealed = false;
     m_verdict.clear();
     m_suggested = 0;
-    const bool ok = m_session->start(practiceFilterNow(), m_settings.practiceOrder, QDateTime::currentDateTimeUtc());
+    core::WordLog::Filter f = practiceFilterNow();
+    // A deck (or the words chosen) of one word isn't practised (the owner's rule, 2026-12-15, as on the desktop).
+    if (f.onlyWords && f.words.size() < 2) {
+        m_practiceSummary = tr("A deck needs two or more words to practice.");
+        emit practiceChanged();
+        return false;
+    }
+    if (starredOnly) f.starredOnly = true;
+    const bool ok = m_session->start(f, m_settings.practiceOrder, QDateTime::currentDateTimeUtc());
     if (!ok) m_practiceSummary = tr("Nothing to practice now. Highlight words while reading, then come back.");
     emit practiceChanged();
     return ok;
@@ -3368,6 +3411,8 @@ QVariantMap MobileApp::options() const
             {QStringLiteral("cardNext"), s.cardNext},
             {QStringLiteral("cardNextMs"), s.cardNextMs},
             {QStringLiteral("cardMotion"), s.cardMotion},
+            {QStringLiteral("cardFont"), s.cardFont},
+            {QStringLiteral("cardTextPct"), s.cardTextPct},
             {QStringLiteral("practiceBook"), m_practiceBook},
             {QStringLiteral("practiceStarredOnly"), m_practiceStarred},
             {QStringLiteral("wordSearch"), m_wordSearch},
@@ -3375,6 +3420,7 @@ QVariantMap MobileApp::options() const
             {QStringLiteral("wordListSort"), s.wordListSort},
             {QStringLiteral("speechRate"), s.speechRatePct},
             {QStringLiteral("speechVolume"), s.speechVolumePct},
+            {QStringLiteral("readWordsAloud"), s.readWordsAloud},
             {QStringLiteral("useLmStudio"), s.useLmStudio},
             {QStringLiteral("translationOrder"), [&s] {
                  QStringList o = s.translationOrderOrDefault();
@@ -3516,6 +3562,10 @@ void MobileApp::setOption(const QString& key, const QVariant& value)
     } else if (key == QLatin1String("cardMotion")) {
         if (!layout::turnMotions().contains(value.toString())) return;
         s.cardMotion = value.toString();
+    } else if (key == QLatin1String("cardFont")) {
+        s.cardFont = value.toString();
+    } else if (key == QLatin1String("cardTextPct")) {
+        s.cardTextPct = qBound(60, qRound(value.toDouble() / 10.0) * 10, 200);
     }
     else if (key == QLatin1String("useDictionary")) s.useDictionary = value.toBool();
     else if (key == QLatin1String("bookOffline")) {
@@ -3562,6 +3612,7 @@ void MobileApp::setOption(const QString& key, const QVariant& value)
     else if (key == QLatin1String("lmStudioWaitSec")) s.lmStudioWaitMs = qBound(0, int(value.toDouble() * 1000 + 0.5), 30000);
     else if (key == QLatin1String("speechRate")) s.speechRatePct = qBound(-100, value.toInt(), 100);
     else if (key == QLatin1String("speechVolume")) s.speechVolumePct = qBound(0, value.toInt(), 100);
+    else if (key == QLatin1String("readWordsAloud")) s.readWordsAloud = value.toBool();
     else if (key == QLatin1String("practiceTyped")) s.practiceTyped = value.toBool();
     else if (key == QLatin1String("tapSelectsWord")) s.tapSelectsWord = value.toBool();
     else if (key == QLatin1String("askBookmarkOnClose")) s.askBookmarkOnClose = value.toBool();
@@ -4019,17 +4070,91 @@ bool MobileApp::showDictionary(QObject* object)
 {
     auto* page = qobject_cast<BookPage*>(object);
     if (!page || !page->hasSelection()) return false;
+    m_cardTrail.clear();   // a word from the page: a new trail of words looked up in the cards
+    if (!showDictionaryFor(page->selectedText(), languageCode())) return false;
+    readWordAloud(page->selectedText());
+    return true;
+}
+
+bool MobileApp::readWordAloud(const QString& text)
+{
+    // Settings › Audio › Read Words Aloud When Translated (on at first, as on the desktop): a word, or up to four, read
+    // aloud in the book's language as it is looked up. A passage isn't.
+    if (!m_settings.readWordsAloud || !m_bookId) return false;
+    const QString t = text.simplified();
+    const int words = int(t.split(QLatin1Char(' '), Qt::SkipEmptyParts).size());
+    bool letters = false;
+    for (const QChar c : t) letters = letters || c.isLetter();
+    if (words < 1 || words > 4 || !letters) return false;
+    speak(t, languageCode());
+    return true;
+}
+
+bool MobileApp::lookUpInCard(const QString& word, int sideIndex)
+{
+    // A word of the card's own text, tapped (the owner's request, 2026-12-15: looking up a word of a Spanish definition
+    // "because I used the spanish dictionary to lookup a word but didn't know a word in the definition"): its card, in
+    // the language of the side it was on. The card shown before is kept for Back.
+    const QString w = word.trimmed();
+    const QVariantList sides = m_card.value(QStringLiteral("sides")).toList();
+    if (w.isEmpty() || sideIndex < 0 || sideIndex >= int(sides.size())) return false;
+    const QString language = sides[sideIndex].toMap().value(QStringLiteral("language")).toString();
+    const QVariantMap before = m_card;
+    if (!showDictionaryFor(w, language.isEmpty() ? languageCode() : language)) {
+        setMessage(tr("No dictionary here has “%1”.").arg(w));
+        return false;
+    }
+    m_cardTrail << before;
+    m_card[QStringLiteral("back")] = before.value(QStringLiteral("word")).toString();
+    emit cardChanged();
+    return true;
+}
+
+QString MobileApp::wordAround(const QString& text, int position) const
+{
+    const int n = int(text.size());
+    if (position < 0 || position > n) return {};
+    auto inWord = [&](int i) { return i >= 0 && i < n && (text[i].isLetterOrNumber() || text[i].isMark()); };
+    int at = position;
+    if (!inWord(at) && inWord(at - 1)) --at;   // a tap just after the word's last letter
+    if (!inWord(at)) return {};
+    int s = at, e = at + 1;
+    auto joiner = [&](int i) { return i > 0 && i + 1 < n && (text[i] == QLatin1Char('\'') || text[i] == QChar(0x2019) || text[i] == QLatin1Char('-')) &&
+                                      inWord(i - 1) && inWord(i + 1); };
+    while (s > 0 && (inWord(s - 1) || joiner(s - 1))) --s;
+    while (e < n && (inWord(e) || joiner(e))) ++e;
+    QString w = text.mid(s, e - s);
+    bool letter = false;
+    for (const QChar c : w) letter = letter || c.isLetter();
+    return letter ? w : QString();
+}
+
+void MobileApp::cardBack()
+{
+    if (m_cardTrail.isEmpty()) return;
+    m_card = m_cardTrail.takeLast().toMap();
+    if (!m_cardTrail.isEmpty()) m_card[QStringLiteral("back")] = m_cardTrail.last().toMap().value(QStringLiteral("word")).toString();
+    else m_card.remove(QStringLiteral("back"));
+    emit cardChanged();
+}
+
+bool MobileApp::showDictionaryFor(const QString& text, const QString& book)
+{
     const QList<core::OfflineDictionary*> all{m_definitionsEs, m_dictionaryEn, m_dictionary, m_dictionaryEnEs};
-    const QString text = page->selectedText(), book = languageCode();
     const core::FoundCard f = core::findDictionaryCard(all, text, book);
     if (!f.found()) return false;
     const Colors c = pageColors();
     auto side = [&](const core::FoundCard& card) {
+        // What the side is written in: a translating dictionary's other language, else the word's own.
+        const QString language = card.dictionary && !card.dictionary->info().target.isEmpty() && card.dictionary->info().target != book
+                                     ? card.dictionary->info().target
+                                     : book;
         return QVariantMap{{QStringLiteral("title"), card.title.toUpper()},
                            {QStringLiteral("html"), core::dictionaryCardHtml(card.card, c.fg, c.muted, c.line)},
                            {QStringLiteral("source"), card.source},
                            {QStringLiteral("url"), card.fullDefinition.toString(QUrl::FullyEncoded)},
                            {QStringLiteral("offer"), card.offerDefinitions},
+                           {QStringLiteral("language"), language},
                            {QStringLiteral("word"), card.card.headwords.first().word}};
     };
     // A book in another language: two sides, as on the desktop: the book's language first (its dictionary of
@@ -4051,6 +4176,7 @@ bool MobileApp::showDictionary(QObject* object)
                                                                                                     : tr("These definitions aren't installed.")).toHtmlEscaped())},
                                  {QStringLiteral("offer"), !installed && known},
                                  {QStringLiteral("offerKey"), key},
+                                 {QStringLiteral("language"), book},
                                  {QStringLiteral("word"), trans.card.headwords.first().word}};
         }
         sides << side(trans);
@@ -4074,12 +4200,14 @@ void MobileApp::flipCard()
     m[QStringLiteral("found")] = true;
     m[QStringLiteral("sides")] = sides;
     m[QStringLiteral("side")] = next;
+    if (m_card.contains(QStringLiteral("back"))) m[QStringLiteral("back")] = m_card.value(QStringLiteral("back"));
     m_card = m;
     emit cardChanged();
 }
 
 void MobileApp::closeCard()
 {
+    m_cardTrail.clear();
     if (m_card.isEmpty()) return;
     m_card.clear();
     emit cardChanged();

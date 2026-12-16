@@ -10,9 +10,14 @@
 #include "core/translate/DictionaryCardHtml.h"
 #include "core/translate/LanguagePacks.h"
 
+#include <QApplication>
+#include <QClipboard>
 #include <QGraphicsDropShadowEffect>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QMenu>
+#include <QMouseEvent>
+#include <QTimer>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QHash>
@@ -112,6 +117,19 @@ DictionaryPopup::DictionaryPopup(QWidget* parent) : QFrame(parent)
         if (isVisible()) place();
     });
 
+    // Back to the card a word was looked up from (lookUpRequested).
+    m_back = new QPushButton;
+    m_back->setObjectName(QStringLiteral("Link"));
+    m_back->setFocusPolicy(Qt::NoFocus);
+    m_back->setCursor(Qt::PointingHandCursor);
+    m_back->setProperty("testId", "dcBack");
+    m_back->hide();
+    m_lay->addWidget(m_back, 0, Qt::AlignLeft);
+    connect(m_back, &QPushButton::clicked, this, &DictionaryPopup::goBack);
+
+    // A word of the entry double-clicked, or right-click > Look Up: that word's card (the owner's request, 2026-12-15:
+    // a word of a Spanish definition one didn't know, "I want to get used to looking up words in the spanish
+    // dictionary").
     m_body = new QLabel;
     m_body->setProperty("testId", "dcBody");
     m_body->setWordWrap(true);
@@ -119,6 +137,13 @@ DictionaryPopup::DictionaryPopup(QWidget* parent) : QFrame(parent)
     m_body->setTextInteractionFlags(Qt::TextSelectableByMouse);
     m_body->setFocusPolicy(Qt::NoFocus);
     m_body->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+    m_body->setToolTip(tr("Double-click a word to look it up"));
+    m_body->installEventFilter(this);
+    m_body->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(m_body, &QWidget::customContextMenuRequested, this, [this](const QPoint& at) {
+        QMenu* menu = bodyMenu();
+        menu->popup(m_body->mapToGlobal(at));
+    });
     m_scroll = new QScrollArea;
     m_scroll->setWidget(m_body);
     m_scroll->setWidgetResizable(true);
@@ -327,11 +352,152 @@ QString DictionaryPopup::toHtml(const core::DictionaryCard& card, const Theme& t
     return core::dictionaryCardHtml(card, t.fg, t.muted, t.line);
 }
 
+bool DictionaryPopup::eventFilter(QObject* watched, QEvent* e)
+{
+    // A double-click on the entry selects a word (the label does), then looks it up once the selection is made.
+    if (watched == m_body && e->type() == QEvent::MouseButtonDblClick && static_cast<QMouseEvent*>(e)->button() == Qt::LeftButton)
+        QTimer::singleShot(0, this, &DictionaryPopup::lookUpBodySelection);
+    return QFrame::eventFilter(watched, e);
+}
+
+QMenu* DictionaryPopup::bodyMenu()
+{
+    auto* menu = new QMenu(this);
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    menu->setProperty("testId", "dcBodyMenu");
+    const QString w = m_body->selectedText().simplified();
+    bool letter = false;
+    for (const QChar c : w) letter = letter || c.isLetter();
+    const bool word = !w.isEmpty() && letter && w.split(QLatin1Char(' ')).size() <= 4;
+    QAction* look = menu->addAction(word ? tr("Look Up “%1”").arg(w) : tr("Look Up"), this, &DictionaryPopup::lookUpBodySelection);
+    look->setProperty("testId", "dcLookUp");
+    look->setEnabled(word);
+    if (!word) look->setToolTip(tr("Select a word of the entry first (a double-click looks it up)."));
+    menu->setToolTipsVisible(true);
+    QAction* copy = menu->addAction(tr("Copy"), this, [w] { QApplication::clipboard()->setText(w); });
+    copy->setProperty("testId", "dcCopy");
+    copy->setEnabled(!w.isEmpty());
+    return menu;
+}
+
+QString DictionaryPopup::language() const
+{
+    if (m_twoSides) return m_sides[m_front ? 0 : 1].language;
+    return m_single.language.isEmpty() ? m_speakLanguage : m_single.language;
+}
+
+QString DictionaryPopup::headword() const
+{
+    if (!m_card.headwords.isEmpty() && !m_card.headwords.first().word.isEmpty()) return m_card.headwords.first().word;
+    return m_speakText;
+}
+
+DictionaryPopup::Snapshot DictionaryPopup::snapshot() const
+{
+    Snapshot s;
+    s.twoSides = m_twoSides;
+    s.front = m_front;
+    s.sides[0] = m_sides[0];
+    s.sides[1] = m_sides[1];
+    s.single = m_single;
+    s.speakText = m_speakText;
+    s.speakLanguage = m_speakLanguage;
+    s.translateLink = m_translateLink;
+    s.gemini = m_geminiMode;
+    s.geminiOriginal = m_geminiOriginal;
+    s.back = m_backWord;
+    return s;
+}
+
+void DictionaryPopup::restore(const Snapshot& s)
+{
+    m_translateLink = s.translateLink;
+    m_geminiMode = s.gemini;
+    m_geminiOriginal = s.geminiOriginal;
+    setSpeech(s.speakText, s.speakLanguage);
+    setBack(s.back);
+    if (s.twoSides) {
+        showSides(s.sides[0], s.sides[1], m_anchor);
+        if (!s.front) {
+            m_front = false;
+            showSide(m_sides[1]);
+        }
+    } else {
+        showCard(s.single.card, s.single.title, s.single.source, s.single.fullDefinition, m_anchor, s.single.offerDefinitions);
+        m_single.language = s.single.language;
+    }
+}
+
+void DictionaryPopup::setBack(const QString& word)
+{
+    m_backWord = word;
+    m_back->setText(QStringLiteral("‹ ") + tr("Back to %1").arg(word));
+    m_back->setVisible(!word.isEmpty());
+}
+
+QString DictionaryPopup::notice() const { return m_speechNote->isVisibleTo(this) ? m_speechNote->text() : QString(); }
+
+void DictionaryPopup::showNotice(const QString& text)
+{
+    if (!isVisible()) return;
+    m_speechNote->setText(text);
+    m_speechNote->show();
+    m_speechSettings->hide();
+    place();
+}
+
+void DictionaryPopup::lookUpBodySelection()
+{
+    // The words selected in the entry (a double-click selects one): up to four, with a letter.
+    const QString w = m_body->selectedText().simplified();
+    bool letter = false;
+    for (const QChar c : w) letter = letter || c.isLetter();
+    if (w.isEmpty() || !letter || w.split(QLatin1Char(' ')).size() > 4) return;
+    lookUpWord(w, language());
+}
+
+bool DictionaryPopup::lookUpWord(const QString& word, const QString& lang)
+{
+    if (!m_finder || word.trimmed().isEmpty()) return false;
+    const Snapshot before = snapshot();
+    const QString from = headword();
+    // Not the page's words: nothing to translate or highlight there.
+    m_translateLink = false;
+    m_geminiMode = GeminiButton::Hidden;
+    setSpeech(word, lang);
+    const QString error = m_finder(word.trimmed(), lang, m_anchor);
+    if (!error.isEmpty()) {
+        restore(before);
+        showNotice(error);
+        return false;
+    }
+    m_trail << before;
+    setBack(from);
+    setHighlight(false, false, QColor());
+    emit wordLookedUp(word.trimmed(), lang);
+    return true;
+}
+
+void DictionaryPopup::goBack()
+{
+    if (m_trail.isEmpty()) return;
+    restore(m_trail.takeLast());
+    emit cameBack(m_trail.isEmpty());
+}
+
+void DictionaryPopup::clearTrail()
+{
+    m_trail.clear();
+    setBack(QString());
+}
+
 void DictionaryPopup::showCard(const core::DictionaryCard& card, const QString& title, const QString& source,
                                const QUrl& fullDefinition, const QRect& anchor, bool offerDefinitions)
 {
     m_twoSides = false;
     m_flip->hide();
+    m_single = Side{card, title, source, fullDefinition, QString(), QString(), offerDefinitions};
+    m_speechNote->hide();
     m_card = card;
     m_url = fullDefinition;
     m_anchor = anchor;
@@ -357,6 +523,7 @@ void DictionaryPopup::showSides(const Side& front, const Side& back, const QRect
     m_anchor = anchor;
     m_held = QRect();
     m_twoSides = true;
+    m_speechNote->hide();
     showSide(m_sides[0]);
     m_scroll->verticalScrollBar()->setValue(0);
     place();

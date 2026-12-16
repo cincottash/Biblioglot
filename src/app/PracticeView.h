@@ -16,6 +16,7 @@
 #include "Theme.h"
 
 #include "core/practice/Scheduler.h"
+#include "core/practice/Session.h"
 #include "core/services/WordLog.h"
 
 #include <QDateTime>
@@ -165,7 +166,22 @@ public:
     void setCanShowBesideBook(bool on);
 
     // Session (also driven by tests)
-    bool startSession();        // false when there is nothing to practise
+    bool startSession(bool starredOnly = false);   // false when there is nothing to practise
+    // Restart (the card's page; the owner's request, 2026-12-15): from the first card again, every card of the words
+    // chosen or the starred ones only. The menu it opens (it greys out Starred Cards Only when none is).
+    bool restartSession(bool starredOnly);
+    class QMenu* restartMenu(QWidget* parent);
+    QPushButton* restartButton() const { return m_restart; }
+    // On the card: Hear Pronunciation and the star (the owner's request, 2026-12-15).
+    void hearCard();
+    void starCard();
+    // The card's text (Card Text: a font and a size, in %) and its size dragged at its edges (kept; 0: the usual size).
+    void applyCardText();
+    void applyCardSize();
+    void setCardSize(const QSize& size, bool keep);
+    QSize cardSize() const;
+    class PopupGrips* cardGrips() const { return m_cardGrips; }
+    class QFrame* cardFrame() const { return m_cardFrame; }
     void revealAnswer();
     void checkTyped();          // type mode: compares and suggests a rating
     void rate(core::practice::Rating r);   // records a rating (the scheduler's tests); the screen has no rating any more
@@ -219,6 +235,7 @@ private:
     QWidget* buildDone();
     QWidget* buildList();
     core::WordLog::Filter filter() const;
+    static bool tooFewWords(const core::WordLog::Filter& f);   // a deck or the words chosen, of fewer than two words
     void refreshCounts();
     void fillList();
     void showCard();
@@ -375,6 +392,18 @@ private:
     QPushButton* m_previousCard = nullptr;
     QPushButton* m_nextCard = nullptr;
     QWidget* m_cardPage = nullptr;            // the card's page: a click on its empty space turns the card too
+    class QToolButton* m_cardHear = nullptr;
+    class QToolButton* m_cardStar = nullptr;
+    QPushButton* m_restart = nullptr;
+    class QComboBox* m_cardFont = nullptr;
+    class QSlider* m_cardTextSize = nullptr;
+    QLabel* m_cardTextSizeValue = nullptr;
+    class PopupGrips* m_cardGrips = nullptr;
+    bool m_cardResizing = false;
+    QSize m_cardResizeFrom;
+    bool m_frontIsLong = false;
+    void updateCardStar();
+    core::practice::SentenceMark sentenceMark() const;
     QList<QLabel*> m_cardLabels;              // the card's texts: a click on one (not a drag to select) turns it
     QPoint m_cardPress;
     void turnCard();                          // the answer shown, or the front again

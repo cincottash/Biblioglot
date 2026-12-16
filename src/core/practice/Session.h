@@ -30,10 +30,20 @@ struct CardFace {
 
 QString withBold(const QString& sentence, const QString& word);   // rich text, the word in bold
 QString withGap(const QString& sentence, const QString& word);    // the word replaced by a gap
+// The sample sentence with its word marked (the owner's request, 2026-12-15: "highlight the word in the sample
+// sentence"): bold, in `text`, on `background`; the whole word, not the same letters inside another ("la" in "palabra").
+// An invalid `text`: bold only.
+struct SentenceMark {
+    QColor text, background;
+};
+QString withMark(const QString& sentence, const QString& word, const SentenceMark& mark);
+int wordIndexIn(const QString& sentence, const QString& word);   // where the word stands as a whole word (else as
+                                                                  // letters anywhere), -1: not there
 
 // `sentenceFront`: the sentence on the front too; `typedOption`: answers are typed; `muted`: the color of the
 // sentence's English on the back.
-CardFace cardFace(const WordEntry& word, const QString& direction, bool sentenceFront, bool typedOption, const QColor& muted);
+CardFace cardFace(const WordEntry& word, const QString& direction, bool sentenceFront, bool typedOption, const QColor& muted,
+                  const SentenceMark& mark = {});
 // A word's other meanings for its card's back (Other Meanings), each once, without one the meaning shown already has.
 QStringList otherMeanings(const WordEntry& word);
 QStringList acceptedAnswers(const WordEntry& word, const QString& direction);

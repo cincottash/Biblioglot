@@ -71,6 +71,12 @@ struct Settings {
     QString cardNext = QStringLiteral("slide");
     int cardNextMs = 300;
     QString cardMotion = QStringLiteral("smooth");
+    // The flashcards' text and size (the owner's request, 2026-12-15: "options to modify the text on cards such as font,
+    // text size, making the card itself larger by pulling at the sides/corners"): the font (empty: Literata), the text
+    // size in % (60..200), and the card's size dragged at its edges on the desktop (0: the usual size).
+    QString cardFont;
+    int cardTextPct = 100;
+    int cardWidth = 0, cardHeight = 0;
 
     // Library
     bool libraryList = false;         // list view instead of covers
@@ -133,6 +139,9 @@ struct Settings {
     // Audio: Hear Pronunciation and Read Aloud, with the voices installed on this computer.
     int speechRatePct = 0;            // -100 (slowest) .. 100 (fastest); 0: the voice's normal speed
     int speechVolumePct = 100;        // 0..100
+    // A word (or a phrase of up to four) looked up is read aloud in the book's language as its answer is asked for (the
+    // owner's request, 2026-12-15: "auto reads a word aloud when I translate it ... with on as default").
+    bool readWordsAloud = true;
     QStringList speechVoices;         // "es=Microsoft Sabina Desktop": a language's voice; none: the system's choice
 
     // The phone: a tap on a word selects it (a long press and drag still selects several); off, a tap shows the menu as

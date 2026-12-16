@@ -134,7 +134,9 @@ void ContextDialog::count()
 void ContextDialog::update()
 {
     const bool running = m_pass->isRunning();
-    m_stop->setEnabled(running || m_pass->resumesAt().isValid());
+    // Stopping: waiting for the answers already on their way (saved if whole); Stop again does nothing more.
+    m_stop->setEnabled((running && !m_pass->isStopping()) || m_pass->resumesAt().isValid());
+    m_stop->setText(m_pass->isStopping() ? tr("Stopping…") : tr("Stop"));
     m_trial->setEnabled(!running);
     m_start->setEnabled(!running);
     m_undo->setEnabled(!running && !lastUndoFile().isEmpty());

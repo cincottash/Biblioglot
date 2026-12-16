@@ -3,6 +3,7 @@
 // English alongside or the practice workspace), the progress footer, Back after a jump, and footnote pop-ups.
 #pragma once
 
+#include "DictionaryPopup.h"
 #include "HeadButtons.h"
 #include "PageView.h"
 #include "Theme.h"
@@ -301,6 +302,8 @@ private:
 
 public:
     void speak(const QString& text, const QString& language);
+    // Settings > Audio > Read Words Aloud When Translated (on at first): a word looked up is read aloud. True when said.
+    bool readWordAloud(const QString& text, const QString& language = QString());
     // Read Aloud (the selection's right-click menu and a command): the selected words in the book's language. A
     // missing voice is said in a notice on the page instead.
     void readSelectionAloud();
@@ -402,6 +405,8 @@ private:
     NotePopup* m_note;
     TranslationPopup* m_translate;
     DictionaryPopup* m_dictCard;
+    bool showDictionaryCardFor(const QString& text, const QString& language, const QRect& anchor);
+    void forgetCardTrail();
     QList<core::OfflineDictionary*> m_dictionaries;
     core::TranslationService* m_translator = nullptr;
     core::WordLog* m_words = nullptr;
