@@ -190,6 +190,14 @@ Drawer {
                         onActivated: (i) => sheet.app.setVoice(voiceOptions.language, model[i].name)
                     }
                 }
+                // Turned off here too, beside the speed and the volume (the owner's request, 2026-12-16).
+                Switch {
+                    objectName: "lookupReadAloud"
+                    Layout.fillWidth: true
+                    text: qsTr("Read Words Aloud When Translated")
+                    checked: sheet.app ? sheet.app.options.readWordsAloud === true : false
+                    onToggled: sheet.app.setOption("readWordsAloud", checked)
+                }
             }
             // Its dictionary form, on a line of its own: beside the word it left a long word too little room, and the
             // word broke in the middle ("acontec / imiento / s", found in the README's pictures, 2026-12-06).

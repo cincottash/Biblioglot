@@ -4,6 +4,7 @@
 
 #include "core/translate/LanguagePacks.h"
 
+#include <QCheckBox>
 #include <QComboBox>
 #include <QGridLayout>
 #include <QLabel>
@@ -58,8 +59,19 @@ VoiceOptions::VoiceOptions(Settings& settings, std::function<QList<Voice>()> voi
     m_voice->setFocusPolicy(Qt::NoFocus);
     m_voice->setProperty("testId", "voVoice");
     grid->addWidget(m_voice, 2, 1, 1, 2);
+    m_readAloud = new QCheckBox(tr("Read Words Aloud When Translated"));
+    m_readAloud->setToolTip(tr("A word, or a phrase of up to four, is read aloud in the book's language when it is translated or "
+                               "looked up in the dictionary. Passages aren't."));
+    m_readAloud->setFocusPolicy(Qt::NoFocus);
+    m_readAloud->setProperty("testId", "voReadAloud");
+    grid->addWidget(m_readAloud, 3, 0, 1, 3);
     grid->setColumnStretch(1, 1);
 
+    connect(m_readAloud, &QCheckBox::toggled, this, [this](bool on) {
+        if (on == m_settings.readWordsAloud) return;
+        m_settings.readWordsAloud = on;
+        emit changed();
+    });
     connect(m_rate, &QSlider::valueChanged, this, [this](int v) {
         const int pct = qBound(-100, int(std::lround(v / 10.0)) * 10, 100);
         if (pct == m_settings.speechRatePct) return;
@@ -98,7 +110,8 @@ void VoiceOptions::setLanguage(const QString& language)
 void VoiceOptions::fill()
 {
     // The settings as they are now (Settings > Audio may have changed them since).
-    const QSignalBlocker b1(m_rate), b2(m_volume), b3(m_voice);
+    const QSignalBlocker b1(m_rate), b2(m_volume), b3(m_voice), b4(m_readAloud);
+    m_readAloud->setChecked(m_settings.readWordsAloud);
     m_rate->setValue(m_settings.speechRatePct);
     m_volume->setValue(m_settings.speechVolumePct);
     m_rateLabel->setText(rateText(m_settings.speechRatePct));
