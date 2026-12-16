@@ -163,7 +163,8 @@ Each section below has a short summary; click **More…** under it for the detai
   **Read Aloud** (right-click a selection, or the command list) reads the selected words in the book's language;
   **Stop Reading Aloud** in the same menu stops it.
 - **A word you translate is read aloud** as its answer comes (up to four words; passages aren't), unless you turn
-  off **Read Words Aloud When Translated** in **Settings ▸ Audio…**.
+  off **Read Words Aloud When Translated**: in the translation's own settings (the button beside the speaker, with the
+  speed and the volume) or in **Settings ▸ Audio…**.
 - **Look up a word inside an entry:** in a dictionary card, double-click a word of the definition (or right-click it
   ▸ **Look Up**; on the phone, tap it) and the card shows that word's entry, with **‹ Back to …** to return. Handy for
   learning to read the Spanish definitions themselves.
