@@ -20,9 +20,10 @@ Page {
     property double pinchedAt: 0   // when a pinch last ended: its fingers lifting is no swipe
     // The translation or the dictionary up (or closing): the page under it doesn't turn.
     function sheetUp() { return sheet.visible || card.visible }
-    // Flashcards showing beside the book: its pages don't turn (the owner's report, 2026-12-16: a page turned while
-    // changing cards).
-    function cardsUp() { return practiceShown && dockLoader.item !== null && dockLoader.item.cardsShowing === true }
+    // Practice, the Word List or Translate open beside the book: its pages don't turn (the owner's report, 2026-12-16:
+    // a page turned while changing cards; then "block the book while any practice tab is open"). Words on the page
+    // can still be selected, and a link still followed.
+    function practiceUp() { return practiceShown }
     signal settingsRequested()
     signal closeRequested()
 
@@ -156,11 +157,11 @@ Page {
                 if (active) {
                     swipeX = 0
                     swipeY = 0
-                    noTurn = reader.sheetUp() || reader.cardsUp()
+                    noTurn = reader.sheetUp() || reader.practiceUp()
                     return
                 }
                 if (reader.selecting) return
-                if (noTurn || reader.cardsUp() || pagePinch.active || Date.now() - reader.pinchedAt < 400) return
+                if (noTurn || reader.practiceUp() || pagePinch.active || Date.now() - reader.pinchedAt < 400) return
                 // Mostly sideways: a finger that went more up or down than across (scrolling something) turns nothing.
                 if (Math.abs(swipeY) * 1.2 > Math.abs(swipeX)) return
                 // Right to left, a swipe to the right goes forward.

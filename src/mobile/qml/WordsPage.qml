@@ -15,8 +15,6 @@ Page {
     property bool docked: false
     signal closeRequested()
     readonly property var p: app ? app.practice : ({})
-    // A flashcard showing (not the practice menu): the book beside it doesn't turn its pages (ReaderPage.cardsUp).
-    readonly property bool cardsShowing: tab === 0 && p.active === true && p.atMenu !== true
 
     function startPractice() { tab = 0; app.startPractice() }
     // Android's Back inside this screen first (Main.goBack): from a card to the practice menu, the session kept (the
