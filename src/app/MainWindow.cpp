@@ -534,6 +534,9 @@ void MainWindow::buildCommands()
         m_palette->showPrompt(tr("Go to Page or Percent"), tr("Page number, or a percentage such as 45%"),
                               [this](const QString& t) { return m_reader->goToPageOrPercent(t); });
     }, reading);
+    // The place in the book set by hand (the owner's request, 2026-12-17): the place otherwise never goes back.
+    addCommand(QStringLiteral("set-place"), tr("Set Place Here"), QKeySequence(), [this] { m_reader->setPlaceHere(); }, reading,
+               tr("This book opens at this page from now on, on your other devices too, also when you have read further."));
     addCommand(QStringLiteral("back"), tr("Back"), QKeySequence(Qt::ALT | Qt::Key_Left), [this] { m_reader->goBack(); },
                [this] { return isReading() && m_reader->canGoBack(); }, tr("Return to where you were before the last jump."));
     // No keys of their own (the arrow keys turn pages already): for a mouse button, or a key of one's choosing.
@@ -750,7 +753,8 @@ QList<MainWindow::MenuSpec> MainWindow::menuLayout() const
                          QStringLiteral("fullscreen")}},
         {"menuGo", tr("&Go"),
          {QStringLiteral("library"), sep, QStringLiteral("back"), QStringLiteral("next-page"), QStringLiteral("previous-page"),
-          QStringLiteral("next-chapter"), QStringLiteral("previous-chapter"), QStringLiteral("book-start"), QStringLiteral("goto"), sep,
+          QStringLiteral("next-chapter"), QStringLiteral("previous-chapter"), QStringLiteral("book-start"), QStringLiteral("goto"),
+          QStringLiteral("set-place"), sep,
           QStringLiteral("bookmark"), QStringLiteral("latest-bookmark")}},
         {"menuTools", tr("&Tools"),
          QStringList{QStringLiteral("translate"), QStringLiteral("explain"), QStringLiteral("read-aloud"), sep, QStringLiteral("practice"),

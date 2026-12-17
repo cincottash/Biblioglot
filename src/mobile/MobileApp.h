@@ -296,6 +296,12 @@ public:
     Q_INVOKABLE bool wouldAskToLeaveBookmark() const;
     Q_INVOKABLE QString leaveBookmarkText() const;
     Q_INVOKABLE void leaveBookmark();
+    // Set Place Here (the owner's request, 2026-12-17; as on the desktop, ReaderView::setPlaceHere): the screen
+    // shown is the place in the book from now on, here and on the other devices, also when it is behind the furthest
+    // place read. placeQuestion: what it would do: "back" true when the place moves back (the reader screen asks
+    // first, the owner's choice), with the pages "from" and "to" and the question's "text".
+    Q_INVOKABLE QVariantMap placeQuestion();
+    Q_INVOKABLE bool setPlaceHere();
     // Away this long (the app in the background, the screen off), the open book counts as opened again for a later
     // place arriving from another device: gone to, not only offered.
     static constexpr qint64 kAwayMs = 60 * 1000;

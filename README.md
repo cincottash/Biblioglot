@@ -338,6 +338,9 @@ stay on each device.
   backwards: go back and reread or mark up an earlier chapter, and the book still opens where you got to (**Back
   to Page …** returns to the page you were rereading; **Mark as Unread** starts a book over). If a later place
   arrives before you turn a page, the book moves there; once you're reading, it's offered instead.
+- **Set Place Here** (the **Go** menu, or a right-click on a word; on the phone, the reader menu's bottom bar)
+  is the exception: this page, or that word, becomes the place the book opens at, on your other devices too, also
+  when you have read further. Moving the place back is asked first; reading on from there counts as before.
 - **What counts as reading a page:** turning a couple of pages to it, or doing anything with its words: selecting
   one, looking it up, a highlight, a note, a bookmark. A page you only jumped to stays on that device. The word
   you last touched marks how far you got: a phone opens on its own screen that holds that point, not at the start

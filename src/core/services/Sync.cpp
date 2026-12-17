@@ -44,7 +44,7 @@ QString asciiLower(const QString& s)
 QString key(const QStringList& parts) { return parts.join(kSep); }
 
 // The columns copied as they are, per kind of record (the key and the links to other records are handled apart).
-const QStringList kBookCols{"identifier", "title", "author", "language", "added", "last_opened", "finished", "details_edited", "unread_at"};
+const QStringList kBookCols{"identifier", "title", "author", "language", "added", "last_opened", "finished", "details_edited", "unread_at", "place_set_at"};
 const QStringList kPositionCols{"spine", "offset", "cfi", "progress", "updated", "page_label", "page_count"};
 const QStringList kAnnotationCols{"kind", "spine", "sel_start", "sel_end", "cfi", "text", "color", "note", "page_label",
                                   "chapter", "created", "modified"};
@@ -917,12 +917,16 @@ MergeResult SyncEngine::merge(const QByteArray& file)
         } else if (action == 2) {
             // The later of the two "marked unread" times stays: a newer edit elsewhere (opened there, renamed) that
             // never heard of the mark doesn't undo it.
-            QString ownUnread;
+            // The same for the time the place was set by hand (Set Place Here).
+            QString ownUnread, ownPlaceSet;
             {
                 QSqlQuery u(db);
-                u.prepare(QStringLiteral("SELECT COALESCE(unread_at, '') FROM books WHERE id=?"));
+                u.prepare(QStringLiteral("SELECT COALESCE(unread_at, ''), COALESCE(place_set_at, '') FROM books WHERE id=?"));
                 u.addBindValue(bid);
-                if (u.exec() && u.next()) ownUnread = u.value(0).toString();
+                if (u.exec() && u.next()) {
+                    ownUnread = u.value(0).toString();
+                    ownPlaceSet = u.value(1).toString();
+                }
             }
             QSqlQuery up(db);
             up.prepare(QStringLiteral("UPDATE books SET %1, sync_modified=? WHERE id=?").arg(assignments(kBookCols)));
@@ -934,6 +938,15 @@ MergeResult SyncEngine::merge(const QByteArray& file)
             if (!ownUnread.isEmpty())
                 exec(s, QStringLiteral("UPDATE books SET unread_at=?, sync_modified=%1 WHERE id=? AND COALESCE(unread_at, '') < ?").arg(kNow),
                      {ownUnread, bid, ownUnread});
+            if (!ownPlaceSet.isEmpty())
+                exec(s, QStringLiteral("UPDATE books SET place_set_at=?, sync_modified=%1 WHERE id=? AND COALESCE(place_set_at, '') < ?").arg(kNow),
+                     {ownPlaceSet, bid, ownPlaceSet});
+        } else if (exists) {
+            // This device's record of the book is the newer one (opened here since): a place set by hand there, later
+            // than any set here, counts all the same.
+            const QString theirs = o.value(QStringLiteral("place_set_at")).toString();
+            if (!theirs.isEmpty())
+                exec(s, QStringLiteral("UPDATE books SET place_set_at=? WHERE id=? AND COALESCE(place_set_at, '') < ?"), {theirs, bid, theirs});
         }
         count(action);
     }
@@ -975,9 +988,12 @@ MergeResult SyncEngine::merge(const QByteArray& file)
     // 4. Where each device read each book: kept per device, never over this device's own place (placeToOpen chooses).
     //    A file carries the places it knows of the other devices too ("by"), so they travel through it. A place read
     //    before the book was marked unread (on any device) isn't taken.
-    QHash<int, QString> unreadAt;
+    //    Nor one read before the book's place was set by hand (Set Place Here).
+    QHash<int, QString> unreadAt, placeSetAt;
     if (q.exec(QStringLiteral("SELECT id, unread_at FROM books WHERE COALESCE(unread_at, '')<>''")))
         while (q.next()) unreadAt.insert(q.value(0).toInt(), q.value(1).toString());
+    if (q.exec(QStringLiteral("SELECT id, place_set_at FROM books WHERE COALESCE(place_set_at, '')<>''")))
+        while (q.next()) placeSetAt.insert(q.value(0).toInt(), q.value(1).toString());
     for (const QJsonValue& v : obj("positions")) {
         const QJsonObject o = v.toObject();
         const QString hash = o.value(QStringLiteral("book")).toString(), m = o.value(QStringLiteral("m")).toString();
@@ -986,6 +1002,7 @@ MergeResult SyncEngine::merge(const QByteArray& file)
         if (by.isEmpty()) by = from.id;
         if (!bid || by == me) continue;   // this device's own place is this device's to say
         if (unreadAt.contains(bid) && m <= unreadAt.value(bid)) continue;
+        if (placeSetAt.contains(bid) && m < placeSetAt.value(bid)) continue;
         QString modified;
         const bool exists = find(QStringLiteral("SELECT book_id, sync_modified FROM positions_remote WHERE device=? AND book_id=?"), {by, bid}, nullptr,
                                  &modified);
@@ -1650,11 +1667,12 @@ PlaceChoice placeToOpen(const Library* library, int bookId)
         }
     // The furthest highlight, note or bookmark, made on any device (they sync): read up to there at least ("I actually
     // have highlights going up to page 10, so that should be my most recent location"). Not those from before the book
-    // was marked unread.
+    // was marked unread, nor from before the place was set by hand (Set Place Here: the place may be behind them).
     SavedPosition marked;
     bool hasMarked = false;
     q.prepare(QStringLiteral("SELECT a.spine, a.sel_start, COALESCE(a.page_label, '') FROM annotations a WHERE a.book_id=? AND a.created > "
-                             "COALESCE((SELECT b.unread_at FROM books b WHERE b.id=a.book_id), '') ORDER BY a.spine DESC, a.sel_start DESC LIMIT 1"));
+                             "COALESCE((SELECT MAX(COALESCE(b.unread_at, ''), COALESCE(b.place_set_at, '')) FROM books b WHERE b.id=a.book_id), '') "
+                             "ORDER BY a.spine DESC, a.sel_start DESC LIMIT 1"));
     q.addBindValue(bookId);
     if (q.exec() && q.next()) {
         marked.position = {q.value(0).toInt(), q.value(1).toInt()};

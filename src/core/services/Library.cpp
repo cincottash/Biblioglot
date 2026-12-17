@@ -17,7 +17,7 @@ namespace core {
 
 namespace {
 
-constexpr int kSchemaVersion = 22;
+constexpr int kSchemaVersion = 23;
 
 QString nowIso() { return QDateTime::currentDateTimeUtc().toString(Qt::ISODate); }
 
@@ -317,6 +317,15 @@ bool Library::open(const QString& databaseFile, QString* error)
                  " spine INTEGER NOT NULL, offset INTEGER NOT NULL, cfi TEXT)"))
             return false;
     }
+    if (version < 23) {
+        // Set Place Here (the owner's request, 2026-12-17): when the place in the book was set by hand (a change
+        // time, Sync's format). Every place read before it is forgotten, here and on the other devices, and marks made
+        // before it don't move the place on. Empty or NULL: never.
+        bool has = false;
+        if (q.exec(QStringLiteral("PRAGMA table_info(books)")))
+            while (q.next()) has = has || q.value(1).toString() == QLatin1String("place_set_at");
+        if (!has && !run("ALTER TABLE books ADD COLUMN place_set_at TEXT DEFAULT ''")) return false;
+    }
     if (version < kSchemaVersion) {
         q.exec(QStringLiteral("PRAGMA user_version=%1").arg(kSchemaVersion));
         q.finish();
@@ -592,6 +601,60 @@ void Library::forgetPlacesBeforeUnread(QSqlDatabase& db)
                                       std::pair{QStringLiteral("positions_jump"), QStringLiteral("updated")},
                                       std::pair{QStringLiteral("positions_remote"), QStringLiteral("sync_modified")}})
         q.exec(QStringLiteral("DELETE FROM %1 WHERE %2<>'' AND %3 <= %2").arg(table, unreadAt.arg(table), time));
+    // The same for a place set by hand (setPlaceHere). The place set is written just after its time, so it stays
+    // (strictly before only).
+    const QString setAt = QStringLiteral("(SELECT COALESCE(b.place_set_at, '') FROM books b WHERE b.id=%1.book_id)");
+    for (const auto& [table, time] : {std::pair{QStringLiteral("positions"), QStringLiteral("sync_modified")},
+                                      std::pair{QStringLiteral("positions_jump"), QStringLiteral("updated")},
+                                      std::pair{QStringLiteral("positions_remote"), QStringLiteral("sync_modified")}})
+        q.exec(QStringLiteral("DELETE FROM %1 WHERE %2<>'' AND %3 < %2").arg(table, setAt.arg(table), time));
+}
+
+bool Library::setPlaceHere(int bookId, const SavedPosition& pos)
+{
+    if (!m_open || bookId <= 0 || pos.position.spine < 0) return false;
+    QSqlDatabase db = QSqlDatabase::database(m_connection);
+    db.transaction();
+    QSqlQuery q(db);
+    // The time first: the place written after it is the one that stays (forgetPlacesBeforeUnread).
+    q.prepare(QStringLiteral("UPDATE books SET place_set_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?"));
+    q.addBindValue(bookId);
+    if (!q.exec() || q.numRowsAffected() != 1) {
+        db.rollback();
+        return false;
+    }
+    // Every place known here from before: this device's page jumped to and its screen, and the other devices' places.
+    for (const char* table : {"positions_jump", "positions_remote", "positions_screen"}) {
+        q.prepare(QStringLiteral("DELETE FROM %1 WHERE book_id=?").arg(QLatin1String(table)));
+        q.addBindValue(bookId);
+        q.exec();
+    }
+    // The place itself, whatever was there (no "never backwards" here), with a new change time also when this device's
+    // own place was the same one (another device's place or a mark was further on).
+    q.prepare(QStringLiteral("INSERT INTO positions (book_id, spine, offset, cfi, progress, updated, page_label, page_count) VALUES (?,?,?,?,?,?,?,?) "
+                             "ON CONFLICT(book_id) DO UPDATE SET spine=excluded.spine, offset=excluded.offset, cfi=excluded.cfi, "
+                             "progress=excluded.progress, updated=excluded.updated, page_label=excluded.page_label, page_count=excluded.page_count"));
+    q.addBindValue(bookId);
+    q.addBindValue(pos.position.spine);
+    q.addBindValue(pos.position.offset);
+    q.addBindValue(pos.cfi);
+    q.addBindValue(pos.progress);
+    q.addBindValue(nowIso());
+    q.addBindValue(pos.pageLabel);
+    q.addBindValue(pos.pageCount);
+    if (!q.exec()) {
+        db.rollback();
+        return false;
+    }
+    if (pos.screen.spine == pos.position.spine && pos.screen < pos.position) {
+        q.prepare(QStringLiteral("INSERT OR REPLACE INTO positions_screen (book_id, spine, offset, cfi) VALUES (?,?,?,?)"));
+        q.addBindValue(bookId);
+        q.addBindValue(pos.screen.spine);
+        q.addBindValue(pos.screen.offset);
+        q.addBindValue(pos.screenCfi);
+        q.exec();
+    }
+    return db.commit();
 }
 
 void Library::savePosition(int bookId, const SavedPosition& pos)

@@ -540,6 +540,57 @@ Page {
                 }
                 IconButton { objectName: "nextChapterButton"; theme: reader.theme; iconName: "chapterNext"; text: qsTr("Next Chapter"); onClicked: reader.app.nextChapter() }
             }
+            // The place in the book set by hand (the owner's request, 2026-12-17): otherwise it never goes back.
+            // Moving it back is asked first.
+            Button {
+                objectName: "setPlaceButton"
+                Layout.fillWidth: true
+                flat: true
+                font.pixelSize: reader.theme.small
+                text: qsTr("Set Place Here")
+                onClicked: {
+                    const q = reader.app.placeQuestion()
+                    if (q.back) {
+                        setPlaceText.text = q.text
+                        setPlaceDialog.open()
+                    } else if (reader.app.setPlaceHere()) {
+                        reader.chrome = false
+                    }
+                }
+            }
+        }
+    }
+
+    Dialog {
+        id: setPlaceDialog
+        objectName: "setPlaceDialog"
+        anchors.centerIn: parent
+        width: Math.min(parent.width - 48, 380)
+        modal: true
+        title: qsTr("Set Place Here?")
+        Label {
+            id: setPlaceText
+            objectName: "setPlaceText"
+            width: parent.width
+            wrapMode: Text.Wrap
+            font.pixelSize: reader.theme.body
+            color: reader.theme.fg
+        }
+        footer: RowLayout {
+            spacing: 8
+            Item { Layout.fillWidth: true }
+            Button { objectName: "setPlaceNo"; text: qsTr("Cancel"); flat: true; Layout.bottomMargin: 12; onClicked: setPlaceDialog.close() }
+            Button {
+                objectName: "setPlaceYes"
+                text: qsTr("Set Place")
+                highlighted: true
+                Layout.rightMargin: 12
+                Layout.bottomMargin: 12
+                onClicked: {
+                    setPlaceDialog.close()
+                    if (reader.app.setPlaceHere()) reader.chrome = false
+                }
+            }
         }
     }
 

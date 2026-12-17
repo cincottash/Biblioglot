@@ -150,6 +150,16 @@ public:
     void setLeaveBookmarkAnswerForTests(std::function<LeaveChoice()> answer) { m_leaveAnswerForTests = std::move(answer); }
     int leaveBookmarkQuestions() const { return m_leaveQuestions; }
     class QMessageBox* leaveBookmarkQuestion();
+    // Set Place Here (the owner's request, 2026-12-17): the page shown (or the selected word on it, from the
+    // right-click menu) is the place in the book from now on, here and on the other devices, also when it is behind
+    // the furthest place read (Library::setPlaceHere). Moving the place back is asked first (the owner's choice: "Ask
+    // only when going back"); tests answer with setPlaceAnswerForTests, and without an answer nothing is asked there
+    // and the place stays. True when the place was set.
+    bool setPlaceHere(bool atSelection = false);
+    void setPlaceAnswerForTests(std::function<bool()> answer) { m_placeAnswerForTests = std::move(answer); }
+    int setPlaceQuestions() const { return m_placeQuestions; }
+    // That question (the caller owns it): `from` the page of the place now, `to` the page it moves back to.
+    class QMessageBox* setPlaceQuestion(const QString& from, const QString& to);
 
     // Highlights, notes, bookmarks (phase 4).
     void setAnnotations(core::Annotations* a) { m_notes = a; }
@@ -417,6 +427,8 @@ private:
     bool readFurther(const core::Position& at);
     bool m_didSomethingHere = false;   // a word selected, looked up or marked on the screen shown
     std::function<LeaveChoice()> m_leaveAnswerForTests;
+    std::function<bool()> m_placeAnswerForTests;
+    int m_placeQuestions = 0;
     int m_leaveQuestions = 0;
     core::Position m_openedAt{-1, 0};  // the place the book opened at
     bool m_movedSinceOpen = false;     // a page turned or another place since: a later place arriving is offered, not gone to

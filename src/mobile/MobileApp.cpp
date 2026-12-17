@@ -2039,6 +2039,69 @@ void MobileApp::readHere(const core::Position& at)
     m_saveTimer.start();
 }
 
+QVariantMap MobileApp::placeQuestion()
+{
+    QVariantMap out{{QStringLiteral("back"), false}};
+    if (!m_bookId || !m_library || !m_engine->isOpen()) return out;
+    const core::Position a = m_screenStart.spine >= 0 ? m_screenStart : m_position;
+    const core::Position e = m_screenStart.spine >= 0 ? m_screenEnd : m_position;
+    const auto ix = m_engine->index();
+    const QString to = ix ? ix->pageLabel(a) : QString();
+    // The place now (what is saved, with the screen showing saved first).
+    savePosition();
+    const core::sync::PlaceChoice now = core::sync::placeToOpen(m_library.get(), m_bookId);
+    core::SavedPosition read = now.open;
+    bool hasRead = now.found && now.open.read;
+    if (now.found && !now.open.read && now.hasBack) {   // a page jumped to opens: the place read is its Back to Page …
+        read = now.back;
+        hasRead = true;
+    }
+    if (!hasRead) return out;
+    core::Position at = read.position;
+    if (!read.cfi.isEmpty()) m_engine->positionForCfi(read.cfi, &at);
+    const bool onScreen = at.spine == a.spine && at.offset >= a.offset && (e.spine != a.spine || at.offset < e.offset || e == a);
+    if (onScreen || !(a < at)) return out;
+    const QString from = ix ? ix->pageLabel(at) : read.pageLabel;
+    out[QStringLiteral("back")] = true;
+    out[QStringLiteral("from")] = from;
+    out[QStringLiteral("to")] = to;
+    out[QStringLiteral("text")] = from.isEmpty() || to.isEmpty()
+                                      ? tr("The place in this book is further on now. It moves back to this page, on your other devices too.")
+                                      : tr("The place in this book is page %1 now. It moves back to page %2, on your other devices too.").arg(from, to);
+    return out;
+}
+
+bool MobileApp::setPlaceHere()
+{
+    if (!m_bookId || !m_library || !m_engine->isOpen()) return false;
+    const core::Position a = m_screenStart.spine >= 0 ? m_screenStart : m_position;
+    core::SavedPosition s;
+    s.position = a;
+    s.cfi = m_engine->cfiFor(s.position);
+    const auto ix = m_engine->index();
+    if (ix) {
+        s.progress = ix->fraction(s.position);
+        s.pageLabel = ix->pageLabel(s.position);
+        s.pageCount = ix->lastPageLabel();
+    }
+    if (!m_library->setPlaceHere(m_bookId, s)) return false;
+    // Reading goes on from here: the next pages turned count as read, and this place isn't saved again as news.
+    m_savedAt = s.position;
+    m_readTo = {-1, 0};
+    m_turnsHere = kTurnsToRead;
+    m_didSomethingHere = true;
+    m_syncedOffered.clear();
+    dismissSyncedPlace();
+    if (!m_history.empty()) {   // Back to Page … led to the place before: this is the place now
+        m_history.clear();
+        emit historyChanged();
+    }
+    setMessage(s.pageLabel.isEmpty() ? tr("Place set here.") : tr("Place set: page %1.").arg(s.pageLabel));
+    refreshLibrary();
+    QTimer::singleShot(0, this, &MobileApp::syncIfAutomatic);   // to the other devices
+    return true;
+}
+
 bool MobileApp::wouldAskToLeaveBookmark() const
 {
     // Leaving the book on a page nothing was done on and that has no bookmark (the owner's request, 2026-12-13; as on

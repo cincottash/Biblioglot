@@ -21,6 +21,7 @@
 
 #include "core/services/BookEngine.h"
 #include "core/services/Library.h"
+#include "core/services/Sync.h"
 #include "core/translate/TranslationService.h"
 #include <map>
 #include <QTextBoundaryFinder>
@@ -1043,6 +1044,102 @@ void ReaderView::savePosition()
     emit placeSaved();
 }
 
+QMessageBox* ReaderView::setPlaceQuestion(const QString& from, const QString& to)
+{
+    auto* box = new QMessageBox(this);
+    box->setWindowTitle(tr("Set Place Here"));
+    box->setIcon(QMessageBox::Question);
+    box->setText(tr("Set Place Here?"));
+    box->setInformativeText(from.isEmpty() || to.isEmpty()
+                                ? tr("The place in this book is further on now. It moves back to this page, on your other devices too.")
+                                : tr("The place in this book is page %1 now. It moves back to page %2, on your other devices too.").arg(from, to));
+    QPushButton* set = box->addButton(tr("Set Place"), QMessageBox::AcceptRole);
+    set->setProperty("testId", "setPlaceYes");
+    QPushButton* cancel = box->addButton(tr("Cancel"), QMessageBox::RejectRole);
+    cancel->setProperty("testId", "setPlaceNo");
+    box->setDefaultButton(set);
+    box->setEscapeButton(cancel);
+    return box;
+}
+
+bool ReaderView::setPlaceHere(bool atSelection)
+{
+    if (!m_bookId || !m_library || !m_engine->isOpen()) return false;
+    const core::Position a = m_pages->screenStart(), e = m_pages->screenEnd();
+    core::SavedPosition s;
+    s.position = m_pages->position();
+    // The selected word (the right-click menu): the place is that word, on the screen shown.
+    if (atSelection && m_pages->hasSelection()) {
+        const int spine = m_pages->selectionSpine();
+        int from = 0, to = 0;
+        core::firstWord(*m_engine, spine, m_pages->selectionStart(), m_pages->selectionEnd(), &from, &to);
+        if (to > from && spine == a.spine && from >= a.offset && (e.spine != a.spine || from < e.offset)) s.position = {spine, from};
+    }
+    const auto ix = m_engine->index();
+    const QString page = ix ? ix->pageLabel(s.position) : QString();
+    // The place now (what is saved, with the page showing saved first): this one further back is asked first.
+    savePosition();
+    const core::sync::PlaceChoice now = core::sync::placeToOpen(m_library, m_bookId);
+    core::SavedPosition read = now.open;
+    bool hasRead = now.found && now.open.read;
+    if (now.found && !now.open.read && now.hasBack) {   // a page jumped to opens: the place read is its Back to Page …
+        read = now.back;
+        hasRead = true;
+    }
+    if (hasRead) {
+        core::Position at = read.position;
+        if (!read.cfi.isEmpty()) m_engine->positionForCfi(read.cfi, &at);
+        // Back: the place read is past the screen shown (on it, a word further up needs no question).
+        const bool onScreen = at.spine == a.spine && at.offset >= a.offset && (e.spine != a.spine || at.offset < e.offset);
+        if (!onScreen && a < at) {
+            bool yes = false;
+            ++m_placeQuestions;
+            if (m_placeAnswerForTests) {
+                yes = m_placeAnswerForTests();
+            } else if (m_interactive) {
+                std::unique_ptr<QMessageBox> box(setPlaceQuestion(ix ? ix->pageLabel(at) : read.pageLabel, page));
+                box->exec();
+                yes = box->clickedButton() && box->clickedButton()->property("testId").toString() == QLatin1String("setPlaceYes");
+            }
+            if (!yes) return false;
+        }
+    }
+    s.cfi = m_engine->cfiFor(s.position);
+    if (a < s.position) {
+        s.screen = a;
+        s.screenCfi = m_engine->cfiFor(a);
+    }
+    s.progress = ix ? ix->fraction(s.position) : 0;
+    if (ix) {
+        s.pageLabel = page;
+        s.pageCount = ix->lastPageLabel();
+    }
+    if (!m_library->setPlaceHere(m_bookId, s)) return false;
+    // Reading goes on from here: the next pages turned count as read, and this place isn't saved again as news.
+    m_savedAt = s.position;
+    m_readTo = a < s.position ? s.position : core::Position{-1, 0};
+    m_turnsHere = kTurnsToRead;
+    m_didSomethingHere = true;
+    m_syncOffered.clear();
+    m_syncTarget = {-1, 0};
+    forgetHistory();   // Back to Page … led to the place before: this is the place now
+    // Said for a moment, where a place from another device is offered.
+    m_syncChip->setText(page.isEmpty() ? tr("Place Set Here") : tr("Place Set: Page %1").arg(page));
+    m_syncChip->setToolTip(tr("This book opens here from now on, on your other devices too."));
+    m_syncChip->adjustSize();
+    m_syncChip->move((m_pages->width() - m_syncChip->width()) / 2, 8);
+    m_syncChipFade->stop();
+    m_syncChipOpacity->setOpacity(1.0);
+    m_syncChip->show();
+    m_syncChip->raise();
+    const QString said = m_syncChip->text();
+    QTimer::singleShot(qMin(m_syncChipMs, 4000), m_syncChip, [this, said] {
+        if (m_syncChip->isVisible() && m_syncChip->text() == said) m_syncChipFade->start();
+    });
+    emit placeSaved();
+    return true;
+}
+
 void ReaderView::cameBack()
 {
     if (!m_bookId) return;
@@ -1977,6 +2074,10 @@ QMenu* ReaderView::buildSelectionMenu()
         QAction* mark = menu->addAction(marked ? tr("Remove Bookmark Here") : tr("Bookmark Here"), this, [this] { toggleWordBookmark(); });
         mark->setProperty("testId", "menuBookmarkWord");
         mark->setToolTip(tr("A bookmark on this word, not the whole page"));
+        // The place in the book, set by hand at this word (also behind the furthest place read).
+        QAction* place = menu->addAction(tr("Set Place Here"), this, [this] { setPlaceHere(true); });
+        place->setProperty("testId", "menuSetPlace");
+        place->setToolTip(tr("This book opens at this word from now on, on your other devices too"));
     }
     menu->addSeparator();
     QAction* search = menu->addAction(tr("Search This Book"), this, [this] { openSearch(m_pages->selectedText()); });
