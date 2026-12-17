@@ -85,8 +85,9 @@ void SegmentedTabs::setStretched(bool on)
 void SegmentedTabs::paintIcons()
 {
     // The chosen section's icon in the text color on the accent; the others muted, as their names.
+    // (A section made without an icon has none: Practice's Show First and Answer.)
     for (int i = 0; i < int(m_tabs.size()); ++i)
-        m_tabs[i]->setIcon(icons::icon(m_icons[i].constData(), m_tabs[i]->isChecked() ? m_theme.accentFg : m_theme.muted));
+        if (!m_icons[i].isEmpty()) m_tabs[i]->setIcon(icons::icon(m_icons[i].constData(), m_tabs[i]->isChecked() ? m_theme.accentFg : m_theme.muted));
 }
 
 void SegmentedTabs::placePill(bool animate)

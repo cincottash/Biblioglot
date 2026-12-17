@@ -137,8 +137,10 @@ Drawer {
                 font.pixelSize: sheet.theme.small
                 MouseArea { anchors.fill: parent; anchors.margins: -10; onClicked: sheet.app.cardBack() }
             }
-            // A tap on a word of the entry looks that word up, in the language of the side showing (the owner's request,
-            // 2026-12-15: a word of a Spanish definition one didn't know). Read-only text that knows where a tap is.
+            // A word of the entry looked up, in the language of the side showing (the owner's request, 2026-12-15: a word
+            // of a Spanish definition one didn't know). As on the page (the owner's request, 2026-12-16): a tap selects the
+            // word, and its bar has Look Up and Copy; press and hold, then drag, for several words. Read-only text that
+            // knows where a tap is.
             TextEdit {
                 id: body
                 objectName: "cardBody"
@@ -150,22 +152,105 @@ Drawer {
                 selectByMouse: false
                 activeFocusOnPress: false
                 color: sheet.theme.fg
-                function wordAt(x, y) {
-                    return sheet.app.wordAround(body.getText(0, body.length), body.positionAt(x, y))
+                selectionColor: sheet.theme.accent
+                selectedTextColor: sheet.theme.bg
+                onTextChanged: deselect()
+                // The word at a point: its start and end in the entry's text ({start: -1} when no word is there).
+                function wordRangeAt(x, y) {
+                    const all = body.getText(0, body.length)
+                    const at = body.positionAt(x, y)
+                    const w = sheet.app.wordAround(all, at)
+                    if (w.length === 0) return {start: -1, end: -1}
+                    let s = all.lastIndexOf(w, at)
+                    if (s < 0 || s + w.length < at) s = all.indexOf(w, Math.max(0, at - w.length))
+                    return s < 0 ? {start: -1, end: -1} : {start: s, end: s + w.length}
                 }
-                // Over all of the entry (a drag still scrolls a long entry: the sheet's Flickable takes it over).
+                function selectWordAt(x, y) {
+                    const r = wordRangeAt(x, y)
+                    if (r.start < 0) {
+                        deselect()
+                        return false
+                    }
+                    select(r.start, r.end)
+                    return true
+                }
+                // Over all of the entry (a drag still scrolls a long entry: the sheet's Flickable takes it over, except
+                // after a press and hold, when the drag selects).
                 MouseArea {
+                    id: bodyTouch
                     objectName: "cardWordTap"
                     anchors.fill: parent
-                    onClicked: (mouse) => {
-                        const w = body.wordAt(mouse.x, mouse.y)
-                        if (w.length > 0) sheet.app.lookUpInCard(w, sheet.c.side || 0)
+                    property int anchorStart: -1
+                    onClicked: (mouse) => body.selectWordAt(mouse.x, mouse.y)
+                    onPressAndHold: (mouse) => {
+                        const r = body.wordRangeAt(mouse.x, mouse.y)
+                        if (r.start < 0) return
+                        anchorStart = r.start
+                        body.select(r.start, r.end)
+                        preventStealing = true
+                        sheet.app.haptic("tick")
+                    }
+                    onPositionChanged: (mouse) => {
+                        if (anchorStart < 0) return
+                        const r = body.wordRangeAt(mouse.x, mouse.y)
+                        if (r.start < 0) return
+                        if (r.start >= anchorStart) body.select(anchorStart, r.end)
+                        else body.select(r.start, anchorStart + 1)
+                    }
+                    onReleased: {
+                        anchorStart = -1
+                        preventStealing = false
+                    }
+                    onCanceled: {
+                        anchorStart = -1
+                        preventStealing = false
+                    }
+                }
+                // The selection's bar: Look Up (its own entry) and Copy.
+                Rectangle {
+                    id: wordBar
+                    objectName: "cardWordBar"
+                    visible: body.selectedText.trim().length > 0
+                    z: 5
+                    readonly property rect at: visible ? body.positionToRectangle(body.selectionEnd) : Qt.rect(0, 0, 0, 0)
+                    x: Math.max(0, Math.min(body.width - width, body.positionToRectangle(body.selectionStart).x - 8))
+                    y: at.y + at.height + 6
+                    width: barRow.implicitWidth + 8
+                    height: barRow.implicitHeight + 8
+                    radius: 12
+                    color: sheet.theme.pop
+                    border.color: sheet.theme.line
+                    Row {
+                        id: barRow
+                        anchors.centerIn: parent
+                        spacing: 2
+                        Button {
+                            objectName: "cardWordLookUp"
+                            text: qsTr("Look Up")
+                            highlighted: true
+                            onClicked: {
+                                const w = body.selectedText.replace(/\s+/g, " ").trim()
+                                body.deselect()
+                                if (w.length > 0) sheet.app.lookUpInCard(w, sheet.c.side || 0)
+                            }
+                        }
+                        Button {
+                            objectName: "cardWordCopy"
+                            text: qsTr("Copy")
+                            flat: true
+                            onClicked: {
+                                body.copy()
+                                body.deselect()
+                            }
+                        }
                     }
                 }
             }
             Label {
                 Layout.fillWidth: true
-                text: qsTr("Tap a word of the entry to look it up.")
+                // Room under the entry for the selection's bar.
+                Layout.topMargin: wordBar.visible ? wordBar.height : 0
+                text: qsTr("Tap a word of the entry to select it, then Look Up for its own entry. Press and hold, then drag, for several words.")
                 color: sheet.theme.muted
                 font.pixelSize: 12
                 wrapMode: Text.Wrap

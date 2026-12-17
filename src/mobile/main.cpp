@@ -32,6 +32,7 @@
 #include <QQuickImageProvider>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include <QtQml/qqmlextensionplugin.h>
 #include <QStandardPaths>
 #include <QTimer>
 
@@ -122,6 +123,8 @@ int fail(const QString& message)
 
 }  // namespace
 
+Q_IMPORT_QML_PLUGIN(BiblioglotStylePlugin)
+
 int main(int argc, char** argv)
 {
     // The screenshot mode is drawn in software, off-screen.
@@ -165,7 +168,8 @@ int main(int argc, char** argv)
 
     core::registerBuiltInFormats();
     registerBundledFonts();
-    QQuickStyle::setStyle(QStringLiteral("Basic"));
+    // The app's own controls style: Qt's Basic, with rounded shapes (src/mobile/style).
+    QQuickStyle::setStyle(QStringLiteral("BiblioglotStyle"));
     // The interface font: the system's own (Roboto on Android, Segoe UI on Windows), else the bundled one.
     QFont ui = QGuiApplication::font();
     ui.setFamilies({QStringLiteral("Roboto"), QStringLiteral("Segoe UI"), QStringLiteral("Noto Sans"), QStringLiteral("Atkinson Hyperlegible")});

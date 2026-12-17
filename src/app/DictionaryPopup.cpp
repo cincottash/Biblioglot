@@ -1,5 +1,7 @@
 #include "DictionaryPopup.h"
 
+#include "SlowMoments.h"
+
 #include "FlipAnimation.h"
 #include "HeadButtons.h"
 #include "Icons.h"
@@ -525,6 +527,7 @@ void DictionaryPopup::showCard(const core::DictionaryCard& card, const QString& 
 
 void DictionaryPopup::showSides(const Side& front, const Side& back, const QRect& anchor)
 {
+    slow::Mark mark("DictionaryPopup::showSides");
     m_sides[0] = front;
     m_sides[1] = back;
     m_front = true;
@@ -583,6 +586,7 @@ void DictionaryPopup::setHighlight(bool available, bool highlighted, const QColo
 
 void DictionaryPopup::place()
 {
+    slow::Mark mark("DictionaryPopup::place");
     QWidget* p = parentWidget();
     if (!p) return;
     const int roomW = p->width() - 32, roomH = p->height() - 32;

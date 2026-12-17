@@ -25,11 +25,15 @@ Drawer {
              : Math.min(content.implicitHeight + 40, screenHeight * 0.6)) + bottomPadding
     interactive: opened
     onOpened: highlightButton.refresh()
-    // A new lookup while the sheet is open: Highlight for its words.
+    // Closed while asking: the question stops instead of going on unseen (the owner's request, 2026-12-16). As the
+    // closing begins, not when it has ended: by then the next lookup may be on its way, and it would be stopped.
+    onAboutToHide: if (app) app.cancelLookup()
+    // A new lookup while the sheet is open: Highlight for its words. Stopped with nothing to show: the sheet closes.
     Connections {
         target: sheet.app
         function onLookupChanged() {
             if (sheet.r.loading === true) highlightButton.refresh()
+            if ((sheet.r.text || "").length === 0 && sheet.opened) sheet.close()
         }
     }
     background: Rectangle {
@@ -142,62 +146,18 @@ Drawer {
                 }
             }
             // The read-aloud settings: the same as Settings › Audio, for the book's language.
-            ColumnLayout {
+            // (With Read Words Aloud When Translated, turned off here too: the owner's request, 2026-12-16.)
+            VoiceSettings {
                 id: voiceOptions
                 objectName: "lookupVoiceSettings"
-                property bool open: false
-                readonly property string language: sheet.app ? sheet.app.bookLanguage() : ""
+                app: sheet.app
+                theme: sheet.theme
+                open: false
+                language: sheet.app ? sheet.app.bookLanguage() : ""
+                prefix: "lookupVoice"
+                autoName: "lookupReadAloud"
                 Layout.fillWidth: true
                 visible: open && voiceButton.visible
-                spacing: 2
-                Label {
-                    text: qsTr("Speed: %1").arg(voSpeed.value === 0 ? qsTr("Normal") : (voSpeed.value > 0 ? "+" : "") + Math.round(voSpeed.value) + " %")
-                    font.pixelSize: sheet.theme.small
-                    color: sheet.theme.muted
-                }
-                Slider {
-                    id: voSpeed
-                    objectName: "lookupVoiceSpeed"
-                    Layout.fillWidth: true
-                    from: -100; to: 100; stepSize: 10
-                    value: sheet.app ? (sheet.app.options.speechRate || 0) : 0
-                    onMoved: sheet.app.setOption("speechRate", Math.round(value))
-                }
-                Label {
-                    text: qsTr("Volume: %1 %").arg(Math.round(voVolume.value))
-                    font.pixelSize: sheet.theme.small
-                    color: sheet.theme.muted
-                }
-                Slider {
-                    id: voVolume
-                    objectName: "lookupVoiceVolume"
-                    Layout.fillWidth: true
-                    from: 0; to: 100; stepSize: 1
-                    value: sheet.app && sheet.app.options.speechVolume !== undefined ? sheet.app.options.speechVolume : 100
-                    onMoved: sheet.app.setOption("speechVolume", Math.round(value))
-                }
-                RowLayout {
-                    Layout.fillWidth: true
-                    visible: voiceOptions.language.length > 0
-                    Label { text: qsTr("Voice"); font.pixelSize: sheet.theme.small; color: sheet.theme.muted }
-                    ComboBox {
-                        objectName: "lookupVoice"
-                        Layout.fillWidth: true
-                        textRole: "detail"
-                        valueRole: "name"
-                        model: { if (!sheet.app || !voiceOptions.open) return []; sheet.app.voicesRevision; return sheet.app.voicesFor(voiceOptions.language) }
-                        currentIndex: { const v = sheet.app ? sheet.app.voiceFor(voiceOptions.language) : ""; for (let i = 0; i < count; ++i) if (model[i].name === v) return i; return 0 }
-                        onActivated: (i) => sheet.app.setVoice(voiceOptions.language, model[i].name)
-                    }
-                }
-                // Turned off here too, beside the speed and the volume (the owner's request, 2026-12-16).
-                Switch {
-                    objectName: "lookupReadAloud"
-                    Layout.fillWidth: true
-                    text: qsTr("Read Words Aloud When Translated")
-                    checked: sheet.app ? sheet.app.options.readWordsAloud === true : false
-                    onToggled: sheet.app.setOption("readWordsAloud", checked)
-                }
             }
             // Its dictionary form, on a line of its own: beside the word it left a long word too little room, and the
             // word broke in the middle ("acontec / imiento / s", found in the README's pictures, 2026-12-06).
@@ -219,15 +179,26 @@ Drawer {
                 font.pixelSize: sheet.theme.small
                 color: sheet.theme.muted
             }
+            // Stop, Go Back or a time-out: which answer this is ("Gemini was stopped. The earlier answer:").
+            Label {
+                objectName: "lookupNotice"
+                Layout.fillWidth: true
+                visible: (sheet.r.notice || "").length > 0
+                text: sheet.r.notice || ""
+                wrapMode: Text.Wrap
+                font.pixelSize: sheet.theme.small
+                color: sheet.theme.accent
+            }
             BusyIndicator { visible: sheet.r.loading === true; running: visible; Layout.alignment: Qt.AlignHCenter }
-            // Explain This Sentence waiting for Gemini (as on the desktop): the seconds, and after a while that Google is
-            // slow (a busy model keeps a question about 35 s before answering it; the owner's report, 2026-12-09).
+            // Explain This Sentence or Ask Gemini waiting for Gemini (as on the desktop): the seconds, and after a while
+            // that Google is slow (a busy model keeps a question about 35 s before answering it; the owner's report,
+            // 2026-12-09).
             Label {
                 id: waiting
                 objectName: "lookupWaiting"
                 property int secs: 0
                 Layout.fillWidth: true
-                visible: sheet.r.loading === true && sheet.r.explain === true && secs >= 3
+                visible: sheet.r.loading === true && (sheet.r.explain === true || sheet.r.gemini === true) && secs >= 3
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.Wrap
                 text: qsTr("Asking Gemini… %1 s").arg(secs) + (secs >= 10 ? "\n" + qsTr("Google is busy right now: an answer can take up to a minute.") : "")
@@ -236,10 +207,28 @@ Drawer {
                 Timer {
                     interval: 1000
                     repeat: true
-                    running: sheet.r.loading === true && sheet.r.explain === true
+                    running: sheet.r.loading === true && (sheet.r.explain === true || sheet.r.gemini === true)
                     onRunningChanged: waiting.secs = 0
                     onTriggered: waiting.secs += 1
                 }
+            }
+            // Stop while asking (the owner's request, 2026-12-16): after Ask Gemini, the answer from before again.
+            Button {
+                objectName: "lookupStop"
+                visible: sheet.r.loading === true
+                Layout.alignment: Qt.AlignHCenter
+                text: qsTr("Stop")
+                onClicked: sheet.app.stopLookup()
+            }
+            // A question that didn't come back: what happened, then Retry and Go Back (below).
+            Label {
+                objectName: "lookupFailTitle"
+                Layout.fillWidth: true
+                visible: sheet.r.failed === true
+                text: sheet.r.failTitle || ""
+                wrapMode: Text.Wrap
+                font.pixelSize: 18
+                color: sheet.theme.fg
             }
             Label {
                 Layout.fillWidth: true
@@ -327,6 +316,19 @@ Drawer {
                 objectName: "lookupButtons"
                 Layout.fillWidth: true
                 spacing: 8
+                Button {
+                    objectName: "lookupRetry"
+                    visible: sheet.r.failed === true
+                    highlighted: true
+                    text: qsTr("Retry")
+                    onClicked: sheet.app.retryLookup()
+                }
+                Button {
+                    objectName: "lookupGoBack"
+                    visible: sheet.r.failed === true && sheet.r.canGoBack === true
+                    text: qsTr("Go Back")
+                    onClicked: sheet.app.backToFirstAnswer("")
+                }
                 // An AI's answer can be reported (Google Play's AI-generated content policy): a new GitHub issue,
                 // filled in, opens in the browser; nothing is sent until it is submitted there.
                 Button {

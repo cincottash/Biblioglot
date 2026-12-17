@@ -135,6 +135,201 @@ Page {
             font.pixelSize: 12
         }
     }
+    // ---- Practice's start page, redesigned (the owner, 2026-12-16; signed off on mock-ups): its choices in rounded
+    // sections that fold (a tap on the title) and are moved into any order (hold the title, then drag), as the
+    // desktop's framed sections.
+    // The sections in the order kept (ids the settings don't name: after the others, in the usual order).
+    function sectionOrder() {
+        const all = ["what", "cards", "advanced"]
+        const kept = ((app ? app.options.practiceCardOrder : []) || []).filter((s) => all.indexOf(s) >= 0)
+        return kept.concat(all.filter((s) => kept.indexOf(s) < 0))
+    }
+    function toggleSection(sid) {
+        let folded = ((app.options.practiceCardsFolded || []).slice()).filter((s) => s !== sid)
+        if ((app.options.practiceCardsFolded || []).indexOf(sid) < 0) folded.push(sid)
+        app.setOption("practiceCardsFolded", folded)
+    }
+    component FoldSection: Rectangle {
+        id: sec
+        property string sid
+        property string title
+        property string summary: ""
+        property Item board                      // the sections' holder: it knows each one's place
+        default property alias content: secBody.data
+        readonly property bool folded: ((words.app ? words.app.options.practiceCardsFolded : []) || []).indexOf(sid) >= 0
+        property bool dragging: false
+        property real dragY: 0
+        objectName: "section-" + sid
+        width: parent ? parent.width : 0
+        height: secColumn.implicitHeight
+        radius: 20
+        color: words.theme.surface
+        border.color: dragging ? words.theme.accent : "transparent"
+        z: dragging ? 5 : 0
+        opacity: dragging ? 0.94 : 1
+        y: dragging ? dragY : (board ? board.yOf(sid) : 0)
+        Behavior on y {
+            enabled: !sec.dragging && sec.board !== null && sec.board.settled
+            NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
+        }
+        Column {
+            id: secColumn
+            width: parent.width
+            Item {
+                width: parent.width
+                height: 52
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 16
+                    anchors.rightMargin: 12
+                    spacing: 10
+                    Label {
+                        text: sec.title
+                        font.pixelSize: 12
+                        font.weight: Font.DemiBold
+                        font.letterSpacing: 1
+                        color: words.theme.muted
+                    }
+                    Label {
+                        objectName: "sectionSummary-" + sec.sid
+                        Layout.fillWidth: true
+                        visible: sec.folded
+                        text: sec.summary
+                        elide: Text.ElideRight
+                        font.pixelSize: 12
+                        color: words.theme.muted
+                    }
+                    Item { Layout.fillWidth: true; visible: !sec.folded }
+                    Icon {
+                        name: sec.folded ? "chevronDown" : "chevronUp"
+                        color: words.theme.muted
+                        Layout.preferredWidth: 20
+                        Layout.preferredHeight: 20
+                    }
+                }
+                MouseArea {
+                    objectName: "sectionBar-" + sec.sid
+                    anchors.fill: parent
+                    property real grabY: 0
+                    function end() {
+                        if (!sec.dragging) return
+                        sec.dragging = false
+                        preventStealing = false
+                        words.app.setOption("practiceCardOrder", sec.board.sectionIds)
+                    }
+                    onClicked: words.toggleSection(sec.sid)
+                    onPressAndHold: (mouse) => {
+                        grabY = mouse.y
+                        sec.dragY = sec.y
+                        sec.dragging = true
+                        preventStealing = true
+                        words.app.haptic("tick")
+                    }
+                    onPositionChanged: (mouse) => {
+                        if (!sec.dragging) return
+                        const at = mapToItem(sec.board, mouse.x, mouse.y)
+                        sec.dragY = Math.max(-12, Math.min(sec.board.height - sec.height + 12, at.y - grabY))
+                        sec.board.dragged(sec.sid, at.y)   // where the finger is: a tall section goes above a short one too
+                    }
+                    onReleased: end()
+                    onCanceled: end()
+                }
+            }
+            ColumnLayout {
+                id: secBody
+                visible: !sec.folded
+                x: 16
+                width: parent.width - 32
+                spacing: 12
+            }
+            Item { visible: !sec.folded; width: 1; height: 16 }
+        }
+    }
+    // One of two (Show First: Spanish | English; Answer: Turn the Card | Type It): a pill sliding to the one chosen.
+    component Segments: Rectangle {
+        id: seg
+        property var labels: []
+        property var names: []
+        property int current: 0
+        signal picked(int index)
+        Layout.fillWidth: true
+        implicitHeight: 44
+        radius: 22
+        color: words.theme.pop
+        border.color: words.theme.line
+        Rectangle {
+            x: 4 + seg.current * ((seg.width - 8) / Math.max(1, seg.labels.length))
+            y: 4
+            width: (seg.width - 8) / Math.max(1, seg.labels.length)
+            height: seg.height - 8
+            radius: height / 2
+            color: words.theme.accent
+            Behavior on x { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+        }
+        Row {
+            x: 4
+            y: 4
+            Repeater {
+                model: seg.labels
+                delegate: AbstractButton {
+                    required property string modelData
+                    required property int index
+                    objectName: seg.names[index] || ""
+                    width: (seg.width - 8) / Math.max(1, seg.labels.length)
+                    height: seg.height - 8
+                    checkable: true
+                    checked: seg.current === index
+                    background: Item {}
+                    contentItem: Label {
+                        text: modelData
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                        elide: Text.ElideRight
+                        font.pixelSize: words.theme.small + 1
+                        font.weight: Font.DemiBold
+                        color: seg.current === index ? words.theme.accentText : words.theme.fg
+                    }
+                    onClicked: seg.picked(index)
+                }
+            }
+        }
+    }
+    // A choice that is on or off: its words (and what it does) at the left, its switch at the right.
+    component SwitchRow: RowLayout {
+        id: row
+        property string text
+        property string hint: ""
+        property string name: ""
+        property alias checked: rowSwitch.checked
+        signal toggled(bool on)
+        Layout.fillWidth: true
+        spacing: 12
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 2
+            Label { Layout.fillWidth: true; text: row.text; wrapMode: Text.Wrap; color: words.theme.fg; font.pixelSize: words.theme.body }
+            Label {
+                objectName: row.name + "Hint"
+                Layout.fillWidth: true
+                visible: row.hint !== ""
+                text: row.hint
+                wrapMode: Text.Wrap
+                color: words.theme.muted
+                font.pixelSize: 12
+            }
+        }
+        Switch {
+            id: rowSwitch
+            objectName: row.name
+            Accessible.name: row.text
+            onToggled: row.toggled(checked)
+        }
+    }
+    // A choice's name over its list.
+    component FieldName: Label {
+        font.pixelSize: 12
+        color: words.theme.muted
+    }
     // A practice option: a check box bound to one of the app's options by name.
     component Option: CheckBox {
         id: opt
@@ -567,7 +762,7 @@ Page {
                 Layout.rightMargin: words.docked ? 96 : 12   // docked: room for Move and Close
                 Layout.topMargin: words.docked ? 4 : 0
                 Layout.bottomMargin: 6
-                radius: 14
+                radius: height / 2   // a pill, as the buttons (the mock-ups of 2026-12-16)
                 color: words.theme.pop
                 border.color: words.theme.line
                 readonly property real segment: (width - 8) / 3
@@ -577,7 +772,7 @@ Page {
                     y: 4
                     width: sections.segment
                     height: sections.height - 8
-                    radius: 10
+                    radius: height / 2
                     color: words.theme.accent
                     Behavior on x { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
                 }
@@ -652,83 +847,154 @@ Page {
                 clip: true
             ColumnLayout {
                 id: start
-                x: 24
-                y: 24
-                width: parent.width - 48
-                spacing: 14
-                Label {
+                x: 16
+                y: 18
+                width: parent.width - 32
+                spacing: 12
+                // How many cards, and Start Practice, at the top (the mock-up the owner signed off, 2026-12-16).
+                Rectangle {
+                    objectName: "practiceStartCard"
                     Layout.fillWidth: true
-                    horizontalAlignment: Text.AlignHCenter
-                    wrapMode: Text.Wrap
-                    text: (words.p.summary || "").length > 0 ? words.p.summary
-                          : (words.p.cards === 1 ? qsTr("1 Card to Practice") : qsTr("%1 Cards to Practice").arg(words.p.cards || 0))
-                    font.pixelSize: words.theme.body
-                    color: words.theme.fg
-                }
-                // The order the cards come in.
-                RowLayout {
-                    Layout.alignment: Qt.AlignHCenter
-                    spacing: 10
-                    Label { text: qsTr("Order"); color: words.theme.fg }
-                    ComboBox {
-                        id: order
-                        objectName: "practiceOrder"
-                        textRole: "label"
-                        valueRole: "key"
-                        model: [
-                            {"key": "random", "label": qsTr("Random")},
-                            {"key": "alphabetical", "label": qsTr("Alphabetical")},
-                            {"key": "newest", "label": qsTr("Newest First")},
-                            {"key": "oldest", "label": qsTr("Oldest First")},
-                            {"key": "book", "label": qsTr("Book Order")}
-                        ]
-                        Component.onCompleted: currentIndex = Math.max(0, indexOfValue(words.app.practiceOrder))
-                        onActivated: words.app.practiceOrder = currentValue
+                    implicitHeight: startColumn.implicitHeight + 36
+                    radius: 20
+                    color: words.theme.surface
+                    ColumnLayout {
+                        id: startColumn
+                        x: 18
+                        y: 18
+                        width: parent.width - 36
+                        spacing: 12
+                        // After a session: how it went, in the count's place.
+                        Label {
+                            objectName: "practiceSummary"
+                            Layout.fillWidth: true
+                            visible: (words.p.summary || "").length > 0
+                            wrapMode: Text.Wrap
+                            text: words.p.summary || ""
+                            font.pixelSize: words.theme.body
+                            color: words.theme.fg
+                        }
+                        RowLayout {
+                            objectName: "practiceCount"
+                            Layout.fillWidth: true
+                            visible: (words.p.summary || "").length === 0
+                            spacing: 8
+                            Label {
+                                text: Number(words.p.cards || 0).toLocaleString(Qt.locale(), 'f', 0)
+                                font.pixelSize: 32
+                                font.weight: Font.Bold
+                                color: words.theme.fg
+                            }
+                            Label {
+                                Layout.fillWidth: true
+                                Layout.alignment: Qt.AlignBaseline
+                                text: words.p.cards === 1 ? qsTr("card to practice") : qsTr("cards to practice")
+                                elide: Text.ElideRight
+                                font.pixelSize: words.theme.body + 1
+                                color: words.theme.muted
+                            }
+                        }
+                        // Continue Practice: the session left with Practice Menu (or Back), at the same card.
+                        Button {
+                            id: continueButton
+                            objectName: "continuePractice"
+                            Layout.fillWidth: true
+                            implicitHeight: 48
+                            visible: words.p.atMenu === true
+                            text: qsTr("Continue Practice")
+                            highlighted: true
+                            font.pixelSize: words.theme.body + 1
+                            font.weight: Font.Medium
+                            contentItem: Label { text: continueButton.text; font: continueButton.font; color: words.theme.accentText; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                            onClicked: words.app.continuePractice()
+                        }
+                        Button {
+                            id: startButton
+                            objectName: "startPractice"
+                            Layout.fillWidth: true
+                            implicitHeight: 48
+                            text: qsTr("Start Practice")
+                            highlighted: words.p.atMenu !== true
+                            enabled: (words.p.cards || 0) > 0 && words.p.tooFew !== true
+                            font.pixelSize: words.theme.body + 1
+                            font.weight: Font.Medium
+                            contentItem: Label {
+                                text: startButton.text
+                                font: startButton.font
+                                color: startButton.highlighted ? words.theme.accentText : words.theme.fg
+                                opacity: startButton.enabled ? 1 : 0.6
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
+                            }
+                            onClicked: words.app.startPractice()
+                        }
+                        // A deck of one word isn't practised (the owner's rule, 2026-12-15).
+                        Label {
+                            objectName: "practiceTooFew"
+                            Layout.fillWidth: true
+                            wrapMode: Text.Wrap
+                            visible: words.p.tooFew === true
+                            text: qsTr("A deck needs two or more words to practice.")
+                            font.pixelSize: words.theme.small
+                            color: words.theme.muted
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            wrapMode: Text.Wrap
+                            visible: (words.p.words || 0) === 0
+                            text: qsTr("Words highlighted while reading become flashcards here.")
+                            font.pixelSize: words.theme.small
+                            color: words.theme.muted
+                        }
                     }
                 }
-                // Continue Practice: the session left with Practice Menu (or Back), at the same card.
-                Button {
-                    objectName: "continuePractice"
-                    Layout.alignment: Qt.AlignHCenter
-                    visible: words.p.atMenu === true
-                    text: qsTr("Continue Practice")
-                    highlighted: true
-                    onClicked: words.app.continuePractice()
-                }
-                Button {
-                    objectName: "startPractice"
-                    Layout.alignment: Qt.AlignHCenter
-                    text: qsTr("Start Practice")
-                    highlighted: words.p.atMenu !== true
-                    enabled: (words.p.cards || 0) > 0 && words.p.tooFew !== true
-                    onClicked: words.app.startPractice()
-                }
-                // A deck of one word isn't practised (the owner's rule, 2026-12-15).
-                Label {
-                    objectName: "practiceTooFew"
-                    Layout.fillWidth: true
-                    horizontalAlignment: Text.AlignHCenter
-                    wrapMode: Text.Wrap
-                    visible: words.p.tooFew === true
-                    text: qsTr("A deck needs two or more words to practice.")
-                    font.pixelSize: words.theme.small
-                    color: words.theme.muted
-                }
-                Label {
-                    Layout.fillWidth: true
-                    horizontalAlignment: Text.AlignHCenter
-                    wrapMode: Text.Wrap
-                    visible: (words.p.words || 0) === 0
-                    text: qsTr("Words highlighted while reading become flashcards here.")
-                    font.pixelSize: words.theme.small
-                    color: words.theme.muted
-                }
 
-                // ---- The options (the same as the desktop's Practice page).
-                Section { text: qsTr("WHAT TO PRACTICE") }
-                RowLayout {
+                // ---- The choices (the same as the desktop's Practice page), in sections: each knows its place from
+                // the order kept; one held by its title and dragged takes the place its middle is over.
+                Item {
+                    id: sectionBoard
+                    objectName: "practiceSections"
                     Layout.fillWidth: true
-                    Label { text: qsTr("Words From"); color: words.theme.fg }
+                    implicitHeight: whatSection.height + cardsSection.height + advancedSection.height + 24
+                    property var sectionIds: words.sectionOrder()
+                    property bool settled: false
+                    Component.onCompleted: Qt.callLater(function() { sectionBoard.settled = true })
+                    Connections {
+                        target: words.app
+                        function onOptionsChanged() {
+                            const kept = words.sectionOrder()
+                            if (kept.join() !== sectionBoard.sectionIds.join()) sectionBoard.sectionIds = kept
+                        }
+                    }
+                    function itemOf(sid) { return sid === "what" ? whatSection : sid === "cards" ? cardsSection : advancedSection }
+                    function yOf(sid) {
+                        let y = 0
+                        for (let i = 0; i < sectionIds.length; ++i) {
+                            if (sectionIds[i] === sid) return y
+                            y += itemOf(sectionIds[i]).height + 12
+                        }
+                        return y
+                    }
+                    // The section being dragged, the finger at `middle`: before every other one whose own middle (as
+                    // they stack without it) is below the finger.
+                    function dragged(sid, middle) {
+                        const others = sectionIds.filter((s) => s !== sid)
+                        let at = 0, y = 0
+                        for (let i = 0; i < others.length; ++i) {
+                            const h = itemOf(others[i]).height
+                            if (y + h / 2 < middle) at = i + 1
+                            y += h + 12
+                        }
+                        const next = others.slice(0, at).concat([sid], others.slice(at))
+                        if (next.join() !== sectionIds.join()) sectionIds = next
+                    }
+                FoldSection {
+                    id: whatSection
+                    sid: "what"
+                    board: sectionBoard
+                    title: qsTr("WHAT TO PRACTICE")
+                    summary: fromBook.currentText
+                    FieldName { text: qsTr("Words From") }
                     ComboBox {
                         id: fromBook
                         objectName: "practiceBook"
@@ -745,95 +1011,126 @@ Page {
                             function onOptionsChanged() { fromBook.currentIndex = Math.max(0, fromBook.indexOfValue(words.app.options.practiceBook)) }
                         }
                     }
-                }
-                // The words chosen in the Word List: kept as a deck (the owner's request, 2026-12-10, as on the desktop).
-                Label {
-                    objectName: "practiceSaveChosen"
-                    Layout.alignment: Qt.AlignRight
-                    visible: (words.app.options.practiceBook || 0) === -2
-                    text: qsTr("Save as Deck…")
-                    color: words.theme.accent
-                    font.underline: true
-                    MouseArea { anchors.fill: parent; anchors.margins: -8; onClicked: deckName.ask("save", 0, "") }
-                }
-                Section { text: qsTr("CARDS") }
-                Label {
-                    objectName: "practiceCardsIntro"
-                    Layout.fillWidth: true
-                    text: qsTr("Each kind ticked gives every word one more card.")
-                    wrapMode: Text.Wrap
-                    color: words.theme.muted
-                    font.pixelSize: 12
-                }
-                Repeater {
-                    // The kinds of card; at least one stays on. Sentence With a Gap isn't offered any more (the owner's
-                    // request, 2026-12-10, as on the desktop); a choice saved before goes at the next change here.
-                    // Under each, what the card shows and asks.
-                    model: [{"key": "recognize", "label": qsTr("Book Language → %1").arg(words.app.alongsideText.title || ""),
-                             "hint": qsTr("The card shows the word as the book has it; you say what it means in %1.").arg(words.app.alongsideText.title || "")},
-                            {"key": "recall", "label": qsTr("%1 → Book Language").arg(words.app.alongsideText.title || ""),
-                             "hint": qsTr("The card shows the meaning in %1; you say the word in the book's language.").arg(words.app.alongsideText.title || "")},
-                            {"key": "definition", "label": qsTr("Definition → Word"),
-                             "hint": qsTr("The card shows the word's definition in the book's language; you say the word.")}]
-                    delegate: CheckBox {
-                        id: dir
-                        required property var modelData
-                        objectName: "dir-" + modelData.key
-                        Layout.fillWidth: true
-                        text: modelData.label
-                        checked: (words.app.options.practiceDirections || []).indexOf(modelData.key) >= 0
-                        onToggled: {
-                            let d = (words.app.options.practiceDirections || []).filter(k => k !== modelData.key && k !== "cloze")
-                            if (checked) d.push(modelData.key)
-                            words.app.setOption("practiceDirections", d)
-                        }
-                        contentItem: BoxWords { box: dir; hint: dir.modelData.hint }
+                    // The words chosen in the Word List: kept as a deck (the owner's request, 2026-12-10, as on the desktop).
+                    Label {
+                        objectName: "practiceSaveChosen"
+                        Layout.alignment: Qt.AlignRight
+                        visible: (words.app.options.practiceBook || 0) === -2
+                        text: qsTr("Save as Deck…")
+                        color: words.theme.accent
+                        font.underline: true
+                        MouseArea { anchors.fill: parent; anchors.margins: -8; onClicked: deckName.ask("save", 0, "") }
+                    }
+                    // (Include Passages isn't offered any more: saved passages are always practised, the owner's choice,
+                    // 2026-12-16.)
+                    SwitchRow {
+                        name: "practiceStarred"
+                        text: qsTr("Starred Words Only")
+                        hint: qsTr("Only the words you marked with a star in the Word List.")
+                        checked: words.app.options.practiceStarredOnly === true
+                        onToggled: (on) => words.app.setOption("practiceStarredOnly", on)
                     }
                 }
-                Section { text: qsTr("WHICH WORDS") }
-                Option {
-                    objectName: "practicePassages"
-                    key: "practicePassages"
-                    text: qsTr("Include Passages (Longer Selections)")
-                    hint: qsTr("Also the phrases and sentences you saved, not only single words.")
-                }
-                Option {
-                    objectName: "practiceStarred"
-                    key: "practiceStarredOnly"
-                    text: qsTr("Starred Words Only")
-                    hint: qsTr("Only the words you marked with a star in the Word List.")
-                }
-                // How: two short choices (the owner's request, 2026-12-10: "this menu is really confusing"; what joins the
-                // Word List is in Settings now).
-                Section { text: qsTr("HOW") }
-                GridLayout {
-                    Layout.fillWidth: true
-                    columns: 2
-                    columnSpacing: 10
-                    Label { text: qsTr("Answer"); color: words.theme.fg }
-                    ComboBox {
+                FoldSection {
+                    id: cardsSection
+                    sid: "cards"
+                    board: sectionBoard
+                    title: qsTr("CARDS")
+                    readonly property string mine: words.app.alongsideText.title || ""
+                    // The words' language by name ("Spanish"); "Book Language" while there are no words yet.
+                    readonly property string theirs: (words.p.languageName || "").length > 0 ? words.p.languageName : qsTr("Book Language")
+                    readonly property bool mineFirst: (words.app.options.practiceDirections || [])[0] === "recall"
+                    summary: (mineFirst ? mine : theirs) + " · " + (words.app.options.practiceTyped === true ? qsTr("Type It") : qsTr("Turn the Card"))
+                    // Which side shows first: one choice (the owner's request, 2026-12-16: "a single box toggle like
+                    // 'spanish or english first?'"; three check boxes before, with Definition → Word, taken out the same
+                    // day; Sentence With a Gap went on 2026-12-10).
+                    Label { text: qsTr("Show First"); color: words.theme.fg; font.pixelSize: words.theme.body }
+                    Segments {
+                        objectName: "practiceShowFirst"
+                        labels: [cardsSection.theirs, cardsSection.mine]
+                        names: ["dir-recognize", "dir-recall"]
+                        current: cardsSection.mineFirst ? 1 : 0
+                        onPicked: (index) => words.app.setOption("practiceDirections", [index === 1 ? "recall" : "recognize"])
+                    }
+                    Label {
+                        objectName: "practiceShowFirstHint"
+                        Layout.fillWidth: true
+                        Layout.topMargin: -6
+                        text: cardsSection.mineFirst ? qsTr("You see the meaning in %1 and say the word in the book's language.").arg(cardsSection.mine)
+                                                     : qsTr("You see the word as the book has it and say what it means in %1.").arg(cardsSection.mine)
+                        wrapMode: Text.Wrap
+                        color: words.theme.muted
+                        font.pixelSize: 12
+                    }
+                    // How: two short choices (the owner's request, 2026-12-10: "this menu is really confusing"; what joins
+                    // the Word List is in Settings now).
+                    Label { text: qsTr("Answer"); color: words.theme.fg; font.pixelSize: words.theme.body }
+                    Segments {
                         objectName: "practiceAnswer"
-                        Layout.fillWidth: true
-                        textRole: "label"
-                        valueRole: "key"
-                        model: [{"key": false, "label": qsTr("Turn the Card")}, {"key": true, "label": qsTr("Type It")}]
-                        currentIndex: words.app.options.practiceTyped === true ? 1 : 0
-                        onActivated: words.app.setOption("practiceTyped", currentValue)
+                        labels: [qsTr("Turn the Card"), qsTr("Type It")]
+                        names: ["answer-turn", "answer-type"]
+                        current: words.app.options.practiceTyped === true ? 1 : 0
+                        onPicked: (index) => words.app.setOption("practiceTyped", index === 1)
                     }
-                    Label { text: qsTr("Card Front"); color: words.theme.fg }
+                    // Said plainly (the owner's report, 2026-12-16: "Card Front: The Word Alone" was confusing).
+                    FieldName { text: qsTr("Front of the Card") }
                     ComboBox {
                         objectName: "practiceFront"
                         Layout.fillWidth: true
                         textRole: "label"
                         valueRole: "key"
-                        model: [{"key": false, "label": qsTr("The Word Alone")}, {"key": true, "label": qsTr("The Word in Its Sentence")}]
+                        model: [{"key": false, "label": qsTr("Just the Word")}, {"key": true, "label": qsTr("The Word in Its Sentence")}]
                         currentIndex: words.app.options.practiceSentenceFront === true ? 1 : 0
                         onActivated: words.app.setOption("practiceSentenceFront", currentValue)
                     }
+                    Label {
+                        objectName: "practiceFrontHint"
+                        Layout.fillWidth: true
+                        Layout.topMargin: -6
+                        text: qsTr("What the card shows before you turn it over.")
+                        wrapMode: Text.Wrap
+                        color: words.theme.muted
+                        font.pixelSize: 12
+                    }
+                    // The order the cards come in.
+                    FieldName { text: qsTr("Order") }
+                    ComboBox {
+                        id: order
+                        objectName: "practiceOrder"
+                        Layout.fillWidth: true
+                        textRole: "label"
+                        valueRole: "key"
+                        model: [
+                            {"key": "random", "label": qsTr("Random")},
+                            {"key": "alphabetical", "label": qsTr("Alphabetical")},
+                            {"key": "newest", "label": qsTr("Newest First")},
+                            {"key": "oldest", "label": qsTr("Oldest First")},
+                            {"key": "book", "label": qsTr("Book Order")}
+                        ]
+                        Component.onCompleted: currentIndex = Math.max(0, indexOfValue(words.app.practiceOrder))
+                        onActivated: words.app.practiceOrder = currentValue
+                    }
+                    // Read aloud on the cards (the owner's request, 2026-12-16); the card's own settings button has the
+                    // same switch, with the voice.
+                    SwitchRow {
+                        name: "practiceReadCards"
+                        text: qsTr("Read Words Aloud on the Cards")
+                        hint: qsTr("The word in the book's language, as a card shows it.")
+                        checked: words.app.options.readCardsAloud === true
+                        onToggled: (on) => words.app.setOption("readCardsAloud", on)
+                    }
                 }
-                // The card turning over and the next card coming, as the page turns are set (as on the desktop).
-                Section { text: qsTr("ANIMATIONS") }
-                Label { text: qsTr("Turning a Card"); color: words.theme.fg }
+                // Advanced, folded at first (the owner's request, 2026-12-16: "this can be moved to an advanced menu which
+                // is collapsed by default"): the card turning over and the next card coming, as the page turns are set (as
+                // on the desktop), and the cards' text.
+                FoldSection {
+                    id: advancedSection
+                    sid: "advanced"
+                    board: sectionBoard
+                    title: qsTr("ADVANCED")
+                    summary: qsTr("Animations, the card's font and size")
+                Label { text: qsTr("Animations"); color: words.theme.fg; font.weight: Font.DemiBold }
+                FieldName { text: qsTr("Turning a Card") }
                 ComboBox {
                     objectName: "cardFlipStyle"
                     Layout.fillWidth: true
@@ -899,8 +1196,8 @@ Page {
                     onActivated: words.app.setOption("cardMotion", currentValue)
                 }
                 // The cards' text (the owner's request, 2026-12-15, as on the desktop): a font and a size.
-                Section { text: qsTr("CARD TEXT") }
-                Label { text: qsTr("Font"); color: words.theme.fg }
+                Label { text: qsTr("Card Text"); color: words.theme.fg; font.weight: Font.DemiBold; Layout.topMargin: 6 }
+                FieldName { text: qsTr("Font") }
                 ComboBox {
                     objectName: "cardFont"
                     Layout.fillWidth: true
@@ -922,6 +1219,8 @@ Page {
                     from: 60; to: 200; stepSize: 10; snapMode: Slider.SnapAlways
                     value: words.app.options.cardTextPct || 100
                     onPressedChanged: if (!pressed) words.app.setOption("cardTextPct", value)
+                }
+                }
                 }
             }
             }
@@ -946,6 +1245,39 @@ Page {
                         iconName: "speaker"
                         text: qsTr("Hear Pronunciation")
                         onClicked: words.app.hearWord(words.p.wordId || 0)
+                    }
+                    // Beside it, the read-aloud settings, as in the translation sheet (the owner's request, 2026-12-16:
+                    // "make it the same UI settings as while reading for the voice stuff"): the speed, the volume, the
+                    // voice, and Read Words Aloud on the Cards.
+                    IconButton {
+                        objectName: "cardVoiceOptions"
+                        theme: words.theme
+                        iconName: "tune"
+                        text: qsTr("Read Aloud Settings")
+                        iconColor: cardVoiceDialog.visible ? words.theme.accent : words.theme.fg
+                        onClicked: cardVoiceDialog.open()
+                        Dialog {
+                            id: cardVoiceDialog
+                            objectName: "cardVoiceDialog"
+                            parent: Overlay.overlay
+                            anchors.centerIn: parent
+                            width: Math.min(words.width - 32, 420)
+                            modal: true
+                            title: qsTr("Read Aloud Settings")
+                            standardButtons: Dialog.Close
+                            VoiceSettings {
+                                objectName: "cardVoiceSettings"
+                                width: parent.width
+                                app: words.app
+                                theme: words.theme
+                                open: cardVoiceDialog.visible
+                                language: words.p.language || ""
+                                prefix: "cardVoice"
+                                autoKey: "readCardsAloud"
+                                autoText: qsTr("Read Words Aloud on the Cards")
+                                autoName: "cardReadAloud"
+                            }
+                        }
                     }
                     // Marks the card's word (Starred Words Only, the Word List); a card is never marked by itself.
                     IconButton {
@@ -1410,7 +1742,7 @@ Page {
                         spacing: 4
                         // {box: the entry, up: ascending key, down: descending key}; one direction: the same key.
                         readonly property var orders: [
-                            {"box": "recent", "up": "recent", "down": "recent", "label": qsTr("Recently Looked Up")},
+                            {"box": "recent", "up": "recent-oldest", "down": "recent", "label": qsTr("Date Looked Up")},
                             {"box": "newest", "up": "oldest", "down": "newest", "label": qsTr("Date Added")},
                             {"box": "az", "up": "az", "down": "za", "label": qsTr("Word")},
                             {"box": "meaning", "up": "meaning", "down": "meaning-za", "label": qsTr("Meaning")},
@@ -1672,7 +2004,11 @@ Page {
                             spacing: 8
                             Label {
                                 Layout.fillWidth: true
-                                text: entry.modelData.book + (entry.modelData.page ? " · " + qsTr("p. %1").arg(entry.modelData.page) : "")
+                                objectName: "wordPlaceLine"
+                                // The book, the page, and the day it was last looked up (the owner's request, 2026-12-16).
+                                text: [entry.modelData.book,
+                                       entry.modelData.page ? qsTr("p. %1").arg(entry.modelData.page) : "",
+                                       entry.modelData.lookedUp ? qsTr("Looked Up %1").arg(entry.modelData.lookedUp) : ""].filter((s) => s.length > 0).join(" · ")
                                 wrapMode: Text.Wrap
                                 maximumLineCount: 2
                                 font.pixelSize: 12

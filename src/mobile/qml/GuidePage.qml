@@ -26,9 +26,9 @@ Page {
     // {title, lines}: each section of the guide.
     readonly property var sections: [
         { title: qsTr("Your Books"), lines: [
-            qsTr("Tap Add Book and choose a book on this phone: EPUB, Kindle (MOBI, AZW3), FB2, comics (CBZ), text and more. Books with DRM can't be opened."),
+            qsTr("Tap + (Add Book) and choose a book on this phone: EPUB, Kindle (MOBI, AZW3), FB2, comics (CBZ), text and more. Books with DRM can't be opened."),
             qsTr("Tap a book to read it; press and hold it for its menu: Collections, Edit Details, Mark as Finished, Mark as Unread, Remove from Library."),
-            qsTr("Above the books: Search Title or Author, the filter (Reading, Finished, a language, a collection) and the order. The icon beside the search shows covers or a list."),
+            qsTr("Above the books: the filter (Reading, Finished, a language, a collection) and the order, on one line. The magnifying glass at the top searches titles and authors; the ⋮ menu has Search All Books, Go to Latest Bookmark and Show List."),
             qsTr("Continue Reading opens the book you read last where you left it.") ] },
         { title: qsTr("Reading"), lines: [
             qsTr("Swipe left or right to turn the page. A tap never turns it: a tap on a word selects it, and a tap beside the words or on the page line at the bottom opens the menu (a tap on a link follows it; on a picture, shows it full screen)."),
@@ -45,10 +45,10 @@ Page {
             qsTr("In Settings: use Gemini only for Explain This Sentence, how long to wait for it, and Keep This Book Offline."),
             qsTr("Show %1 Alongside (the menu's bottom bar) shows each paragraph of the page in your language, under the page or beside it on a tablet.").arg(guide.app.alongsideText.title || "") ] },
         { title: qsTr("Practice"), lines: [
-            qsTr("Every word you translate or highlight joins the Word List. Practice shows them as flashcards, with the same schedule as the desktop. In the library, Practice, Word List and Translate are under the search; while reading, the menu's Practice opens them under the book."),
+            qsTr("Every word you translate or highlight joins the Word List. Practice shows them as flashcards, with the same schedule as the desktop. In the library, the Practice button opens Flashcards, the Word List or Translate; while reading, the menu's Practice opens them under the book."),
             qsTr("On a card: tap it to turn it over and back; tap left of it for the card before, right of it for the next, or swipe it. The ⋮ beside the star: Practice Menu, Restart, End Session."),
             qsTr("Under the book, drag the bar at the top of the cards for more cards or more page; drag or flick it all the way up for the whole screen. While Practice, the Word List or Translate is open there, a swipe doesn't turn the book's page."),
-            qsTr("Choose which words (from a book, starred), which kind of card, whether to type the answer, and the order on the start screen."),
+            qsTr("On the start screen, choose which words (from a book, starred), which language shows first, whether to type the answer, and the order. A section folds when its title is tapped; hold a title and drag to move it. A card's word is read aloud by itself: the button beside the card's speaker has the voice and the switch."),
             qsTr("Tap a word in the Word List for Word Details (its meanings and every sentence it was read in), Show in Book or Change Meaning."),
             qsTr("Hold a word in the Word List to select words, then Practice only them (two or more) or Add to Deck; decks are chosen in Words From."),
             qsTr("Redefine in Context (in the Word List) asks Gemini Flash what each word means in every sentence it was read in, and adds the new meanings."),

@@ -80,14 +80,17 @@ int TranslationService::translate(const TranslationRequest& request)
     // online one takes too long (no quick offline answer that Gemini's then replaces: the owner's requests,
     // 2026-11-23 and 2026-11-26).
     auto state = std::make_shared<Lookup>();
-    QTimer::singleShot(0, this, [this, id, request, state] { next(id, request, 0, {}, state); });
+    m_flights.insert(key, Flight{id, state});
+    TranslationRequest ticketed = request;
+    ticketed.ticket = id;   // stop() reaches the engine's question by it
+    QTimer::singleShot(0, this, [this, id, ticketed, state] { next(id, ticketed, 0, {}, state); });
     // Never a lookup that waits forever (the owner's report, 2026-11-30: Gemini "just spins forever" on the desktop):
     // past its deadline it ends, saying so; an answer that comes later is still kept for next time.
     const int deadline = this->deadline(request.kind);
-    QTimer::singleShot(deadline, this, [this, request, state, deadline] {
+    QTimer::singleShot(deadline, this, [this, request, state] {
         if (state->done) return;
         state->done = true;
-        const QString why = tr("No answer within %1 seconds.").arg(deadline / 1000);
+        const QString why = deadlineWhy(request.kind);
         logProblem(QStringLiteral("(all)"), why);
         finish(request, {}, why);
     });
@@ -166,6 +169,8 @@ void TranslationService::recordFailure(const QString& name, TranslationFailure f
 
 void TranslationService::next(int id, const TranslationRequest& request, size_t from, QStringList why, std::shared_ptr<Lookup> state)
 {
+    // Stopped (or ended) before this engine's turn came, also before the first one was asked: nobody more is asked.
+    if (state->done) return;
     for (size_t i = from; i < m_providers.size(); ++i) {
         TranslationProvider* p = m_providers[i];
         if (!p) continue;
@@ -259,8 +264,30 @@ void TranslationService::next(int id, const TranslationRequest& request, size_t 
 
 void TranslationService::finish(const TranslationRequest& request, const TranslationResult& r, const QString& why)
 {
-    const QList<int> ids = m_inFlight.take(flightKey(request));
+    const QString key = flightKey(request);
+    m_flights.remove(key);
+    const QList<int> ids = m_inFlight.take(key);
     for (int id : ids) emit finished(id, r, why);
+}
+
+void TranslationService::stop(int id)
+{
+    // The lookup waiting with it (the same words asked twice) keeps waiting; the last one stopped ends the question.
+    int ticket = id;
+    for (auto it = m_inFlight.begin(); it != m_inFlight.end(); ++it) {
+        if (!it->contains(id)) continue;
+        it->removeAll(id);
+        const QString key = it.key();
+        if (!it->isEmpty()) return;
+        m_inFlight.erase(it);
+        const Flight f = m_flights.take(key);
+        if (f.state) f.state->done = true;
+        if (f.ticket > 0) ticket = f.ticket;
+        break;
+    }
+    // Ended already (its deadline passed) or just now: what the engines are still asking for it stops too.
+    for (TranslationProvider* p : m_providers)
+        if (p) p->stop(ticket);
 }
 
 }  // namespace core

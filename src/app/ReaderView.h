@@ -201,6 +201,9 @@ private:
     };
     LookupAnswer m_firstAnswer, m_geminiAnswer;
     bool m_askingGemini = false;      // the lookup running is Ask Gemini's
+    int m_failedLookupId = 0;         // the lookup that didn't come back (Retry and Go Back stop what's left of it)
+    bool m_retryGemini = false;       // and whether it was Ask Gemini's
+    void showFailedLookup(int id, const QString& why, bool timedOut, bool gemini);
     bool m_hasGeminiAnswer = false;   // Gemini answered this lookup
     bool m_showingGemini = false;     // and its answer is the one on screen
     void forgetGeminiAnswer();
@@ -261,6 +264,12 @@ public:
     // another engine answered (or none did) while Gemini is kept for explanations, and Gemini can be asked now.
     // Once Gemini answered, the same button turns between the first answer and Gemini's (Show Original, Show Gemini).
     void askGemini();
+    // Stop while a question is on its way (the owner's request, 2026-12-16): it ends; after Ask Gemini, the answer from
+    // before shows again, saying so. A question that didn't come back (Gemini's, or any lookup past its time):
+    // Retry, or Go Back to the answer before it.
+    void stopLookup();
+    void retryLookup();
+    void backToFirstAnswer(const QString& notice);
     bool canAskGemini(const QString& answeredBy) const;
     QMenu* buildSelectionMenu();          // the menu for the current selection (the caller shows or deletes it)
     void searchWeb(bool wikipedia);
@@ -308,6 +317,9 @@ public:
     void speak(const QString& text, const QString& language);
     // Settings > Audio > Read Words Aloud When Translated (on at first): a word looked up is read aloud. True when said.
     bool readWordAloud(const QString& text, const QString& language = QString());
+    // Read aloud when this computer has a voice for the language, quietly nothing otherwise (a flashcard's word read
+    // by itself: Read Words Aloud on the Cards).
+    void speakIfPossible(const QString& text, const QString& language);
     // Read Aloud (the selection's right-click menu and a command): the selected words in the book's language. A
     // missing voice is said in a notice on the page instead.
     void readSelectionAloud();

@@ -15,6 +15,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include "SettingsDialog.h"
+#include "SlowMoments.h"
 #include "ContextDialog.h"
 #include "core/translate/ContextMeanings.h"
 #include "KindleImportDialog.h"
@@ -174,6 +175,13 @@ MainWindow::MainWindow(Settings& settings, core::Library* library, bool interact
     for (PracticeView* v : {m_practice, m_practiceSide}) {
         v->setDictionaries({m_definitionsEs, m_dictionaryEn, m_dictionary, m_dictionaryEnEs});
         connect(v, &PracticeView::speakRequested, m_reader, &ReaderView::speak);
+        // A card's word read aloud by itself, with the voices and settings of reading (the owner's request, 2026-12-16).
+        connect(v, &PracticeView::readAloudRequested, m_reader, &ReaderView::speakIfPossible);
+        v->setVoices([this] {
+            QList<VoiceOptions::Voice> out;
+            for (const ReaderView::SpeechVoice& voice : m_reader->speechVoices()) out << VoiceOptions::Voice{voice.name, voice.locale};
+            return out;
+        });
         connect(v, &PracticeView::translationSettingsRequested, this, [this] { showSettings(SettingsDialog::TranslationTab); });
         connect(v, &PracticeView::contextRequested, this, &MainWindow::showContextDialog);
         connect(v, &PracticeView::wordSaved, this, &MainWindow::defineInContext);
@@ -1753,6 +1761,7 @@ core::ContextMeanings* MainWindow::contextPassMade()
 
 void MainWindow::defineInContext(int wordId)
 {
+    slow::Mark mark("defineInContext");
     if (!m_settings.defineInContext || wordId <= 0 || !m_words) return;
     core::ContextMeanings* pass = contextPassMade();
     if (pass->hasKey()) pass->defineSoon(wordId);

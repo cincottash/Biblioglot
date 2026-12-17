@@ -16,6 +16,7 @@
 #include "SearchPanel.h"
 #include "TranslationPopup.h"
 #include "DictionaryPopup.h"
+#include "SlowMoments.h"
 #include "VoiceOptions.h"
 
 #include "core/services/BookEngine.h"
@@ -381,6 +382,15 @@ ReaderView::ReaderView(core::BookEngine* engine, core::Library* library, Setting
     connect(m_note, &NotePopup::sizeChosen, this, keepSize(&Settings::notePopupWidth, &Settings::notePopupHeight));
     connect(m_dictCard, &DictionaryPopup::translateRequested, this, [this] { translateSelection(false); });
     connect(m_translate, &TranslationPopup::askGeminiRequested, this, &ReaderView::askGemini);
+    connect(m_translate, &TranslationPopup::stopRequested, this, &ReaderView::stopLookup);
+    connect(m_translate, &TranslationPopup::retryRequested, this, &ReaderView::retryLookup);
+    connect(m_translate, &TranslationPopup::goBackRequested, this, [this] { backToFirstAnswer(QString()); });
+    connect(m_translate, &TranslationPopup::closedWhileAsking, this, [this] {
+        // Closed while waiting (Esc, a click elsewhere): the question stops instead of going on unseen.
+        if (m_translator && m_lookupId > 0) m_translator->stop(m_lookupId);
+        m_lookupId = 0;
+        m_askingGemini = false;
+    });
     connect(m_dictCard, &DictionaryPopup::askGeminiRequested, this, &ReaderView::askGemini);
     // Highlight from the pop-ups, without the right-click menu.
     connect(m_translate, &TranslationPopup::highlightRequested, this, &ReaderView::toggleLookupHighlight);
@@ -1444,6 +1454,8 @@ GeminiButton ReaderView::geminiButton(const QString& answeredBy) const
 
 void ReaderView::askGemini()
 {
+    slow::Mark mark("askGemini");
+    slow::note(QStringLiteral("Ask Gemini (or Show Original / Show Gemini) pressed"));
     if (!m_translator || m_lastRequest.text.isEmpty()) return;
     if (m_hasGeminiAnswer) {
         // Show Original / Show Gemini: the other answer, from memory (Gemini isn't asked again).
@@ -1467,6 +1479,72 @@ void ReaderView::askGemini()
     m_lookupIsWord = r.isWord();
     m_translator->setOfflineOnly(bookIsOffline());
     m_lookupId = m_translator->translate(r);
+}
+
+void ReaderView::stopLookup()
+{
+    // Stop while asking: the question ends, and the answer from before Ask Gemini shows again, saying so.
+    if (!m_translator || m_lookupId <= 0) return;
+    m_translator->stop(m_lookupId);
+    m_lookupId = 0;
+    if (m_askingGemini && !m_firstAnswer.result.isEmpty()) {
+        backToFirstAnswer(tr("Gemini was stopped. The earlier answer:"));
+        return;
+    }
+    m_askingGemini = false;
+    m_translate->hide();
+}
+
+void ReaderView::showFailedLookup(int id, const QString& why, bool timedOut, bool gemini)
+{
+    m_failedLookupId = id;
+    m_retryGemini = gemini;
+    const bool canGoBack = gemini && !m_firstAnswer.result.isEmpty();
+    const QString title = timedOut ? (gemini ? tr("Gemini didn't answer in time.") : tr("No answer in time."))
+                                   : tr("Gemini couldn't answer.");
+    QString detail = timedOut ? tr("Google may be busy right now.") : why;
+    detail += QLatin1Char('\n') + (canGoBack ? tr("Try again, or go back to the answer that was there before.") : tr("Try again in a moment."));
+    m_dictCard->hide();
+    m_translate->showFailed(title, detail, canGoBack);
+}
+
+void ReaderView::retryLookup()
+{
+    // What is still being asked for the question that didn't come back stops first: one question at a time.
+    if (m_translator && m_failedLookupId > 0) m_translator->stop(m_failedLookupId);
+    m_failedLookupId = 0;
+    if (!m_translator || m_lastRequest.text.isEmpty()) return;
+    if (m_retryGemini) {
+        askGemini();
+        return;
+    }
+    m_translate->setTheme(m_theme);
+    m_translate->showLoading(m_lastRequest.text, languageCode(), m_lookupAnchor);
+    m_lookupKind = core::TranslationRequest::Kind::Lookup;
+    m_lookupIsWord = m_lastRequest.isWord();
+    m_translator->setOfflineOnly(bookIsOffline());
+    m_lookupId = m_translator->translate(m_lastRequest);
+}
+
+void ReaderView::backToFirstAnswer(const QString& notice)
+{
+    if (m_translator && m_failedLookupId > 0) m_translator->stop(m_failedLookupId);
+    m_failedLookupId = 0;
+    m_askingGemini = false;
+    m_showingGemini = false;
+    if (m_firstAnswer.result.isEmpty()) {
+        m_translate->hide();
+        return;
+    }
+    m_dictCard->hide();
+    m_translate->setTheme(m_theme);
+    m_translate->showLoading(m_lastRequest.text, languageCode(), m_lookupAnchor);   // a clean pop-up first
+    m_lookupKind = core::TranslationRequest::Kind::Lookup;
+    m_lookupIsWord = m_lastRequest.isWord();
+    showLookupAnswer(m_firstAnswer.result, m_firstAnswer.why);
+    const QString said = notice.isEmpty() ? tr("Gemini didn't answer. The earlier answer:") : notice;
+    if (m_dictCard->isVisible()) m_dictCard->showNotice(said);
+    else m_translate->showNotice(said);
 }
 
 void ReaderView::showDictionary()
@@ -1536,6 +1614,7 @@ void ReaderView::showWordCardForSelection(const core::TranslationResult& r, bool
 
 void ReaderView::showWordCard(const core::TranslationResult& r)
 {
+    slow::Mark mark("showWordCard");
     const QString book = languageCode();
     const QString mine = core::languages::readerLanguage();
     const QString text = r.text.isEmpty() ? m_lookupText : r.text;
@@ -1596,6 +1675,7 @@ void ReaderView::showWordCard(const core::TranslationResult& r)
 
 void ReaderView::updateLookupHighlight()
 {
+    slow::Mark mark("updateLookupHighlight");
     const bool can = m_notes && m_bookId && m_lookupSpine >= 0 && m_lookupEnd > m_lookupStart;
     const QList<core::Annotation> hits = can ? m_notes->highlightsAt(m_bookId, m_lookupSpine, m_lookupStart, m_lookupEnd) : QList<core::Annotation>();
     const QString next = core::Annotations::colorsInOrder(m_settings.highlightOrder).value(0, QStringLiteral("yellow"));
@@ -1658,12 +1738,22 @@ void ReaderView::explainSelection()
 
 void ReaderView::onTranslated(int id, const core::TranslationResult& r, const QString& why)
 {
+    slow::Mark mark("onTranslated");
+    if (id == m_lookupId) slow::note(QStringLiteral("answer arrived from %1").arg(r.provider.isEmpty() ? QStringLiteral("nobody") : r.provider));
     if (m_bilingualAsked.contains(id)) {
         onBilingualTranslated(id, r, why);
         return;
     }
     if (id != m_lookupId || !m_translate->isVisible()) return;
     if (m_lookupKind == core::TranslationRequest::Kind::Lookup) {
+        // Gemini asked on an answer didn't come back (too slow, or Google couldn't answer); or a lookup ran out of
+        // time: Retry, or Go Back to the answer before (the owner's request, 2026-12-16).
+        const bool timedOut = m_translator && why == m_translator->deadlineWhy(m_lookupKind);
+        if (r.isEmpty() && (m_askingGemini || timedOut)) {
+            showFailedLookup(id, why, timedOut, m_askingGemini);
+            m_askingGemini = false;
+            return;
+        }
         // Kept, so Show Original and Show Gemini can turn between the two answers without asking again.
         if (m_askingGemini) {
             m_askingGemini = false;
@@ -1675,6 +1765,7 @@ void ReaderView::onTranslated(int id, const core::TranslationResult& r, const QS
         }
     }
     showLookupAnswer(r, why);
+    slow::Mark logging("word log after an answer");
     // A lookup goes to the word log only when chosen (Practice > Add Looked-Up Words): by default the Word List is
     // what was highlighted (the owner's choice, 2026-11-26), with the place it was seen.
     if (!r.isEmpty() && m_lookupKind != core::TranslationRequest::Kind::Explain && m_words && m_bookId && m_settings.practiceLookups) {
@@ -1694,6 +1785,7 @@ void ReaderView::onTranslated(int id, const core::TranslationResult& r, const QS
 
 void ReaderView::showLookupAnswer(const core::TranslationResult& r, const QString& why)
 {
+    slow::Mark mark("showLookupAnswer");
     const QString original = m_firstAnswer.result.provider;
     if (r.isEmpty()) {
         const bool allOff = !m_settings.useGemini && !m_settings.useLmStudio && !m_settings.useDictionary && !m_settings.useOfflineTranslator;
@@ -1995,8 +2087,15 @@ bool ReaderView::readWordAloud(const QString& text, const QString& language)
     return true;
 }
 
+void ReaderView::speakIfPossible(const QString& text, const QString& language)
+{
+    if (text.trimmed().isEmpty() || !speechProblem(language).isEmpty()) return;
+    speak(text, language);
+}
+
 void ReaderView::speak(const QString& text, const QString& language)
 {
+    slow::Mark mark("speak");
     bool canOpenSettings = false;
     const QString problem = speechProblem(language, &canOpenSettings);
     if (!problem.isEmpty()) {
@@ -2335,6 +2434,7 @@ bool ReaderView::toggleBookmark()
 
 void ReaderView::refreshAnnotations()
 {
+    slow::Mark mark("refreshAnnotations");
     const bool on = m_notes && m_bookId;
     const QList<core::Annotation> all = on ? m_notes->forBook(m_bookId) : QList<core::Annotation>();
     const int spine = m_pages->position().spine;

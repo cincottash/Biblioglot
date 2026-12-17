@@ -427,6 +427,14 @@ public:
     // has `geminiButton`: "original" (Show Original) or "gemini" (Show Gemini), and askGemini() turns between the two
     // answers without asking again.
     Q_INVOKABLE void askGemini();
+    // Stop while asking (the owner's request, 2026-12-16): after Ask Gemini, the first answer again with `notice`;
+    // else the lookup empties (the sheet closes). A lookup that didn't come back has `failed`, `failTitle` and
+    // `canGoBack`: Retry asks again, Go Back shows the first answer. cancelLookup: the sheet closed while asking.
+    Q_INVOKABLE void stopLookup();
+    Q_INVOKABLE void cancelLookup();
+    Q_INVOKABLE void retryLookup();
+    Q_INVOKABLE void backToFirstAnswer(const QString& notice = QString());
+    void setLookupDeadlineForTests(int ms);   // how long a lookup waits at most (tests: a short time)
     Q_INVOKABLE void closeLookup();
     Q_INVOKABLE void explain(QObject* page);   // Explain This Sentence: the selection's sentence, with notes
     Q_INVOKABLE void pageMoved(QObject* page);   // a BookPage   // the reader turned a page: update and save the position
@@ -842,6 +850,8 @@ private:
     QTimer m_saveTimer;
 
     int m_lookupId = -1;
+    int m_failedLookupId = 0;    // the lookup that didn't come back (Retry and Go Back stop what's left of it)
+    bool m_retryGemini = false;  // and whether it was Ask Gemini's
     int m_translateId = -1;
     QVariantMap m_translation;
     core::TranslationResult m_translated;
@@ -920,6 +930,10 @@ private:
     QString m_imageShown;
     int m_imageSerial = 0;
     QString m_lastSpoken, m_lastOpened;
+    mutable QString m_practiceLanguageName;   // the words' commonest language, by name (practice().languageName)
+    mutable int m_practiceLanguageFor = -1;   // the word count it was worked out for
+    QString m_readAloudKey;   // the flashcard whose word was read aloud by itself (once a card)
+    void readCardAloud();
     QPair<QString, QString> m_pendingSpeech;   // text and language waiting for the engine to be ready
     bool m_quiet = false;
     bool m_lmStudioLocalForTests = false;   // a fake LM Studio on this computer

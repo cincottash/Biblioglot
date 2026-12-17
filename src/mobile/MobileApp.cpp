@@ -263,13 +263,14 @@ QList<int> BookListModel::allInOrder() const
 
 MobileApp::MobileApp(const QString& dataFolder, QObject* parent) : QObject(parent), m_folder(dataFolder)
 {
+    // A flashcard's word read aloud by itself as its side shows (readCardAloud).
+    connect(this, &MobileApp::practiceChanged, this, &MobileApp::readCardAloud);
     QDir().mkpath(m_folder);
     // Phone-sized defaults; a saved settings file replaces them.
     m_settings.look.textSizePct = 90;
     m_settings.look.marginPx = 20;
     m_settings.look.lineSpacingPct = 150;
     m_settings.theme = QStringLiteral("paper");
-    m_settings.lockPageWhilePracticing = true;   // the page under the practice doesn't turn (Settings.h)
     m_settings.load(QDir(m_folder).filePath(QStringLiteral("settings.json")));
     // The first touch app had three themes of its own; "night" is Midnight now.
     if (m_settings.theme == QLatin1String("night")) m_settings.theme = QStringLiteral("midnight");
@@ -1138,9 +1139,20 @@ QVariantMap MobileApp::continueReading() const
     for (const core::LibraryBook& b : books)
         if (b.lastOpened.isValid() && !b.finished() && QFileInfo::exists(b.path) && (!best || b.lastOpened > best->lastOpened)) best = &b;
     if (!best) return {};
-    QVariantMap m{{QStringLiteral("id"), best->id}, {QStringLiteral("title"), best->title},
-                  {QStringLiteral("percent"), QLocale().toString(int(std::floor(best->progress * 100 + 1e-6))) + QStringLiteral(" %")}};
-    if (!best->pageLabel.isEmpty() && !best->pageCount.isEmpty()) m.insert(QStringLiteral("page"), tr("Page %1 of %2").arg(best->pageLabel, best->pageCount));
+    // The place the book opens at (another device's place read further on, or this phone's): the card said page 42
+    // while the book opened on page 45 (the owner's screenshot, 2026-12-16).
+    double progress = best->progress;
+    QString pageLabel = best->pageLabel, pageCount = best->pageCount;
+    const core::sync::PlaceChoice place = core::sync::placeToOpen(m_library.get(), best->id);
+    if (place.found && place.open.read) {
+        if (place.open.progress > 0) progress = place.open.progress;
+        if (!place.open.pageLabel.isEmpty()) pageLabel = place.open.pageLabel;
+        if (!place.open.pageCount.isEmpty()) pageCount = place.open.pageCount;
+    }
+    QVariantMap m{{QStringLiteral("id"), best->id}, {QStringLiteral("title"), best->title}, {QStringLiteral("hasCover"), best->hasCover},
+                  {QStringLiteral("progress"), progress},
+                  {QStringLiteral("percent"), QLocale().toString(int(std::floor(progress * 100 + 1e-6))) + QStringLiteral(" %")}};
+    if (!pageLabel.isEmpty() && !pageCount.isEmpty()) m.insert(QStringLiteral("page"), tr("Page %1 of %2").arg(pageLabel, pageCount));
     return m;
 }
 
@@ -2142,10 +2154,75 @@ void MobileApp::askGemini()
     m_askingGemini = true;
     core::TranslationRequest r = m_lastRequest;
     r.onlyProvider = m_gemini->name();
-    m_lookup = QVariantMap{{QStringLiteral("text"), r.text}, {QStringLiteral("loading"), true}, {QStringLiteral("isWord"), r.isWord()}};
+    m_lookup = QVariantMap{{QStringLiteral("text"), r.text}, {QStringLiteral("loading"), true}, {QStringLiteral("isWord"), r.isWord()},
+                           {QStringLiteral("gemini"), true}};
     emit lookupChanged();
     m_translator->setOfflineOnly(bookOffline());
     m_lookupId = m_translator->translate(r);
+}
+
+void MobileApp::stopLookup()
+{
+    // Stop while asking (as on the desktop; the owner's request, 2026-12-16): the question ends; after Ask Gemini the
+    // first answer shows again, saying so; else the sheet closes.
+    if (!m_translator || m_lookupId <= 0) return;
+    m_translator->stop(m_lookupId);
+    m_lookupId = -1;
+    if (m_askingGemini && !m_firstLookup.isEmpty()) {
+        backToFirstAnswer(tr("Gemini was stopped. The earlier answer:"));
+        return;
+    }
+    m_askingGemini = false;
+    m_lookup.clear();
+    emit lookupChanged();
+}
+
+void MobileApp::setLookupDeadlineForTests(int ms)
+{
+    if (m_translator) m_translator->setDeadlineForTests(ms);
+}
+
+void MobileApp::cancelLookup()
+{
+    // The sheet closed while asking: the question stops instead of going on unseen.
+    if (m_translator && m_lookupId > 0 && m_lookup.value(QStringLiteral("loading")).toBool()) {
+        m_translator->stop(m_lookupId);
+        m_lookupId = -1;
+        m_askingGemini = false;
+    }
+}
+
+void MobileApp::retryLookup()
+{
+    if (m_translator && m_failedLookupId > 0) m_translator->stop(m_failedLookupId);
+    m_failedLookupId = 0;
+    if (!m_translator || m_lastRequest.text.isEmpty()) return;
+    if (m_retryGemini) {
+        m_geminiLookup.clear();
+        askGemini();
+        return;
+    }
+    m_lookup = QVariantMap{{QStringLiteral("text"), m_lastRequest.text}, {QStringLiteral("loading"), true},
+                           {QStringLiteral("isWord"), m_lastRequest.isWord()}};
+    emit lookupChanged();
+    m_translator->setOfflineOnly(bookOffline());
+    m_lookupId = m_translator->translate(m_lastRequest);
+}
+
+void MobileApp::backToFirstAnswer(const QString& notice)
+{
+    if (m_translator && m_failedLookupId > 0) m_translator->stop(m_failedLookupId);
+    m_failedLookupId = 0;
+    m_askingGemini = false;
+    m_geminiLookup.clear();
+    if (m_firstLookup.isEmpty()) {
+        m_lookup.clear();
+        emit lookupChanged();
+        return;
+    }
+    m_lookup = m_firstLookup;
+    m_lookup[QStringLiteral("notice")] = notice.isEmpty() ? tr("Gemini didn't answer. The earlier answer:") : notice;
+    emit lookupChanged();
 }
 
 void MobileApp::explain(QObject* object)
@@ -2303,6 +2380,24 @@ void MobileApp::onTranslated(int id, const core::TranslationResult& r, const QSt
     m[QStringLiteral("loading")] = false;
     const bool explaining = m_lookup.value(QStringLiteral("explain")).toBool();
     m[QStringLiteral("explain")] = explaining;
+    // Gemini asked on an answer didn't come back, or a lookup ran out of time: Retry, or Go Back to the answer before
+    // (the owner's request, 2026-12-16).
+    const bool timedOut = why == m_translator->deadlineWhy(core::TranslationRequest::Kind::Lookup);
+    if (r.isEmpty() && !explaining && (m_askingGemini || timedOut)) {
+        m_failedLookupId = id;
+        m_retryGemini = m_askingGemini;
+        m_askingGemini = false;
+        const bool canGoBack = m_retryGemini && !m_firstLookup.isEmpty();
+        m[QStringLiteral("failed")] = true;
+        m[QStringLiteral("failTitle")] = timedOut ? (m_retryGemini ? tr("Gemini didn't answer in time.") : tr("No answer in time."))
+                                                  : tr("Gemini couldn't answer.");
+        m[QStringLiteral("nothing")] = (timedOut ? tr("Google may be busy right now.") : why) + QLatin1Char('\n') +
+                                       (canGoBack ? tr("Try again, or go back to the answer that was there before.") : tr("Try again in a moment."));
+        m[QStringLiteral("canGoBack")] = canGoBack;
+        m_lookup = m;
+        emit lookupChanged();
+        return;
+    }
     if (r.isEmpty()) {
         QString text = why.isEmpty() ? tr("No translation engine is set up yet.") : why;
         if (explaining)
@@ -2427,6 +2522,8 @@ QVariantList MobileApp::words() const
             return a.start < b.start;
         };
     else if (base == QLatin1String("lookups")) before = [](const W& a, const W& b) { return a.lookups > b.lookups; };
+    // "recent-oldest": the ones not looked up for longest first ("recent" is the word log's own order).
+    else if (key == QLatin1String("recent-oldest")) before = [](const W& a, const W& b) { return a.lastSeen > b.lastSeen; };
     else if (key == QLatin1String("starred")) before = [](const W& a, const W& b) { return a.starred && !b.starred; };
     // (No Next Review order since practice stopped rating cards, as on the desktop: a saved one lists by Recently
     // Looked Up.)
@@ -2446,6 +2543,8 @@ QVariantList MobileApp::words() const
                            {QStringLiteral("page"), w.pageLabel},
                            {QStringLiteral("starred"), w.starred},
                            {QStringLiteral("lookups"), w.lookups},
+                           // The day it was last looked up (the owner's request, 2026-12-16), in the phone's short form.
+                           {QStringLiteral("lookedUp"), w.lastSeen.isValid() ? QLocale().toString(w.lastSeen.toLocalTime().date(), QLocale::ShortFormat) : QString()},
                            {QStringLiteral("alternatives"), w.alternatives},
                            {QStringLiteral("needsMeaning"), w.translation.isEmpty()},
                            // The other places (and books) it was looked up in: "+N ▾" after its book and page.
@@ -2907,7 +3006,7 @@ core::WordLog::Filter practiceFilter(const Settings& s, int bookId = 0, bool sta
 {
     core::WordLog::Filter f;
     f.directions = s.practiceDirections.isEmpty() ? QStringList{QStringLiteral("recognize")} : s.practiceDirections;
-    f.passages = s.practicePassages;
+    f.passages = true;   // saved passages are always practised (the owner's choice, 2026-12-16)
     f.bookId = bookId;
     f.starredOnly = starredOnly;
     return f;
@@ -2956,6 +3055,26 @@ QVariantMap MobileApp::practice() const
     m[QStringLiteral("starredOnly")] = m_practiceStarred;
     m[QStringLiteral("typed")] = m_settings.practiceTyped;
     m[QStringLiteral("words")] = m_words->count();
+    // The language most of the words are in, by name ("Spanish"), for Show First (as the desktop's): worked out again
+    // only when the number of words changes.
+    if (m_practiceLanguageFor != m_words->count()) {
+        m_practiceLanguageFor = m_words->count();
+        QHash<QString, int> n;
+        for (const core::WordEntry& w : m_words->words()) ++n[w.language];
+        QString best;
+        int most = 0;
+        for (const bool skipOwn : {true, false}) {
+            for (auto it = n.cbegin(); it != n.cend(); ++it)
+                if (it.value() > most && !it.key().isEmpty() && it.key() != QLatin1String("und") &&
+                    !(skipOwn && it.key() == core::languages::readerLanguage())) {
+                    most = it.value();
+                    best = it.key();
+                }
+            if (!best.isEmpty()) break;
+        }
+        m_practiceLanguageName = best.isEmpty() ? QString() : core::languages::displayTitle(best);
+    }
+    m[QStringLiteral("languageName")] = m_practiceLanguageName;
     m[QStringLiteral("summary")] = m_practiceSummary;
     const bool active = m_session && m_session->isActive();
     m[QStringLiteral("active")] = active;
@@ -2969,6 +3088,7 @@ QVariantMap MobileApp::practice() const
                                          c.accent.blueF() * 0.22 + c.surface.blueF() * 0.78);
     const core::practice::CardFace f = core::practice::cardFace(w, d, m_settings.practiceSentenceFront, false, c.muted, {c.accent, tint});
     m[QStringLiteral("wordId")] = w.id;
+    m[QStringLiteral("language")] = w.language.isEmpty() ? QStringLiteral("es") : w.language;   // its voice (the card's settings)
     m[QStringLiteral("direction")] = directionName(d, w.language);
     m[QStringLiteral("front")] = f.front;
     m[QStringLiteral("frontDetail")] = f.frontDetail;
@@ -2991,6 +3111,24 @@ QVariantMap MobileApp::practice() const
 }
 
 void MobileApp::refreshPractice() { emit practiceChanged(); }
+
+void MobileApp::readCardAloud()
+{
+    // Read Words Aloud on the Cards (the owner's request, 2026-12-16: "the flashcards should read the spanish word
+    // aloud automatically with a toggle to turn it off just like while reading"): the card's word in the book's
+    // language, once a card, as its side shows (the front when the book's language shows first, else the back).
+    if (!m_session || !m_session->isActive() || m_practiceAtMenu) {
+        if (!m_session || !m_session->isActive()) m_readAloudKey.clear();
+        return;
+    }
+    const core::WordEntry& w = m_session->word();
+    const QString d = m_session->card().direction;
+    const QString key = QString::number(w.id) + QLatin1Char('|') + d;
+    if (key == m_readAloudKey) return;
+    if (d != QLatin1String("recognize") && !m_revealed) return;   // its word is on the back: when the card is turned
+    m_readAloudKey = key;
+    if (m_settings.readCardsAloud) speak(w.text, w.language.isEmpty() ? QStringLiteral("es") : w.language);
+}
 
 void MobileApp::setPracticeOrder(const QString& order)
 {
@@ -3429,6 +3567,9 @@ QVariantMap MobileApp::options() const
             {QStringLiteral("speechRate"), s.speechRatePct},
             {QStringLiteral("speechVolume"), s.speechVolumePct},
             {QStringLiteral("readWordsAloud"), s.readWordsAloud},
+            {QStringLiteral("readCardsAloud"), s.readCardsAloud},
+            {QStringLiteral("practiceCardOrder"), s.practiceCardOrder},
+            {QStringLiteral("practiceCardsFolded"), s.practiceCardsFolded},
             {QStringLiteral("useLmStudio"), s.useLmStudio},
             {QStringLiteral("translationOrder"), [&s] {
                  QStringList o = s.translationOrderOrDefault();
@@ -3590,7 +3731,7 @@ void MobileApp::setOption(const QString& key, const QVariant& value)
         return;
     } else if (key == QLatin1String("wordListSort")) {
         static const QStringList keys{"recent", "newest", "oldest", "az", "za", "meaning", "meaning-za", "book", "book-reverse",
-                                      "lookups", "lookups-least", "starred", "review", "review-latest"};
+                                      "lookups", "lookups-least", "starred", "review", "review-latest", "recent-oldest"};
         if (!keys.contains(value.toString())) return;
         s.wordListSort = value.toString();
         saveSettings();
@@ -3639,6 +3780,13 @@ void MobileApp::setOption(const QString& key, const QVariant& value)
         QStringList d = value.toStringList();
         d.removeAll(QString());
         s.practiceDirections = d.isEmpty() ? QStringList{QStringLiteral("recognize")} : d;
+    } else if (key == QLatin1String("readCardsAloud")) s.readCardsAloud = value.toBool();
+    else if (key == QLatin1String("practiceCardOrder") || key == QLatin1String("practiceCardsFolded")) {
+        // Practice's sections: their order as dragged, and the ones folded.
+        QStringList ids;
+        for (const QString& id : value.toStringList())
+            if (QStringList{"what", "cards", "advanced"}.contains(id) && !ids.contains(id)) ids << id;
+        (key == QLatin1String("practiceCardOrder") ? s.practiceCardOrder : s.practiceCardsFolded) = ids;
     } else return;
     saveSettings();
     applyTranslationSettings();
