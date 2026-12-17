@@ -269,6 +269,7 @@ MobileApp::MobileApp(const QString& dataFolder, QObject* parent) : QObject(paren
     m_settings.look.marginPx = 20;
     m_settings.look.lineSpacingPct = 150;
     m_settings.theme = QStringLiteral("paper");
+    m_settings.lockPageWhilePracticing = true;   // the page under the practice doesn't turn (Settings.h)
     m_settings.load(QDir(m_folder).filePath(QStringLiteral("settings.json")));
     // The first touch app had three themes of its own; "night" is Midnight now.
     if (m_settings.theme == QLatin1String("night")) m_settings.theme = QStringLiteral("midnight");
@@ -2073,6 +2074,11 @@ void MobileApp::savePosition()
     m_savedAt = s.position;
     s.read = m_turnsHere >= kTurnsToRead;   // a place only jumped to stays on this phone
     s.cfi = m_engine->cfiFor(s.position);
+    // The screen it is on: this phone opens its own place there again (SavedPosition::screen).
+    if (m_screenStart.spine == s.position.spine && m_screenStart < s.position) {
+        s.screen = m_screenStart;
+        s.screenCfi = m_engine->cfiFor(m_screenStart);
+    }
     if (const auto ix = m_engine->index()) {
         s.progress = ix->fraction(s.position);
         s.pageLabel = ix->pageLabel(s.position);
@@ -3396,6 +3402,7 @@ QVariantMap MobileApp::options() const
             {QStringLiteral("practiceTyped"), s.practiceTyped},
             {QStringLiteral("tapSelectsWord"), s.tapSelectsWord},
             {QStringLiteral("askBookmarkOnClose"), s.askBookmarkOnClose},
+            {QStringLiteral("lockPageWhilePracticing"), s.lockPageWhilePracticing},
             {QStringLiteral("lookupSheetPct"), s.lookupSheetPct},
             {QStringLiteral("cardSheetPct"), s.cardSheetPct},
             {QStringLiteral("practiceDockPct"), s.practiceDockPct},
@@ -3617,6 +3624,7 @@ void MobileApp::setOption(const QString& key, const QVariant& value)
     else if (key == QLatin1String("practiceTyped")) s.practiceTyped = value.toBool();
     else if (key == QLatin1String("tapSelectsWord")) s.tapSelectsWord = value.toBool();
     else if (key == QLatin1String("askBookmarkOnClose")) s.askBookmarkOnClose = value.toBool();
+    else if (key == QLatin1String("lockPageWhilePracticing")) s.lockPageWhilePracticing = value.toBool();
     else if (key == QLatin1String("lookupSheetPct")) s.lookupSheetPct = value.toInt() <= 0 ? 0 : qBound(20, value.toInt(), 92);
     else if (key == QLatin1String("cardSheetPct")) s.cardSheetPct = value.toInt() <= 0 ? 0 : qBound(20, value.toInt(), 92);
     else if (key == QLatin1String("practiceDockPct")) s.practiceDockPct = qBound(20, value.toInt(), 85);

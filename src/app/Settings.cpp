@@ -64,6 +64,7 @@ void fields(Settings& s, F&& f)
     f("page_turn_arrows", s.pageTurnArrows);
     f("translate_on_select", s.translateOnSelect);
     f("ask_bookmark_on_close", s.askBookmarkOnClose);
+    f("lock_page_while_practicing", s.lockPageWhilePracticing);
     f("offline_books", s.offlineBooks);
     f("page_directions", s.pageDirections);
     f("use_gemini", s.useGemini);

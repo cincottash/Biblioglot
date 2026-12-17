@@ -104,6 +104,12 @@ struct Settings {
     // Leaving a book on a page nothing was done on, and without a bookmark: Leave a Bookmark on This Page? is asked
     // (the owner's request, 2026-12-13). Off: never asked.
     bool askBookmarkOnClose = true;
+    // Practice open beside the book (the desktop's panel, the phone's practice under the page): the book's page doesn't
+    // turn (the owner's request, 2026-12-16: "the book should have an option to lock the page while the practice menu
+    // is open"). Jumps (Contents, a link, Show in Book) still move it. Off by default on the desktop, where the panel is
+    // made for reading beside it (This Page's words); the phone turns it on before loading its settings (MobileApp),
+    // as its pages were locked there since 2026-12-16 ("block the book while any practice tab is open").
+    bool lockPageWhilePracticing = false;
     // Gemini is the only engine that sends text over the internet: Use Gemini off keeps every book offline. The old
     // "offline_only" switch did the same and was merged into it on 2026-11-23 (a saved one turns Gemini off).
     QStringList offlineBooks;         // book ids kept offline (Gemini isn't asked about them)

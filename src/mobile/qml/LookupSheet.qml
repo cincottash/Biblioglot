@@ -172,7 +172,7 @@ Drawer {
                     id: voVolume
                     objectName: "lookupVoiceVolume"
                     Layout.fillWidth: true
-                    from: 0; to: 100; stepSize: 5
+                    from: 0; to: 100; stepSize: 1
                     value: sheet.app && sheet.app.options.speechVolume !== undefined ? sheet.app.options.speechVolume : 100
                     onMoved: sheet.app.setOption("speechVolume", Math.round(value))
                 }

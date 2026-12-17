@@ -17,7 +17,7 @@ namespace core {
 
 namespace {
 
-constexpr int kSchemaVersion = 21;
+constexpr int kSchemaVersion = 22;
 
 QString nowIso() { return QDateTime::currentDateTimeUtc().toString(Qt::ISODate); }
 
@@ -309,6 +309,13 @@ bool Library::open(const QString& databaseFile, QString* error)
         if (q.exec(QStringLiteral("PRAGMA table_info(words)")))
             while (q.next()) has = has || q.value(1).toString() == QLatin1String("context_checked");
         if (!has && !run("ALTER TABLE words ADD COLUMN context_checked TEXT")) return false;
+    }
+    if (version < 22) {
+        // Where this device's screen began when its place was read (SavedPosition::screen): this device only, never
+        // synced.
+        if (!run("CREATE TABLE IF NOT EXISTS positions_screen (book_id INTEGER PRIMARY KEY REFERENCES books(id) ON DELETE CASCADE,"
+                 " spine INTEGER NOT NULL, offset INTEGER NOT NULL, cfi TEXT)"))
+            return false;
     }
     if (version < kSchemaVersion) {
         q.exec(QStringLiteral("PRAGMA user_version=%1").arg(kSchemaVersion));
@@ -634,6 +641,18 @@ void Library::savePosition(int bookId, const SavedPosition& pos)
     q.addBindValue(nowIso());
     q.addBindValue(pos.pageLabel);
     q.addBindValue(pos.pageCount);
+    q.exec();
+    // The screen it was read on, when the place is further down it.
+    if (pos.screen.spine == pos.position.spine && pos.screen < pos.position) {
+        q.prepare(QStringLiteral("INSERT OR REPLACE INTO positions_screen (book_id, spine, offset, cfi) VALUES (?,?,?,?)"));
+        q.addBindValue(bookId);
+        q.addBindValue(pos.screen.spine);
+        q.addBindValue(pos.screen.offset);
+        q.addBindValue(pos.screenCfi);
+    } else {
+        q.prepare(QStringLiteral("DELETE FROM positions_screen WHERE book_id=?"));
+        q.addBindValue(bookId);
+    }
     q.exec();
 }
 

@@ -1602,6 +1602,27 @@ PlaceChoice placeToOpen(const Library* library, int bookId)
         jumpTime = q.value(6).toString();
         hasJump = true;
     }
+    // The screen this device read its place on, when the place is further down it (a word looked up or marked there):
+    // this device opens its own place on that screen (SavedPosition::screen). Within a screen's reach of it only.
+    Position ownScreen{-1, 0};
+    QString ownScreenCfi;
+    if (hasRead) {
+        q.prepare(QStringLiteral("SELECT spine, offset, COALESCE(cfi, '') FROM positions_screen WHERE book_id=?"));
+        q.addBindValue(bookId);
+        if (q.exec() && q.next()) {
+            const Position s{q.value(0).toInt(), q.value(1).toInt()};
+            if (s.spine == ownRead.position.spine && s < ownRead.position && ownRead.position.offset - s.offset <= 20000) {
+                ownScreen = s;
+                ownScreenCfi = q.value(2).toString();
+            }
+        }
+    }
+    auto onOwnScreen = [&](SavedPosition p) {
+        if (ownScreen.spine < 0) return p;
+        p.position = ownScreen;
+        p.cfi = ownScreenCfi;
+        return p;
+    };
     // The place is the furthest one read anywhere, whenever it was read: it never goes backwards (the owner's rule,
     // 2026-12-13: read to page 10, then page 5 marked up again, "it should still say that page 10 is my most recent
     // page"; before, a place another device read earlier than this device's last reading didn't count).
@@ -1644,7 +1665,9 @@ PlaceChoice placeToOpen(const Library* library, int bookId)
     bool readHere = hasRead || hasFurthest;
     SavedPosition bestRead = hasFurthest ? furthest : ownRead;
     bool bestIsNews = hasFurthest && furthestWhen > lastTime;
+    bool bestIsOwn = hasRead && !hasFurthest;
     if (hasMarked && (!readHere || bestRead.position < marked.position)) {
+        bestIsOwn = false;
         // (When it is on the same screen as the place, the book opens on that screen either way.)
         if (hasRead && !hasFurthest) marked.pageCount = ownRead.pageCount;
         bestRead = marked;
@@ -1655,12 +1678,20 @@ PlaceChoice placeToOpen(const Library* library, int bookId)
     }
 
     if (hasJump) {
+        // Gone back to a page of the screen this device's place was read on (the place a word further down it): that
+        // screen, where the reading was (the owner's report, 2026-12-16: Back to the page read, and the next start went
+        // ahead again).
+        if (bestIsOwn && ownScreen.spine >= 0 && !(jump.position < ownScreen) && !(bestRead.position < jump.position)) {
+            c.found = true;
+            c.open = onOwnScreen(bestRead);
+            return c;
+        }
         // This device was last at a page it only went to (jumped to, or read again behind the place read).
         // Behind the place read, or another device has read on since: the place read opens (never backwards), with
         // Back to that page.
         if (readHere && (jump.position < bestRead.position || bestIsNews)) {
             c.found = true;
-            c.open = bestRead;
+            c.open = bestIsOwn ? onOwnScreen(bestRead) : bestRead;
             c.openDevice = hasFurthest ? furthestDevice : QString();
             c.news = bestIsNews;
             if (differs(bestRead, jump)) {
@@ -1674,19 +1705,19 @@ PlaceChoice placeToOpen(const Library* library, int bookId)
         c.open = jump;
         if (readHere && differs(bestRead, jump)) {
             c.hasBack = true;
-            c.back = bestRead;
+            c.back = bestIsOwn ? onOwnScreen(bestRead) : bestRead;
         }
         return c;
     }
     if (!readHere) return c;   // no place anywhere: the book's start
     c.found = true;
-    c.open = bestRead;
+    c.open = bestIsOwn ? onOwnScreen(bestRead) : bestRead;
     c.openDevice = hasFurthest ? furthestDevice : QString();
     c.news = bestIsNews;
     // Another device's place (or the last mark) opens: this device's own is offered as Back to Page …
     if (hasRead && differs(ownRead, bestRead)) {
         c.hasBack = true;
-        c.back = ownRead;
+        c.back = onOwnScreen(ownRead);
     }
     return c;
 }

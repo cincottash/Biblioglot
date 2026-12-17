@@ -225,6 +225,10 @@ public:
     void setPracticeMaximized(bool on);
     bool practiceMaximized() const { return m_practiceMaximized; }
     bool practiceVisible() const;
+    // Lock the Page While Practicing on and the practice panel open: page turns (wheel, keys, clicks, Next Page) do
+    // nothing but show lockChip(); jumps still move the book.
+    bool pageLocked() const;
+    QPushButton* lockChip() const { return m_lockChip; }
     void setPracticeVisible(bool on);
     // The practice panel back to its usual width (View > Default Practice Panel Width, or its edge double-clicked).
     void resetPracticeWidth();
@@ -389,6 +393,8 @@ private:
     FooterBar* m_footer;
     QPushButton* m_backChip;
     QPushButton* m_syncChip = nullptr;
+    QPushButton* m_lockChip = nullptr;
+    QTimer m_lockChipTimer;
     class QGraphicsOpacityEffect* m_syncChipOpacity = nullptr;
     class QPropertyAnimation* m_syncChipFade = nullptr;
     QString m_syncOffered;   // the place offered last (its page), not offered again

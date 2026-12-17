@@ -50,6 +50,12 @@ struct SavedPosition {
     // Reached by reading (pages turned there), not only jumped to. Only a place read goes to the other devices: a book
     // opened at a random page by accident moves nobody (the owner's request, 2026-11-29).
     bool read = true;
+    // Where this device's screen began when the place was saved (the place itself can be further down it: a word
+    // looked up or marked there, ReaderView::readHere). This device opens its own place there, on the screen that was
+    // being read, not on one laid out from that word (the owner's report, 2026-12-16: the computer "keeps opening a
+    // few pages ahead of where I actually was"). Kept on this device only.
+    Position screen{-1, 0};
+    QString screenCfi;
 };
 
 class Library {

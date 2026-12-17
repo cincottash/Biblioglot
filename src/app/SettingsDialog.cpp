@@ -236,6 +236,7 @@ void SettingsDialog::reject()
         Settings& s = m_settings;
         s.translateOnSelect = b.translateOnSelect;
         s.askBookmarkOnClose = b.askBookmarkOnClose;
+        s.lockPageWhilePracticing = b.lockPageWhilePracticing;
         s.practiceHighlights = b.practiceHighlights;
         s.practiceLookups = b.practiceLookups;
         s.defineInContext = b.defineInContext;
@@ -636,6 +637,15 @@ QWidget* SettingsDialog::buildTranslationTab()
         m_settings.askBookmarkOnClose = on;
         emit translationChanged();   // the settings file is saved with these switches
     });
+    m_lockPage = new QCheckBox(tr("Lock the Page While Practicing"));
+    m_lockPage->setToolTip(tr("While Practice, the Word List or Translate is open beside the book, its page doesn't turn. "
+                              "Contents, links and Show in Book still move it."));
+    m_lockPage->setProperty("testId", "lockPageWhilePracticing");
+    whileLay->addWidget(m_lockPage);
+    connect(m_lockPage, &QCheckBox::toggled, this, [this](bool on) {
+        m_settings.lockPageWhilePracticing = on;
+        emit translationChanged();
+    });
     m_wordListBox = new QWidget;
     auto* wordsLay = new QVBoxLayout(m_wordListBox);
     wordsLay->setContentsMargins(0, 0, 0, 0);
@@ -749,8 +759,9 @@ void SettingsDialog::refreshTranslation()
     m_useLm->setChecked(m_settings.useLmStudio);
     m_auto->setChecked(m_settings.translateOnSelect);
     {
-        const QSignalBlocker b(m_askBookmark);
+        const QSignalBlocker b(m_askBookmark), b2(m_lockPage);
         m_askBookmark->setChecked(m_settings.askBookmarkOnClose);
+        m_lockPage->setChecked(m_settings.lockPageWhilePracticing);
     }
     refreshOfflineBooks();
     m_model->setCurrentText(m_settings.geminiModel.isEmpty() ? QString::fromLatin1(core::GeminiProvider::kDefaultModel) : m_settings.geminiModel);
@@ -2077,6 +2088,7 @@ QWidget* SettingsDialog::buildAudioTab()
     };
     slider(0, tr("Speed"), -100, 100, "speechRate", m_rate, m_rateLabel);
     slider(1, tr("Volume"), 0, 100, "speechVolume", m_volume, m_volumeLabel);
+    m_volume->setSingleStep(1);   // a step of 1 % (the owner's request, 2026-12-16; it was 10)
     m_rate->setToolTip(tr("How fast words and passages are read. Normal is the voice's own speed."));
     m_volume->setToolTip(tr("How loud Biblioglot reads, next to the computer's own volume."));
     grid->setColumnStretch(1, 1);
@@ -2145,7 +2157,7 @@ void SettingsDialog::setSpeechRate(int pct)
 
 void SettingsDialog::setSpeechVolume(int pct)
 {
-    pct = qBound(0, int(std::lround(pct / 10.0)) * 10, 100);
+    pct = qBound(0, pct, 100);
     if (pct == m_settings.speechVolumePct && m_volume->value() == pct) return;
     m_settings.speechVolumePct = pct;
     fillAudio();

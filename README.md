@@ -165,9 +165,9 @@ Each section below has a short summary; click **More…** under it for the detai
 - **A word you translate is read aloud** as its answer comes (up to four words; passages aren't), unless you turn
   off **Read Words Aloud When Translated**: in the translation's own settings (the button beside the speaker, with the
   speed and the volume) or in **Settings ▸ Audio…**.
-- **Look up a word inside an entry:** in a dictionary card, double-click a word of the definition (or right-click it
-  ▸ **Look Up**; on the phone, tap it) and the card shows that word's entry, with **‹ Back to …** to return. Handy for
-  learning to read the Spanish definitions themselves.
+- **Look up a word inside an entry:** in a dictionary card, right-click a word of the definition ▸ **Look Up** (a
+  double-click selects a word, as on the page; on the phone, tap it) and the card shows that word's entry, with
+  **‹ Back to …** to return. Handy for learning to read the Spanish definitions themselves.
 - **Hear Pronunciation** and Read Aloud use the computer's own voices. **Settings ▸ Audio…** sets the speed, the
   volume and a voice for each language, with **Play Sample** to hear it. Windows: add a voice for the book's
   language (free) in Settings ▸ Time & Language ▸ Speech; the pop-up says when one is missing. Linux:
@@ -192,7 +192,8 @@ Each section below has a short summary; click **More…** under it for the detai
   workspace beside the page, the way Kindle shows its notes beside the book. It has the flashcards, **Translate**
   (type or paste, and the translation appears as you type, with its own choice of engine) and the
   **Word List** of **This Page** (the words you looked up or highlighted on the pages showing), this book or all
-  books, with their meanings. It stays open as you turn pages, and new words show in it at once. Drag its edge by
+  books, with their meanings. It stays open as you turn pages, and new words show in it at once (or, with **Lock
+  the Page While Practicing** in **Settings ▸ Reading**, the page stays put while it is open). Drag its edge by
   the page to make it wider; the button with the arrow at its top moves it to the page's other side (on the phone,
   above the book or on its left). **Maximize** at its top right spreads it over the page; the same button, now
   **Restore**, puts it back.
@@ -360,7 +361,8 @@ in closed testing on Google Play.
 - **Practice under the book:** flashcards, the Word List and Translate share the screen with the page; drag the edge
   between them to give either one more room, drag or flick it all the way up for the whole screen (and down again for
   the page), or move them above the book (on its left when the phone is on its side). While any of the three is open
-  there, a swipe doesn't turn the book's page (a tap still selects a word).
+  there, a swipe doesn't turn the book's page (a tap still selects a word); **Lock the Page While Practicing** in
+  Settings turns that off.
 - **Statistics:** the same cards as on the computer; hold one to move it, tap it to open it.
 - **Back** goes back a screen; pull down in the library to refresh and sync.
 

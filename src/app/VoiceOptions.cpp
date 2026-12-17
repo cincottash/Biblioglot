@@ -52,6 +52,7 @@ VoiceOptions::VoiceOptions(Settings& settings, std::function<QList<Voice>()> voi
     };
     slider(0, tr("Speed"), -100, 100, "voSpeed", m_rate, m_rateLabel);
     slider(1, tr("Volume"), 0, 100, "voVolume", m_volume, m_volumeLabel);
+    m_volume->setSingleStep(1);   // a step of 1 % (the owner's request, 2026-12-16; it was 10)
     m_voiceLabel = new QLabel(tr("Voice"));
     m_voiceLabel->setObjectName(QStringLiteral("Muted"));
     grid->addWidget(m_voiceLabel, 2, 0);
@@ -80,7 +81,7 @@ VoiceOptions::VoiceOptions(Settings& settings, std::function<QList<Voice>()> voi
         emit changed();
     });
     connect(m_volume, &QSlider::valueChanged, this, [this](int v) {
-        const int pct = qBound(0, int(std::lround(v / 10.0)) * 10, 100);
+        const int pct = qBound(0, v, 100);
         if (pct == m_settings.speechVolumePct) return;
         m_settings.speechVolumePct = pct;
         m_volumeLabel->setText(QStringLiteral("%1%").arg(pct));

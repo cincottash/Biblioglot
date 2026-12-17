@@ -337,6 +337,24 @@ ReaderView::ReaderView(core::BookEngine* engine, core::Library* library, Setting
         if (m_syncTarget.spine >= 0) jumpTo(m_syncTarget);
         m_pages->setFocus();
     });
+    // A turn tried while the page is locked (Lock the Page While Practicing): why nothing moved, and Unlock.
+    m_lockChip = new QPushButton(m_pages);
+    m_lockChip->setObjectName(QStringLiteral("Chip"));
+    m_lockChip->setCursor(Qt::PointingHandCursor);
+    m_lockChip->setFocusPolicy(Qt::NoFocus);
+    m_lockChip->setProperty("testId", "lockChip");
+    m_lockChip->setText(tr("Page Locked While Practicing · Unlock"));
+    m_lockChip->setToolTip(tr("Turns Lock the Page While Practicing off (Settings > Reading)"));
+    m_lockChip->hide();
+    m_lockChipTimer.setSingleShot(true);
+    m_lockChipTimer.setInterval(2500);
+    connect(&m_lockChipTimer, &QTimer::timeout, m_lockChip, &QWidget::hide);
+    connect(m_lockChip, &QPushButton::clicked, this, [this] {
+        m_lockChip->hide();
+        m_settings.lockPageWhilePracticing = false;
+        emit appearanceChanged();   // the settings file is saved
+        m_pages->setFocus();
+    });
     m_note = new NotePopup(m_pages);
     m_translate = new TranslationPopup(m_pages);
     connect(m_translate, &TranslationPopup::settingsRequested, this, [this] {
@@ -445,11 +463,21 @@ ReaderView::ReaderView(core::BookEngine* engine, core::Library* library, Setting
     m_pages->setTurnGuard([this, closedAt] {
         if (closedAt->isValid() && closedAt->elapsed() < 400) return true;
         const bool up = (m_translate && m_translate->isVisible()) || (m_dictCard && m_dictCard->isVisible());
-        if (!up) return false;
-        m_translate->hide();
-        m_dictCard->hide();
-        closedAt->start();
-        return true;
+        if (up) {
+            m_translate->hide();
+            m_dictCard->hide();
+            closedAt->start();
+            return true;
+        }
+        if (pageLocked()) {
+            m_lockChip->adjustSize();
+            m_lockChip->move((m_pages->width() - m_lockChip->width()) / 2, 8);
+            m_lockChip->show();
+            m_lockChip->raise();
+            m_lockChipTimer.start();
+            return true;
+        }
+        return false;
     });
     connect(m_pages, &PageView::marginsRequested, this, [this](int steps) { stepMargins(steps * 16); });
     connect(m_panel, &AppearancePanel::themesRequested, this, [this] {
@@ -990,6 +1018,11 @@ void ReaderView::savePosition()
     s.read = m_turnsHere >= kTurnsToRead;   // a place only jumped to stays on this computer
     m_savedAt = s.position;
     s.cfi = m_engine->cfiFor(s.position);
+    // The screen it is on: this computer opens its own place there again (SavedPosition::screen).
+    if (a < s.position) {
+        s.screen = a;
+        s.screenCfi = m_engine->cfiFor(a);
+    }
     const auto ix = m_engine->index();
     s.progress = ix ? ix->fraction(s.position) : 0;
     if (ix) {
@@ -2500,6 +2533,8 @@ void ReaderView::resetPracticeWidth()
 }
 
 bool ReaderView::practiceVisible() const { return m_practicePanel->isVisible(); }
+
+bool ReaderView::pageLocked() const { return m_settings.lockPageWhilePracticing && practiceVisible(); }
 
 void ReaderView::setPracticeVisible(bool on)
 {
