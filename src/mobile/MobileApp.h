@@ -296,7 +296,7 @@ public:
     Q_INVOKABLE bool wouldAskToLeaveBookmark() const;
     Q_INVOKABLE QString leaveBookmarkText() const;
     Q_INVOKABLE void leaveBookmark();
-    // Set Place Here (the owner's request, 2026-12-17; as on the desktop, ReaderView::setPlaceHere): the screen
+    // Set My Place Here (the owner's request, 2026-12-17; as on the desktop, ReaderView::setPlaceHere): the screen
     // shown is the place in the book from now on, here and on the other devices, also when it is behind the furthest
     // place read. placeQuestion: what it would do: "back" true when the place moves back (the reader screen asks
     // first, the owner's choice), with the pages "from" and "to" and the question's "text".

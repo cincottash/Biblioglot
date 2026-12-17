@@ -318,7 +318,7 @@ bool Library::open(const QString& databaseFile, QString* error)
             return false;
     }
     if (version < 23) {
-        // Set Place Here (the owner's request, 2026-12-17): when the place in the book was set by hand (a change
+        // Set My Place Here (the owner's request, 2026-12-17): when the place in the book was set by hand (a change
         // time, Sync's format). Every place read before it is forgotten, here and on the other devices, and marks made
         // before it don't move the place on. Empty or NULL: never.
         bool has = false;

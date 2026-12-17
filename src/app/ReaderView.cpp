@@ -1047,13 +1047,13 @@ void ReaderView::savePosition()
 QMessageBox* ReaderView::setPlaceQuestion(const QString& from, const QString& to)
 {
     auto* box = new QMessageBox(this);
-    box->setWindowTitle(tr("Set Place Here"));
+    box->setWindowTitle(tr("Set My Place Here"));
     box->setIcon(QMessageBox::Question);
-    box->setText(tr("Set Place Here?"));
+    box->setText(tr("Set My Place Here?"));
     box->setInformativeText(from.isEmpty() || to.isEmpty()
                                 ? tr("The place in this book is further on now. It moves back to this page, on your other devices too.")
                                 : tr("The place in this book is page %1 now. It moves back to page %2, on your other devices too.").arg(from, to));
-    QPushButton* set = box->addButton(tr("Set Place"), QMessageBox::AcceptRole);
+    QPushButton* set = box->addButton(tr("Set My Place"), QMessageBox::AcceptRole);
     set->setProperty("testId", "setPlaceYes");
     QPushButton* cancel = box->addButton(tr("Cancel"), QMessageBox::RejectRole);
     cancel->setProperty("testId", "setPlaceNo");
@@ -2075,7 +2075,7 @@ QMenu* ReaderView::buildSelectionMenu()
         mark->setProperty("testId", "menuBookmarkWord");
         mark->setToolTip(tr("A bookmark on this word, not the whole page"));
         // The place in the book, set by hand at this word (also behind the furthest place read).
-        QAction* place = menu->addAction(tr("Set Place Here"), this, [this] { setPlaceHere(true); });
+        QAction* place = menu->addAction(tr("Set My Place Here"), this, [this] { setPlaceHere(true); });
         place->setProperty("testId", "menuSetPlace");
         place->setToolTip(tr("This book opens at this word from now on, on your other devices too"));
     }

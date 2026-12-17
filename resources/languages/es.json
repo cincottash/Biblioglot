@@ -1958,9 +1958,9 @@
  "The session again from its first card": "La sesión de nuevo desde su primera tarjeta",
  "The session again with the starred cards only": "La sesión de nuevo solo con las tarjetas con estrella",
  "The size of the card's text": "El tamaño del texto de la tarjeta",
- "Set Place Here": "Fijar el punto aquí",
- "Set Place Here?": "¿Fijar el punto aquí?",
- "Set Place": "Fijar el punto",
+ "Set My Place Here": "Fijar mi punto aquí",
+ "Set My Place Here?": "¿Fijar mi punto aquí?",
+ "Set My Place": "Fijar mi punto",
  "The place in this book is further on now. It moves back to this page, on your other devices too.": "El punto de lectura de este libro está ahora más adelante. Vuelve atrás a esta página, también en tus otros dispositivos.",
  "The place in this book is page %1 now. It moves back to page %2, on your other devices too.": "El punto de lectura de este libro está ahora en la página %1. Vuelve atrás a la página %2, también en tus otros dispositivos.",
  "This book opens at this word from now on, on your other devices too": "Este libro se abre en esta palabra a partir de ahora, también en tus otros dispositivos",
@@ -1970,5 +1970,5 @@
  "Place Set: Page %1": "Punto fijado: página %1",
  "Place set here.": "Punto fijado aquí.",
  "Place set: page %1.": "Punto fijado: página %1.",
- "Set Place Here (the menu's bottom bar) makes the page shown the place the book opens at, on your other devices too, also when you have read further; moving the place back is asked first.": "Fijar el punto aquí (en la barra inferior del menú) hace que la página mostrada sea el punto donde se abre el libro, también en tus otros dispositivos y aunque hayas leído más adelante; antes de mover el punto hacia atrás se pregunta."
+ "Set My Place Here (the menu's bottom bar) makes the page shown the place the book opens at, on your other devices too, also when you have read further; moving the place back is asked first.": "Fijar mi punto aquí (en la barra inferior del menú) hace que la página mostrada sea el punto donde se abre el libro, también en tus otros dispositivos y aunque hayas leído más adelante; antes de mover el punto hacia atrás se pregunta."
 }

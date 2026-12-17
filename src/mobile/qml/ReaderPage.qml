@@ -547,7 +547,7 @@ Page {
                 Layout.fillWidth: true
                 flat: true
                 font.pixelSize: reader.theme.small
-                text: qsTr("Set Place Here")
+                text: qsTr("Set My Place Here")
                 onClicked: {
                     const q = reader.app.placeQuestion()
                     if (q.back) {
@@ -567,7 +567,7 @@ Page {
         anchors.centerIn: parent
         width: Math.min(parent.width - 48, 380)
         modal: true
-        title: qsTr("Set Place Here?")
+        title: qsTr("Set My Place Here?")
         Label {
             id: setPlaceText
             objectName: "setPlaceText"
@@ -582,7 +582,7 @@ Page {
             Button { objectName: "setPlaceNo"; text: qsTr("Cancel"); flat: true; Layout.bottomMargin: 12; onClicked: setPlaceDialog.close() }
             Button {
                 objectName: "setPlaceYes"
-                text: qsTr("Set Place")
+                text: qsTr("Set My Place")
                 highlighted: true
                 Layout.rightMargin: 12
                 Layout.bottomMargin: 12

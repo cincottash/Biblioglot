@@ -150,7 +150,8 @@ public:
     void setLeaveBookmarkAnswerForTests(std::function<LeaveChoice()> answer) { m_leaveAnswerForTests = std::move(answer); }
     int leaveBookmarkQuestions() const { return m_leaveQuestions; }
     class QMessageBox* leaveBookmarkQuestion();
-    // Set Place Here (the owner's request, 2026-12-17): the page shown (or the selected word on it, from the
+    // Set My Place Here (the owner's request, 2026-12-17; "My" is the owner's exception to the no-pronouns label
+    // rule): the page shown (or the selected word on it, from the
     // right-click menu) is the place in the book from now on, here and on the other devices, also when it is behind
     // the furthest place read (Library::setPlaceHere). Moving the place back is asked first (the owner's choice: "Ask
     // only when going back"); tests answer with setPlaceAnswerForTests, and without an answer nothing is asked there

@@ -535,7 +535,7 @@ void MainWindow::buildCommands()
                               [this](const QString& t) { return m_reader->goToPageOrPercent(t); });
     }, reading);
     // The place in the book set by hand (the owner's request, 2026-12-17): the place otherwise never goes back.
-    addCommand(QStringLiteral("set-place"), tr("Set Place Here"), QKeySequence(), [this] { m_reader->setPlaceHere(); }, reading,
+    addCommand(QStringLiteral("set-place"), tr("Set My Place Here"), QKeySequence(), [this] { m_reader->setPlaceHere(); }, reading,
                tr("This book opens at this page from now on, on your other devices too, also when you have read further."));
     addCommand(QStringLiteral("back"), tr("Back"), QKeySequence(Qt::ALT | Qt::Key_Left), [this] { m_reader->goBack(); },
                [this] { return isReading() && m_reader->canGoBack(); }, tr("Return to where you were before the last jump."));

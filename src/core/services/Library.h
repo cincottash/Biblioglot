@@ -93,7 +93,7 @@ public:
     // The places read before their book was marked unread, or before its place was set by hand (setPlaceHere), from
     // any device: deleted (after a sync brings the mark).
     static void forgetPlacesBeforeUnread(QSqlDatabase& db);
-    // Set Place Here (the owner's request, 2026-12-17): `pos` is the place in the book from now on, also when it
+    // Set My Place Here (the owner's request, 2026-12-17): `pos` is the place in the book from now on, also when it
     // is behind the furthest place read or marked (which savePosition never goes back from). Every place read before,
     // on any device, is forgotten, here and (the time travels with the book, as Mark as Unread's does) on the other
     // devices at the next sync; they open at this place then. Reading on from here counts as before.

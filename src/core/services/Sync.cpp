@@ -917,7 +917,7 @@ MergeResult SyncEngine::merge(const QByteArray& file)
         } else if (action == 2) {
             // The later of the two "marked unread" times stays: a newer edit elsewhere (opened there, renamed) that
             // never heard of the mark doesn't undo it.
-            // The same for the time the place was set by hand (Set Place Here).
+            // The same for the time the place was set by hand (Set My Place Here).
             QString ownUnread, ownPlaceSet;
             {
                 QSqlQuery u(db);
@@ -988,7 +988,7 @@ MergeResult SyncEngine::merge(const QByteArray& file)
     // 4. Where each device read each book: kept per device, never over this device's own place (placeToOpen chooses).
     //    A file carries the places it knows of the other devices too ("by"), so they travel through it. A place read
     //    before the book was marked unread (on any device) isn't taken.
-    //    Nor one read before the book's place was set by hand (Set Place Here).
+    //    Nor one read before the book's place was set by hand (Set My Place Here).
     QHash<int, QString> unreadAt, placeSetAt;
     if (q.exec(QStringLiteral("SELECT id, unread_at FROM books WHERE COALESCE(unread_at, '')<>''")))
         while (q.next()) unreadAt.insert(q.value(0).toInt(), q.value(1).toString());
@@ -1667,7 +1667,7 @@ PlaceChoice placeToOpen(const Library* library, int bookId)
         }
     // The furthest highlight, note or bookmark, made on any device (they sync): read up to there at least ("I actually
     // have highlights going up to page 10, so that should be my most recent location"). Not those from before the book
-    // was marked unread, nor from before the place was set by hand (Set Place Here: the place may be behind them).
+    // was marked unread, nor from before the place was set by hand (Set My Place Here: the place may be behind them).
     SavedPosition marked;
     bool hasMarked = false;
     q.prepare(QStringLiteral("SELECT a.spine, a.sel_start, COALESCE(a.page_label, '') FROM annotations a WHERE a.book_id=? AND a.created > "
