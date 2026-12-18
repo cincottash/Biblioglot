@@ -23,7 +23,11 @@ public:
         QString name;
         QLocale locale;
     };
-    VoiceOptions(Settings& settings, std::function<QList<Voice>()> voices, QWidget* parent = nullptr);
+    // Which automatic reading its check box turns on and off: a word translated while reading (Read Words Aloud When
+    // Translated), or a flashcard's word (Read Words Aloud on the Cards; the owner's request, 2026-12-16: "make it the
+    // same UI settings as while reading for the voice stuff").
+    enum class Reads { Translated, Cards };
+    VoiceOptions(Settings& settings, std::function<QList<Voice>()> voices, QWidget* parent = nullptr, Reads reads = Reads::Translated);
     // The language whose voice is chosen here ("es"); the settings shown again.
     void setLanguage(const QString& language);
     QString language() const { return m_language; }
@@ -42,5 +46,6 @@ private:
     QLabel* m_volumeLabel;
     QLabel* m_voiceLabel;
     QComboBox* m_voice;
-    QCheckBox* m_readAloud;   // Read Words Aloud When Translated
+    QCheckBox* m_readAloud;   // Read Words Aloud When Translated, or on the Cards
+    Reads m_reads;
 };

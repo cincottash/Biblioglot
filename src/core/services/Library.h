@@ -50,6 +50,12 @@ struct SavedPosition {
     // Reached by reading (pages turned there), not only jumped to. Only a place read goes to the other devices: a book
     // opened at a random page by accident moves nobody (the owner's request, 2026-11-29).
     bool read = true;
+    // Where this device's screen began when the place was saved (the place itself can be further down it: a word
+    // looked up or marked there, ReaderView::readHere). This device opens its own place there, on the screen that was
+    // being read, not on one laid out from that word (the owner's report, 2026-12-16: the computer "keeps opening a
+    // few pages ahead of where I actually was"). Kept on this device only.
+    Position screen{-1, 0};
+    QString screenCfi;
 };
 
 class Library {
@@ -84,8 +90,14 @@ public:
     // Mark as Unread (the owner's request, 2026-12-04): not finished, never opened, every place in it forgotten (on the
     // other devices too, at the next sync). Highlights, notes, bookmarks, words and the reading time stay.
     bool markUnread(int bookId);
-    // The places read before their book was marked unread, from any device: deleted (after a sync brings the mark).
+    // The places read before their book was marked unread, or before its place was set by hand (setPlaceHere), from
+    // any device: deleted (after a sync brings the mark).
     static void forgetPlacesBeforeUnread(QSqlDatabase& db);
+    // Set My Place Here (the owner's request, 2026-12-17): `pos` is the place in the book from now on, also when it
+    // is behind the furthest place read or marked (which savePosition never goes back from). Every place read before,
+    // on any device, is forgotten, here and (the time travels with the book, as Mark as Unread's does) on the other
+    // devices at the next sync; they open at this place then. Reading on from here counts as before.
+    bool setPlaceHere(int bookId, const SavedPosition& pos);
     // Edit Details… (the owner's request, 2026-11-30): the title and author shown everywhere, kept over the file's
     // own when it is opened again, and sent to the other devices. False for an empty title.
     bool setDetails(int bookId, const QString& title, const QString& author);

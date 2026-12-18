@@ -6,6 +6,7 @@
 #include "MainWindow.h"
 #include "ThemePicker.h"
 #include "ReaderView.h"
+#include "SlowMoments.h"
 #include "Settings.h"
 #include "StartupTrace.h"
 #include "Theme.h"
@@ -313,6 +314,9 @@ int main(int argc, char* argv[])
     startupTrace("library opened");
     auto w = std::make_unique<MainWindow>(settings, &library, true);
     startupTrace("window made");
+    // The moments the window doesn't respond are recorded from here on (the owner's report of lag after a Gemini
+    // answer, 2026-12-16): names and times only, in the data folder.
+    slow::install(QDir(appdata::folder()).filePath(QStringLiteral("slow-moments.txt")));
     // Another language for the app's text (the welcome, or Settings > General > Restart Now): a new window in it, with
     // the book that was open, then the old one goes (after the new one shows, so the app never has no window).
     std::function<void(MainWindow*)> watch;

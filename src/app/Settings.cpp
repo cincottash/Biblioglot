@@ -64,6 +64,7 @@ void fields(Settings& s, F&& f)
     f("page_turn_arrows", s.pageTurnArrows);
     f("translate_on_select", s.translateOnSelect);
     f("ask_bookmark_on_close", s.askBookmarkOnClose);
+    f("lock_page_while_practicing", s.lockPageWhilePracticing);
     f("offline_books", s.offlineBooks);
     f("page_directions", s.pageDirections);
     f("use_gemini", s.useGemini);
@@ -99,6 +100,9 @@ void fields(Settings& s, F&& f)
     f("practice_typed", s.practiceTyped);
     f("practice_sentence_front", s.practiceSentenceFront);
     f("practice_passages", s.practicePassages);
+    f("read_cards_aloud", s.readCardsAloud);
+    f("practice_card_order", s.practiceCardOrder);
+    f("practice_cards_folded", s.practiceCardsFolded);
     f("practice_highlights", s.practiceHighlights);
     f("practice_lookups", s.practiceLookups);
     f("define_in_context", s.defineInContext);
@@ -237,9 +241,13 @@ bool Settings::load(const QString& path)
     {
         QStringList keep;
         for (const QString& d : practiceDirections)
-            if (QStringList{"recognize", "recall", "definition", "cloze"}.contains(d) && !keep.contains(d)) keep << d;
-        practiceDirections = keep.isEmpty() ? QStringList{QStringLiteral("recognize")} : keep;
+            // The kinds offered: Definition → Word was taken out (the owner's request, 2026-12-16), Sentence With a Gap
+            // before it (2026-12-10); a choice saved with them goes.
+            if (QStringList{"recognize", "recall"}.contains(d) && !keep.contains(d)) keep << d;
+        // One side shows first (Show First): of both saved before, the book's language.
+        practiceDirections = keep.isEmpty() || keep.size() > 1 ? QStringList{QStringLiteral("recognize")} : keep;
     }
+    practicePassages = true;   // always practised now
     while (recentThemes.size() > 4) recentThemes.removeLast();
     return true;
 }

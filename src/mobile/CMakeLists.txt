@@ -59,6 +59,7 @@ qt_add_qml_module(freereader_mobile
         qml/TranslatePane.qml
         qml/PullRefresh.qml
         qml/HighlightButton.qml
+        qml/VoiceSettings.qml
         qml/RecentlyDeletedPage.qml
     SOURCES
         BookPage.h
@@ -69,6 +70,27 @@ qt_add_qml_module(freereader_mobile
 
 target_include_directories(freereader_mobile PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(freereader_mobile PRIVATE freereader_core Qt6::Quick Qt6::QuickControls2)
+
+# The app's controls style (the owner's report, 2026-12-16: square boxes beside rounded ones): Qt's Basic controls with
+# rounded shapes; Basic for every control it doesn't name.
+qt_add_library(biblioglot_style STATIC)
+qt_add_qml_module(biblioglot_style
+    URI BiblioglotStyle
+    RESOURCE_PREFIX /qt/qml
+    VERSION 1.0
+    IMPORTS QtQuick.Controls.Basic
+    QML_FILES
+        style/Button.qml
+        style/CheckBox.qml
+        style/ComboBox.qml
+        style/Dialog.qml
+        style/DialogButtonBox.qml
+        style/Menu.qml
+        style/Switch.qml
+        style/TextField.qml
+)
+target_link_libraries(biblioglot_style PRIVATE Qt6::Quick Qt6::QuickControls2)
+target_link_libraries(freereader_mobile PRIVATE biblioglot_styleplugin)
 # Hear Pronunciation and Read Aloud: the phone's own voices (Android's text-to-speech), when this Qt has the module.
 find_package(Qt6 QUIET COMPONENTS TextToSpeech)
 if(TARGET Qt6::TextToSpeech)

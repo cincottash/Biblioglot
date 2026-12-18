@@ -269,7 +269,21 @@ void GeminiProvider::translate(const TranslationRequest& request, Done done)
     auto tries = std::make_shared<Tries>();
     tries->since.start();
     tries->count = 1;
+    if (request.ticket > 0) {
+        for (auto it = m_byTicket.begin(); it != m_byTicket.end();) it = it->expired() ? m_byTicket.erase(it) : std::next(it);
+        m_byTicket.insert(request.ticket, tries);
+    }
     send(request, std::move(done), tries, m_model);
+}
+
+void GeminiProvider::stop(int ticket)
+{
+    const std::shared_ptr<Tries> tries = m_byTicket.take(ticket).lock();
+    if (!tries || tries->over) return;
+    // Over: a try waiting a moment isn't sent, and the ones on their way end now (their replies see `over`).
+    tries->over = true;
+    for (const QPointer<QNetworkReply>& r : std::as_const(tries->replies))
+        if (r && r->isRunning()) r->abort();
 }
 
 QString GeminiProvider::fallbackModel() const

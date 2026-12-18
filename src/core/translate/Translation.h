@@ -30,6 +30,8 @@ struct TranslationRequest {
     // Asked of this engine only, by name ("Gemini"): Ask Gemini on an answer from another engine. It answers even
     // when it is kept for Explain This Sentence; no other engine is tried.
     QString onlyProvider;
+    // The lookup it belongs to (TranslationService sets it): an engine stops this lookup's question with stop(ticket).
+    int ticket = 0;
 
     bool isWord() const;     // one word (no spaces), so a dictionary entry fits
     QString cacheKey() const;
@@ -91,8 +93,11 @@ public:
     virtual bool cacheable() const { return true; }
     // False: a miss (nothing found) isn't listed among the reasons when nothing answers (the Word List).
     virtual bool reportsMisses() const { return true; }
-    // Calls `done` exactly once, later (never from inside this call).
+    // Calls `done` exactly once, later (never from inside this call); not at all after stop() for its ticket.
     virtual void translate(const TranslationRequest& request, Done done) = 0;
+    // Stops the question asked for this ticket (TranslationRequest::ticket), if still on its way (Stop in the pop-up;
+    // the owner's request, 2026-12-16): nothing more is sent for it, and its `done` isn't called.
+    virtual void stop(int ticket) { Q_UNUSED(ticket); }
 };
 
 }  // namespace core

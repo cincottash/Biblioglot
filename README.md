@@ -119,6 +119,9 @@ Each section below has a short summary; click **More…** under it for the detai
   kept answer follows the same order (Gemini's is used while Gemini is on).
 - The offline dictionaries look past an article: "el mango" finds **mango**, "las lanzas" finds **lanza** (unless
   the dictionary has the whole phrase, as with "La Mancha").
+- **Stop, Retry, Go Back:** while Gemini is being asked, **Stop** (or Esc) ends the question; after **Ask Gemini**
+  the answer that was there before comes back. When Gemini doesn't answer in time, the box says so and offers
+  **Retry** and **Go Back**.
 - **Gemini for explanations only:** turn on **Tools ▸ Translation ▸ Use Gemini Only for Explain This Sentence**
   and Gemini answers only **Explain This Sentence**. Words, passages and the paragraphs alongside then come from
   the offline dictionaries and the offline translator (or LM Studio, when it's on and running).
@@ -165,9 +168,9 @@ Each section below has a short summary; click **More…** under it for the detai
 - **A word you translate is read aloud** as its answer comes (up to four words; passages aren't), unless you turn
   off **Read Words Aloud When Translated**: in the translation's own settings (the button beside the speaker, with the
   speed and the volume) or in **Settings ▸ Audio…**.
-- **Look up a word inside an entry:** in a dictionary card, double-click a word of the definition (or right-click it
-  ▸ **Look Up**; on the phone, tap it) and the card shows that word's entry, with **‹ Back to …** to return. Handy for
-  learning to read the Spanish definitions themselves.
+- **Look up a word inside an entry:** in a dictionary card, right-click a word of the definition ▸ **Look Up** (a
+  double-click selects a word, as on the page; on the phone, tap it) and the card shows that word's entry, with
+  **‹ Back to …** to return. Handy for learning to read the Spanish definitions themselves.
 - **Hear Pronunciation** and Read Aloud use the computer's own voices. **Settings ▸ Audio…** sets the speed, the
   volume and a voice for each language, with **Play Sample** to hear it. Windows: add a voice for the book's
   language (free) in Settings ▸ Time & Language ▸ Speech; the pop-up says when one is missing. Linux:
@@ -192,7 +195,8 @@ Each section below has a short summary; click **More…** under it for the detai
   workspace beside the page, the way Kindle shows its notes beside the book. It has the flashcards, **Translate**
   (type or paste, and the translation appears as you type, with its own choice of engine) and the
   **Word List** of **This Page** (the words you looked up or highlighted on the pages showing), this book or all
-  books, with their meanings. It stays open as you turn pages, and new words show in it at once. Drag its edge by
+  books, with their meanings. While it is open the page stays put (**Lock the Page While Practicing** in
+  **Settings ▸ Reading**; turned off, the page turns with it open and new words show in it at once). Drag its edge by
   the page to make it wider; the button with the arrow at its top moves it to the page's other side (on the phone,
   above the book or on its left). **Maximize** at its top right spreads it over the page; the same button, now
   **Restore**, puts it back.
@@ -206,18 +210,21 @@ Each section below has a short summary; click **More…** under it for the detai
   itself never changes the card). Nothing is rated. The back lists the word's **Other Meanings**, and the word is
   highlighted in its sentence. A card whose text is too long for it shows it smaller until it all fits, instead of
   scrolling. The keys and taps are also in Help (on the phone: **How the Cards Work** in the card's ⋮ menu).
-- **On the card:** the speaker reads the word aloud; the star marks it (Starred Words Only, the Word List). **Restart**
-  starts the session again from its first card, with every card or the **Starred Cards Only**. On the phone, the ⋮
-  beside the star holds Practice Menu, Restart and End Session.
-- **Card Text** on the practice page: the cards' font and text size. On the computer, drag a card's edges or corners
+- **On the card:** the word in the book's language is read aloud by itself as its side of the card shows; the
+  speaker reads it again, and the button beside it opens the same read-aloud settings as the translation box (speed,
+  volume, voice) with **Read Words Aloud on the Cards** to turn it off. The star marks the word (Starred Words Only,
+  the Word List). **Restart** starts the session again from its first card, with every card or the **Starred Cards
+  Only**. On the phone, the ⋮ beside the star holds Practice Menu, Restart and End Session.
+- **The practice page** has its choices in sections: **What to Practice**, **Cards** and **Advanced** (folded at
+  first). Fold a section from its title, and drag the sections into any order (on the phone: hold a title, then drag).
+- **Advanced ▸ Card Text:** the cards' font and text size. On the computer, drag a card's edges or corners
   to make it bigger (a double-click on them: the usual size again).
-- The card turns over, and the next card comes in, with an animation you choose under **Animations** on the practice
-  page: the same styles as the page turns (Card Flip, Slide, Page Curl and more, or None), how long each takes, and
-  their **Motion**.
+- **Advanced ▸ Animations:** the card turns over, and the next card comes in, with an animation you choose: the same
+  styles as the page turns (Card Flip, Slide, Page Curl and more, or None), how long each takes, and their **Motion**.
 - Your place is kept: go to the Word List, back to the book or the library, and Practice shows the same card again.
   **Practice Menu** goes back to the practice page with **Continue Practice**; on the phone, Back does the same.
-- Choose the directions: Spanish → English, English → Spanish, or Definition → Word. **Answer:** turn the card, or
-  type it (missing accents are accepted but pointed out). **Card Front:** the word alone, or the word in its sentence.
+- **Show First:** Spanish (you say the meaning) or English (you say the Spanish word). **Answer:** turn the card, or
+  type it (missing accents are accepted but pointed out). **Front of the Card:** just the word, or the word in its sentence.
   Whether highlighted and looked-up words join the Word List is in **Settings ▸ Reading**.
 - **Redefine in Context** (the Word List's button): every sentence each word was read in goes to Gemini Flash, which
   says what the word means in that sentence (a place saved without its sentence gets it from the book). A meaning a
@@ -243,7 +250,8 @@ Each section below has a short summary; click **More…** under it for the detai
   Meaning, Copy, Start Over and Delete.
 - **Sort** the words by when you looked them up or added them, the word, its meaning, book order, how often you
   looked them up or starred first; the arrow beside it turns the order the other way round (or click a column's
-  heading, and again for the other way). Drag a column's border to change its width.
+  heading, and again for the other way). The **Looked Up** column shows the day each word was last looked up, and
+  **Times** how often. Drag a column's border to change its width.
 - **A word's meanings:** a word with other meanings has a **+N ▾** button in its Meaning cell (on the phone, under
   its meaning) listing them all; pick one to show it instead. **Change Meaning…** (right-click, or double-click the
   meaning) lets you type your own or take one from your Word List, the offline dictionary, the offline translator,
@@ -330,6 +338,9 @@ stay on each device.
   backwards: go back and reread or mark up an earlier chapter, and the book still opens where you got to (**Back
   to Page …** returns to the page you were rereading; **Mark as Unread** starts a book over). If a later place
   arrives before you turn a page, the book moves there; once you're reading, it's offered instead.
+- **Set My Place Here** (the **Go** menu, or a right-click on a word; on the phone, the reader menu's bottom bar)
+  is the exception: this page, or that word, becomes the place the book opens at, on your other devices too, also
+  when you have read further. Moving the place back is asked first; reading on from there counts as before.
 - **What counts as reading a page:** turning a couple of pages to it, or doing anything with its words: selecting
   one, looking it up, a highlight, a note, a bookmark. A page you only jumped to stays on that device. The word
   you last touched marks how far you got: a phone opens on its own screen that holds that point, not at the start
@@ -356,11 +367,16 @@ in closed testing on Google Play.
 - **The translation sheet** slides up from the bottom; drag its top edge to make it taller or shorter (it remembers),
   pull it down to close it, double-tap the edge to fit the answer again. A swipe never turns the page under it.
 - **Pinch** for the text size: fingers apart, larger; together, smaller. The text changes as your fingers move.
-- **Practice, Word List and Translate** have their own buttons in the library, under the search.
+- **The library** shows the book you're reading in a card with **Continue** and **Practice**; Practice opens
+  Flashcards, the Word List or Translate without opening a book. The search is behind the magnifying glass; the
+  filter and the order are one line under the card ("All Books · Recently Read"); **Search All Books**, **Go to
+  Latest Bookmark** and **Show List** are in the ⋮ menu; **+** adds a book.
+- **A word inside a dictionary entry:** tap it to select it, then **Look Up** (or **Copy**) in its small bar.
 - **Practice under the book:** flashcards, the Word List and Translate share the screen with the page; drag the edge
   between them to give either one more room, drag or flick it all the way up for the whole screen (and down again for
   the page), or move them above the book (on its left when the phone is on its side). While any of the three is open
-  there, a swipe doesn't turn the book's page (a tap still selects a word).
+  there, a swipe doesn't turn the book's page (a tap still selects a word); **Lock the Page While Practicing** in
+  Settings turns that off.
 - **Statistics:** the same cards as on the computer; hold one to move it, tap it to open it.
 - **Back** goes back a screen; pull down in the library to refresh and sync.
 

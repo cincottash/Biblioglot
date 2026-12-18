@@ -16,10 +16,12 @@
 #include "SearchPanel.h"
 #include "TranslationPopup.h"
 #include "DictionaryPopup.h"
+#include "SlowMoments.h"
 #include "VoiceOptions.h"
 
 #include "core/services/BookEngine.h"
 #include "core/services/Library.h"
+#include "core/services/Sync.h"
 #include "core/translate/TranslationService.h"
 #include <map>
 #include <QTextBoundaryFinder>
@@ -337,6 +339,24 @@ ReaderView::ReaderView(core::BookEngine* engine, core::Library* library, Setting
         if (m_syncTarget.spine >= 0) jumpTo(m_syncTarget);
         m_pages->setFocus();
     });
+    // A turn tried while the page is locked (Lock the Page While Practicing): why nothing moved, and Unlock.
+    m_lockChip = new QPushButton(m_pages);
+    m_lockChip->setObjectName(QStringLiteral("Chip"));
+    m_lockChip->setCursor(Qt::PointingHandCursor);
+    m_lockChip->setFocusPolicy(Qt::NoFocus);
+    m_lockChip->setProperty("testId", "lockChip");
+    m_lockChip->setText(tr("Page Locked While Practicing · Unlock"));
+    m_lockChip->setToolTip(tr("Turns Lock the Page While Practicing off (Settings > Reading)"));
+    m_lockChip->hide();
+    m_lockChipTimer.setSingleShot(true);
+    m_lockChipTimer.setInterval(2500);
+    connect(&m_lockChipTimer, &QTimer::timeout, m_lockChip, &QWidget::hide);
+    connect(m_lockChip, &QPushButton::clicked, this, [this] {
+        m_lockChip->hide();
+        m_settings.lockPageWhilePracticing = false;
+        emit appearanceChanged();   // the settings file is saved
+        m_pages->setFocus();
+    });
     m_note = new NotePopup(m_pages);
     m_translate = new TranslationPopup(m_pages);
     connect(m_translate, &TranslationPopup::settingsRequested, this, [this] {
@@ -363,6 +383,15 @@ ReaderView::ReaderView(core::BookEngine* engine, core::Library* library, Setting
     connect(m_note, &NotePopup::sizeChosen, this, keepSize(&Settings::notePopupWidth, &Settings::notePopupHeight));
     connect(m_dictCard, &DictionaryPopup::translateRequested, this, [this] { translateSelection(false); });
     connect(m_translate, &TranslationPopup::askGeminiRequested, this, &ReaderView::askGemini);
+    connect(m_translate, &TranslationPopup::stopRequested, this, &ReaderView::stopLookup);
+    connect(m_translate, &TranslationPopup::retryRequested, this, &ReaderView::retryLookup);
+    connect(m_translate, &TranslationPopup::goBackRequested, this, [this] { backToFirstAnswer(QString()); });
+    connect(m_translate, &TranslationPopup::closedWhileAsking, this, [this] {
+        // Closed while waiting (Esc, a click elsewhere): the question stops instead of going on unseen.
+        if (m_translator && m_lookupId > 0) m_translator->stop(m_lookupId);
+        m_lookupId = 0;
+        m_askingGemini = false;
+    });
     connect(m_dictCard, &DictionaryPopup::askGeminiRequested, this, &ReaderView::askGemini);
     // Highlight from the pop-ups, without the right-click menu.
     connect(m_translate, &TranslationPopup::highlightRequested, this, &ReaderView::toggleLookupHighlight);
@@ -445,11 +474,21 @@ ReaderView::ReaderView(core::BookEngine* engine, core::Library* library, Setting
     m_pages->setTurnGuard([this, closedAt] {
         if (closedAt->isValid() && closedAt->elapsed() < 400) return true;
         const bool up = (m_translate && m_translate->isVisible()) || (m_dictCard && m_dictCard->isVisible());
-        if (!up) return false;
-        m_translate->hide();
-        m_dictCard->hide();
-        closedAt->start();
-        return true;
+        if (up) {
+            m_translate->hide();
+            m_dictCard->hide();
+            closedAt->start();
+            return true;
+        }
+        if (pageLocked()) {
+            m_lockChip->adjustSize();
+            m_lockChip->move((m_pages->width() - m_lockChip->width()) / 2, 8);
+            m_lockChip->show();
+            m_lockChip->raise();
+            m_lockChipTimer.start();
+            return true;
+        }
+        return false;
     });
     connect(m_pages, &PageView::marginsRequested, this, [this](int steps) { stepMargins(steps * 16); });
     connect(m_panel, &AppearancePanel::themesRequested, this, [this] {
@@ -990,6 +1029,11 @@ void ReaderView::savePosition()
     s.read = m_turnsHere >= kTurnsToRead;   // a place only jumped to stays on this computer
     m_savedAt = s.position;
     s.cfi = m_engine->cfiFor(s.position);
+    // The screen it is on: this computer opens its own place there again (SavedPosition::screen).
+    if (a < s.position) {
+        s.screen = a;
+        s.screenCfi = m_engine->cfiFor(a);
+    }
     const auto ix = m_engine->index();
     s.progress = ix ? ix->fraction(s.position) : 0;
     if (ix) {
@@ -998,6 +1042,102 @@ void ReaderView::savePosition()
     }
     m_library->savePosition(m_bookId, s);
     emit placeSaved();
+}
+
+QMessageBox* ReaderView::setPlaceQuestion(const QString& from, const QString& to)
+{
+    auto* box = new QMessageBox(this);
+    box->setWindowTitle(tr("Set My Place Here"));
+    box->setIcon(QMessageBox::Question);
+    box->setText(tr("Set My Place Here?"));
+    box->setInformativeText(from.isEmpty() || to.isEmpty()
+                                ? tr("The place in this book is further on now. It moves back to this page, on your other devices too.")
+                                : tr("The place in this book is page %1 now. It moves back to page %2, on your other devices too.").arg(from, to));
+    QPushButton* set = box->addButton(tr("Set My Place"), QMessageBox::AcceptRole);
+    set->setProperty("testId", "setPlaceYes");
+    QPushButton* cancel = box->addButton(tr("Cancel"), QMessageBox::RejectRole);
+    cancel->setProperty("testId", "setPlaceNo");
+    box->setDefaultButton(set);
+    box->setEscapeButton(cancel);
+    return box;
+}
+
+bool ReaderView::setPlaceHere(bool atSelection)
+{
+    if (!m_bookId || !m_library || !m_engine->isOpen()) return false;
+    const core::Position a = m_pages->screenStart(), e = m_pages->screenEnd();
+    core::SavedPosition s;
+    s.position = m_pages->position();
+    // The selected word (the right-click menu): the place is that word, on the screen shown.
+    if (atSelection && m_pages->hasSelection()) {
+        const int spine = m_pages->selectionSpine();
+        int from = 0, to = 0;
+        core::firstWord(*m_engine, spine, m_pages->selectionStart(), m_pages->selectionEnd(), &from, &to);
+        if (to > from && spine == a.spine && from >= a.offset && (e.spine != a.spine || from < e.offset)) s.position = {spine, from};
+    }
+    const auto ix = m_engine->index();
+    const QString page = ix ? ix->pageLabel(s.position) : QString();
+    // The place now (what is saved, with the page showing saved first): this one further back is asked first.
+    savePosition();
+    const core::sync::PlaceChoice now = core::sync::placeToOpen(m_library, m_bookId);
+    core::SavedPosition read = now.open;
+    bool hasRead = now.found && now.open.read;
+    if (now.found && !now.open.read && now.hasBack) {   // a page jumped to opens: the place read is its Back to Page …
+        read = now.back;
+        hasRead = true;
+    }
+    if (hasRead) {
+        core::Position at = read.position;
+        if (!read.cfi.isEmpty()) m_engine->positionForCfi(read.cfi, &at);
+        // Back: the place read is past the screen shown (on it, a word further up needs no question).
+        const bool onScreen = at.spine == a.spine && at.offset >= a.offset && (e.spine != a.spine || at.offset < e.offset);
+        if (!onScreen && a < at) {
+            bool yes = false;
+            ++m_placeQuestions;
+            if (m_placeAnswerForTests) {
+                yes = m_placeAnswerForTests();
+            } else if (m_interactive) {
+                std::unique_ptr<QMessageBox> box(setPlaceQuestion(ix ? ix->pageLabel(at) : read.pageLabel, page));
+                box->exec();
+                yes = box->clickedButton() && box->clickedButton()->property("testId").toString() == QLatin1String("setPlaceYes");
+            }
+            if (!yes) return false;
+        }
+    }
+    s.cfi = m_engine->cfiFor(s.position);
+    if (a < s.position) {
+        s.screen = a;
+        s.screenCfi = m_engine->cfiFor(a);
+    }
+    s.progress = ix ? ix->fraction(s.position) : 0;
+    if (ix) {
+        s.pageLabel = page;
+        s.pageCount = ix->lastPageLabel();
+    }
+    if (!m_library->setPlaceHere(m_bookId, s)) return false;
+    // Reading goes on from here: the next pages turned count as read, and this place isn't saved again as news.
+    m_savedAt = s.position;
+    m_readTo = a < s.position ? s.position : core::Position{-1, 0};
+    m_turnsHere = kTurnsToRead;
+    m_didSomethingHere = true;
+    m_syncOffered.clear();
+    m_syncTarget = {-1, 0};
+    forgetHistory();   // Back to Page … led to the place before: this is the place now
+    // Said for a moment, where a place from another device is offered.
+    m_syncChip->setText(page.isEmpty() ? tr("Place Set Here") : tr("Place Set: Page %1").arg(page));
+    m_syncChip->setToolTip(tr("This book opens here from now on, on your other devices too."));
+    m_syncChip->adjustSize();
+    m_syncChip->move((m_pages->width() - m_syncChip->width()) / 2, 8);
+    m_syncChipFade->stop();
+    m_syncChipOpacity->setOpacity(1.0);
+    m_syncChip->show();
+    m_syncChip->raise();
+    const QString said = m_syncChip->text();
+    QTimer::singleShot(qMin(m_syncChipMs, 4000), m_syncChip, [this, said] {
+        if (m_syncChip->isVisible() && m_syncChip->text() == said) m_syncChipFade->start();
+    });
+    emit placeSaved();
+    return true;
 }
 
 void ReaderView::cameBack()
@@ -1411,6 +1551,8 @@ GeminiButton ReaderView::geminiButton(const QString& answeredBy) const
 
 void ReaderView::askGemini()
 {
+    slow::Mark mark("askGemini");
+    slow::note(QStringLiteral("Ask Gemini (or Show Original / Show Gemini) pressed"));
     if (!m_translator || m_lastRequest.text.isEmpty()) return;
     if (m_hasGeminiAnswer) {
         // Show Original / Show Gemini: the other answer, from memory (Gemini isn't asked again).
@@ -1434,6 +1576,72 @@ void ReaderView::askGemini()
     m_lookupIsWord = r.isWord();
     m_translator->setOfflineOnly(bookIsOffline());
     m_lookupId = m_translator->translate(r);
+}
+
+void ReaderView::stopLookup()
+{
+    // Stop while asking: the question ends, and the answer from before Ask Gemini shows again, saying so.
+    if (!m_translator || m_lookupId <= 0) return;
+    m_translator->stop(m_lookupId);
+    m_lookupId = 0;
+    if (m_askingGemini && !m_firstAnswer.result.isEmpty()) {
+        backToFirstAnswer(tr("Gemini was stopped. The earlier answer:"));
+        return;
+    }
+    m_askingGemini = false;
+    m_translate->hide();
+}
+
+void ReaderView::showFailedLookup(int id, const QString& why, bool timedOut, bool gemini)
+{
+    m_failedLookupId = id;
+    m_retryGemini = gemini;
+    const bool canGoBack = gemini && !m_firstAnswer.result.isEmpty();
+    const QString title = timedOut ? (gemini ? tr("Gemini didn't answer in time.") : tr("No answer in time."))
+                                   : tr("Gemini couldn't answer.");
+    QString detail = timedOut ? tr("Google may be busy right now.") : why;
+    detail += QLatin1Char('\n') + (canGoBack ? tr("Try again, or go back to the answer that was there before.") : tr("Try again in a moment."));
+    m_dictCard->hide();
+    m_translate->showFailed(title, detail, canGoBack);
+}
+
+void ReaderView::retryLookup()
+{
+    // What is still being asked for the question that didn't come back stops first: one question at a time.
+    if (m_translator && m_failedLookupId > 0) m_translator->stop(m_failedLookupId);
+    m_failedLookupId = 0;
+    if (!m_translator || m_lastRequest.text.isEmpty()) return;
+    if (m_retryGemini) {
+        askGemini();
+        return;
+    }
+    m_translate->setTheme(m_theme);
+    m_translate->showLoading(m_lastRequest.text, languageCode(), m_lookupAnchor);
+    m_lookupKind = core::TranslationRequest::Kind::Lookup;
+    m_lookupIsWord = m_lastRequest.isWord();
+    m_translator->setOfflineOnly(bookIsOffline());
+    m_lookupId = m_translator->translate(m_lastRequest);
+}
+
+void ReaderView::backToFirstAnswer(const QString& notice)
+{
+    if (m_translator && m_failedLookupId > 0) m_translator->stop(m_failedLookupId);
+    m_failedLookupId = 0;
+    m_askingGemini = false;
+    m_showingGemini = false;
+    if (m_firstAnswer.result.isEmpty()) {
+        m_translate->hide();
+        return;
+    }
+    m_dictCard->hide();
+    m_translate->setTheme(m_theme);
+    m_translate->showLoading(m_lastRequest.text, languageCode(), m_lookupAnchor);   // a clean pop-up first
+    m_lookupKind = core::TranslationRequest::Kind::Lookup;
+    m_lookupIsWord = m_lastRequest.isWord();
+    showLookupAnswer(m_firstAnswer.result, m_firstAnswer.why);
+    const QString said = notice.isEmpty() ? tr("Gemini didn't answer. The earlier answer:") : notice;
+    if (m_dictCard->isVisible()) m_dictCard->showNotice(said);
+    else m_translate->showNotice(said);
 }
 
 void ReaderView::showDictionary()
@@ -1503,6 +1711,7 @@ void ReaderView::showWordCardForSelection(const core::TranslationResult& r, bool
 
 void ReaderView::showWordCard(const core::TranslationResult& r)
 {
+    slow::Mark mark("showWordCard");
     const QString book = languageCode();
     const QString mine = core::languages::readerLanguage();
     const QString text = r.text.isEmpty() ? m_lookupText : r.text;
@@ -1563,6 +1772,7 @@ void ReaderView::showWordCard(const core::TranslationResult& r)
 
 void ReaderView::updateLookupHighlight()
 {
+    slow::Mark mark("updateLookupHighlight");
     const bool can = m_notes && m_bookId && m_lookupSpine >= 0 && m_lookupEnd > m_lookupStart;
     const QList<core::Annotation> hits = can ? m_notes->highlightsAt(m_bookId, m_lookupSpine, m_lookupStart, m_lookupEnd) : QList<core::Annotation>();
     const QString next = core::Annotations::colorsInOrder(m_settings.highlightOrder).value(0, QStringLiteral("yellow"));
@@ -1625,12 +1835,22 @@ void ReaderView::explainSelection()
 
 void ReaderView::onTranslated(int id, const core::TranslationResult& r, const QString& why)
 {
+    slow::Mark mark("onTranslated");
+    if (id == m_lookupId) slow::note(QStringLiteral("answer arrived from %1").arg(r.provider.isEmpty() ? QStringLiteral("nobody") : r.provider));
     if (m_bilingualAsked.contains(id)) {
         onBilingualTranslated(id, r, why);
         return;
     }
     if (id != m_lookupId || !m_translate->isVisible()) return;
     if (m_lookupKind == core::TranslationRequest::Kind::Lookup) {
+        // Gemini asked on an answer didn't come back (too slow, or Google couldn't answer); or a lookup ran out of
+        // time: Retry, or Go Back to the answer before (the owner's request, 2026-12-16).
+        const bool timedOut = m_translator && why == m_translator->deadlineWhy(m_lookupKind);
+        if (r.isEmpty() && (m_askingGemini || timedOut)) {
+            showFailedLookup(id, why, timedOut, m_askingGemini);
+            m_askingGemini = false;
+            return;
+        }
         // Kept, so Show Original and Show Gemini can turn between the two answers without asking again.
         if (m_askingGemini) {
             m_askingGemini = false;
@@ -1642,6 +1862,7 @@ void ReaderView::onTranslated(int id, const core::TranslationResult& r, const QS
         }
     }
     showLookupAnswer(r, why);
+    slow::Mark logging("word log after an answer");
     // A lookup goes to the word log only when chosen (Practice > Add Looked-Up Words): by default the Word List is
     // what was highlighted (the owner's choice, 2026-11-26), with the place it was seen.
     if (!r.isEmpty() && m_lookupKind != core::TranslationRequest::Kind::Explain && m_words && m_bookId && m_settings.practiceLookups) {
@@ -1661,6 +1882,7 @@ void ReaderView::onTranslated(int id, const core::TranslationResult& r, const QS
 
 void ReaderView::showLookupAnswer(const core::TranslationResult& r, const QString& why)
 {
+    slow::Mark mark("showLookupAnswer");
     const QString original = m_firstAnswer.result.provider;
     if (r.isEmpty()) {
         const bool allOff = !m_settings.useGemini && !m_settings.useLmStudio && !m_settings.useDictionary && !m_settings.useOfflineTranslator;
@@ -1852,6 +2074,10 @@ QMenu* ReaderView::buildSelectionMenu()
         QAction* mark = menu->addAction(marked ? tr("Remove Bookmark Here") : tr("Bookmark Here"), this, [this] { toggleWordBookmark(); });
         mark->setProperty("testId", "menuBookmarkWord");
         mark->setToolTip(tr("A bookmark on this word, not the whole page"));
+        // The place in the book, set by hand at this word (also behind the furthest place read).
+        QAction* place = menu->addAction(tr("Set My Place Here"), this, [this] { setPlaceHere(true); });
+        place->setProperty("testId", "menuSetPlace");
+        place->setToolTip(tr("This book opens at this word from now on, on your other devices too"));
     }
     menu->addSeparator();
     QAction* search = menu->addAction(tr("Search This Book"), this, [this] { openSearch(m_pages->selectedText()); });
@@ -1962,8 +2188,15 @@ bool ReaderView::readWordAloud(const QString& text, const QString& language)
     return true;
 }
 
+void ReaderView::speakIfPossible(const QString& text, const QString& language)
+{
+    if (text.trimmed().isEmpty() || !speechProblem(language).isEmpty()) return;
+    speak(text, language);
+}
+
 void ReaderView::speak(const QString& text, const QString& language)
 {
+    slow::Mark mark("speak");
     bool canOpenSettings = false;
     const QString problem = speechProblem(language, &canOpenSettings);
     if (!problem.isEmpty()) {
@@ -2302,6 +2535,7 @@ bool ReaderView::toggleBookmark()
 
 void ReaderView::refreshAnnotations()
 {
+    slow::Mark mark("refreshAnnotations");
     const bool on = m_notes && m_bookId;
     const QList<core::Annotation> all = on ? m_notes->forBook(m_bookId) : QList<core::Annotation>();
     const int spine = m_pages->position().spine;
@@ -2500,6 +2734,8 @@ void ReaderView::resetPracticeWidth()
 }
 
 bool ReaderView::practiceVisible() const { return m_practicePanel->isVisible(); }
+
+bool ReaderView::pageLocked() const { return m_settings.lockPageWhilePracticing && practiceVisible(); }
 
 void ReaderView::setPracticeVisible(bool on)
 {

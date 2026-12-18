@@ -18,6 +18,8 @@ Page {
     signal guideRequested()
 
     background: Rectangle { color: page.theme.bg }
+    // Search Title or Author open (the header's search button).
+    property bool searching: false
 
     // Android's Back on the library (Main.goBack): a title search typed is cleared first; then the app may close.
     function backInside() {
@@ -25,8 +27,9 @@ Page {
             page.movingBookId = 0
             return true
         }
-        if ((page.app.librarySearch || "").length > 0) {
+        if ((page.app.librarySearch || "").length > 0 || page.searching) {
             page.app.librarySearch = ""
+            page.searching = false
             libSearch.focus = false
             return true
         }
@@ -78,24 +81,23 @@ Page {
                 Layout.fillWidth: true
                 elide: Text.ElideRight
             }
+            // A calmer library (the owner's choice, 2026-12-16, option B of the mock-ups): Search Title or Author behind
+            // this button; Search All Books, the latest bookmark and covers or list in the menu.
             IconButton {
-                objectName: "searchAllButton"
+                id: searchButton
+                objectName: "librarySearchButton"
                 theme: page.theme
                 iconName: "search"
-                text: qsTr("Search All Books")
+                text: qsTr("Search Title or Author")
                 visible: page.app.bookCount > 0
-                onClicked: searchAll.open()
+                iconColor: page.searching ? page.theme.accent : page.theme.fg
+                onClicked: {
+                    page.searching = !page.searching
+                    if (page.searching) libSearch.forceActiveFocus()
+                    else page.app.librarySearch = ""
+                }
             }
-            // Go to Latest Bookmark (as on the desktop's library): the bookmark added last, in any book.
-            IconButton {
-                objectName: "latestBookmarkButton"
-                theme: page.theme
-                iconName: "bookmark"
-                text: qsTr("Go to Latest Bookmark")
-                visible: page.app.bookCount > 0
-                onClicked: page.app.goToLatestBookmark()
-            }
-            // With books, Practice, the Word List and Translate have their buttons under the search (wordsRow); with
+            // With books, Practice, the Word List and Translate are behind Practice in the Continue Reading card; with
             // none (words synced from another device), this way to them.
             ToolButton {
                 id: wordsButton
@@ -121,6 +123,29 @@ Page {
             Menu {
                 id: moreMenu
                 objectName: "moreMenu"
+                MenuItem {
+                    objectName: "searchAllButton"
+                    text: qsTr("Search All Books")
+                    visible: page.app.bookCount > 0
+                    height: visible ? implicitHeight : 0
+                    onTriggered: searchAll.open()
+                }
+                // Go to Latest Bookmark (as on the desktop's library): the bookmark added last, in any book.
+                MenuItem {
+                    objectName: "latestBookmarkButton"
+                    text: qsTr("Go to Latest Bookmark")
+                    visible: page.app.bookCount > 0
+                    height: visible ? implicitHeight : 0
+                    onTriggered: page.app.goToLatestBookmark()
+                }
+                MenuItem {
+                    objectName: "libraryViewButton"
+                    text: page.app.libraryList ? qsTr("Show Covers") : qsTr("Show List")
+                    visible: page.app.bookCount > 0
+                    height: visible ? implicitHeight : 0
+                    onTriggered: page.app.libraryList = !page.app.libraryList
+                }
+                MenuSeparator { visible: page.app.bookCount > 0; height: visible ? implicitHeight : 0 }
                 MenuItem { objectName: "menuSettings"; text: qsTr("Settings"); onTriggered: page.settingsRequested() }
                 MenuItem { objectName: "menuStatistics"; text: qsTr("Statistics"); onTriggered: page.statisticsRequested() }
                 MenuItem { objectName: "menuGuide"; text: qsTr("Getting Started"); onTriggered: page.guideRequested() }
@@ -135,12 +160,14 @@ Page {
         spacing: 0
         visible: page.app.bookCount > 0
 
-        // Search, the filter, the order, covers or list.
+        // Search Title or Author: opened by the search button (or while a search is typed).
         RowLayout {
+            objectName: "librarySearchRow"
             Layout.fillWidth: true
-            Layout.leftMargin: 12
-            Layout.rightMargin: 4
+            Layout.leftMargin: 16
+            Layout.rightMargin: 8
             Layout.topMargin: 8
+            visible: page.searching || page.app.librarySearch.length > 0
             spacing: 4
             TextField {
                 id: libSearch
@@ -151,81 +178,23 @@ Page {
                 color: page.theme.fg
                 text: page.app.librarySearch
                 onTextEdited: page.app.librarySearch = text
+                background: Rectangle {
+                    implicitHeight: 44
+                    radius: 12
+                    color: page.theme.surface
+                    border.color: libSearch.activeFocus ? page.theme.accent : page.theme.line
+                }
             }
             IconButton {
-                objectName: "libraryViewButton"
+                objectName: "librarySearchClose"
                 theme: page.theme
-                iconName: page.app.libraryList ? "grid" : "list"
-                text: page.app.libraryList ? qsTr("Show Covers") : qsTr("Show List")
-                onClicked: page.app.libraryList = !page.app.libraryList
-            }
-        }
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.leftMargin: 12
-            Layout.rightMargin: 12
-            spacing: 8
-            // The filter and the order share the row's width: neither covers the other (the owner's screenshot,
-            // 2026-12-16: "All Books" was cut to "All B" behind Recently Read). Each shortens its name if it must.
-            Button {
-                id: filterButton
-                objectName: "filterButton"
-                Layout.fillWidth: true
-                Layout.preferredWidth: filterText.implicitWidth + 22 + leftPadding + rightPadding
-                Layout.minimumWidth: 80
-                flat: true
-                font.pixelSize: page.theme.small
-                text: page.filterName
-                // The name and a drawn chevron (the phone's fonts lack ▾: it showed as a box, 2026-11-29).
-                contentItem: RowLayout {
-                    spacing: 6
-                    Label {
-                        id: filterText
-                        objectName: "filterText"
-                        Layout.fillWidth: true
-                        Layout.maximumWidth: implicitWidth
-                        text: page.filterName
-                        font: filterButton.font
-                        elide: Text.ElideRight
-                        color: page.theme.fg
-                    }
-                    Icon {
-                        name: "chevronDown"
-                        color: page.theme.muted
-                        Layout.preferredWidth: 16
-                        Layout.preferredHeight: 16
-                    }
+                iconName: "close"
+                text: qsTr("Close Search")
+                onClicked: {
+                    page.app.librarySearch = ""
+                    page.searching = false
+                    libSearch.focus = false
                 }
-                onClicked: filters.open()
-            }
-            ComboBox {
-                id: sortBox
-                objectName: "librarySort"
-                Layout.fillWidth: true
-                Layout.preferredWidth: 196   // "Leídos recientemente" in full, when there is room
-                Layout.minimumWidth: 110
-                font.pixelSize: page.theme.small
-                textRole: "name"
-                valueRole: "key"
-                model: page.app ? page.app.librarySorts() : []
-                currentIndex: { const k = page.app.librarySort; for (let i = 0; i < count; ++i) if (model[i].key === k) return i; return 0 }
-                onActivated: (i) => page.app.librarySort = model[i].key
-            }
-            // The sort the other way round, saying which way it is (as on the desktop).
-            Button {
-                objectName: "librarySortOrder"
-                visible: page.app.librarySort !== "custom"
-                font.pixelSize: page.theme.small
-                text: page.app ? page.app.librarySortOrder : ""
-                onClicked: page.app.librarySortReversed = !page.app.librarySortReversed
-            }
-            // In its place while Custom shows: back to the default order (Recently Read), the order arranged forgotten.
-            Button {
-                objectName: "resetOrder"
-                visible: page.app.librarySort === "custom"
-                font.pixelSize: page.theme.small
-                text: qsTr("Reset Order")
-                onClicked: resetOrderDialog.open()
             }
         }
 
@@ -272,111 +241,288 @@ Page {
             }
         }
 
-        // Continue Reading: the book read last that isn't finished.
+        // Continue Reading (the book read last that isn't finished: its cover, title, how far, Continue) and Practice,
+        // which opens Flashcards, the Word List or Translate without a book (the owner's choice, 2026-12-16: option B
+        // of the mock-ups, "the practice button should still say practice except open all the practice menus to pick
+        // from").
         Rectangle {
+            id: continueCard
             objectName: "continueBar"
             Layout.fillWidth: true
-            Layout.leftMargin: 12
-            Layout.rightMargin: 12
-            Layout.topMargin: 4
-            visible: (page.app.continueReading.id || 0) > 0 && page.app.libraryFilter === "all" && page.app.librarySearch.length === 0
-            implicitHeight: continueRow.implicitHeight + 16
-            radius: 8
+            Layout.leftMargin: 16
+            Layout.rightMargin: 16
+            Layout.topMargin: 12
+            visible: page.app.librarySearch.length === 0 && page.movingBookId <= 0
+            readonly property bool reading: (page.app.continueReading.id || 0) > 0 && page.app.libraryFilter === "all"
+            implicitHeight: cardColumn.implicitHeight + 32
+            radius: 20
             color: page.theme.surface
-            border.color: page.theme.line
-            RowLayout {
-                id: continueRow
+            ColumnLayout {
+                id: cardColumn
                 anchors.fill: parent
-                anchors.margins: 8
-                anchors.leftMargin: 12
-                spacing: 8
-                ColumnLayout {
+                anchors.margins: 16
+                spacing: 14
+                RowLayout {
+                    visible: continueCard.reading
                     Layout.fillWidth: true
-                    spacing: 0
-                    Label { text: qsTr("Continue Reading"); font.pixelSize: 12; color: page.theme.muted }
-                    Label {
-                        Layout.fillWidth: true
-                        text: page.app.continueReading.title || ""
-                        elide: Text.ElideRight
-                        font.pixelSize: page.theme.body
-                        font.weight: Font.DemiBold
-                        color: page.theme.fg
+                    spacing: 14
+                    Rectangle {
+                        objectName: "continueCover"
+                        Layout.preferredWidth: 64
+                        Layout.preferredHeight: 96
+                        radius: 6
+                        clip: true
+                        color: Qt.hsla(((page.app.continueReading.title || "").length * 37 % 360) / 360, 0.35, page.theme.dark ? 0.3 : 0.7, 1)
+                        Image {
+                            anchors.fill: parent
+                            visible: page.app.continueReading.hasCover === true
+                            source: visible ? "image://covers/" + page.app.continueReading.id : ""
+                            asynchronous: true
+                            fillMode: Image.PreserveAspectCrop
+                            sourceSize.height: 200
+                        }
                     }
-                    Label {
+                    ColumnLayout {
                         Layout.fillWidth: true
-                        text: [page.app.continueReading.page || "", page.app.continueReading.percent || ""].filter((s) => s.length > 0).join(" · ")
-                        font.pixelSize: 12
-                        color: page.theme.muted
+                        spacing: 5
+                        Label { text: qsTr("Continue Reading"); font.pixelSize: 12; color: page.theme.muted }
+                        Label {
+                            objectName: "continueTitle"
+                            Layout.fillWidth: true
+                            text: page.app.continueReading.title || ""
+                            wrapMode: Text.Wrap
+                            maximumLineCount: 2
+                            elide: Text.ElideRight
+                            font.pixelSize: page.theme.body + 1
+                            font.weight: Font.DemiBold
+                            color: page.theme.fg
+                        }
+                        Rectangle {
+                            Layout.fillWidth: true
+                            Layout.topMargin: 3
+                            implicitHeight: 4
+                            radius: 2
+                            color: page.theme.line
+                            Rectangle {
+                                width: parent.width * Math.max(0, Math.min(1, page.app.continueReading.progress || 0))
+                                height: parent.height
+                                radius: 2
+                                color: page.theme.accent
+                            }
+                        }
+                        Label {
+                            objectName: "continuePlace"
+                            Layout.fillWidth: true
+                            text: [page.app.continueReading.page || "", page.app.continueReading.percent || ""].filter((s) => s.length > 0).join(" · ")
+                            elide: Text.ElideRight
+                            font.pixelSize: 12
+                            color: page.theme.muted
+                        }
                     }
                 }
-                Button {
-                    objectName: "continueButton"
-                    text: qsTr("Continue")
-                    highlighted: true
-                    onClicked: page.app.openBook(page.app.continueReading.id)
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 10
+                    Button {
+                        id: continueButton
+                        objectName: "continueButton"
+                        visible: continueCard.reading
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 1
+                        implicitHeight: 46
+                        text: qsTr("Continue")
+                        font.pixelSize: page.theme.body
+                        font.weight: Font.Medium
+                        contentItem: Label { text: continueButton.text; font: continueButton.font; color: page.theme.accentText; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight }
+                        background: Rectangle { radius: 23; color: page.theme.accent; opacity: continueButton.down ? 0.85 : 1 }
+                        onClicked: page.app.openBook(page.app.continueReading.id)
+                    }
+                    Button {
+                        id: practiceButton
+                        objectName: "libraryPractice"
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 1
+                        implicitHeight: 46
+                        text: qsTr("Practice")
+                        font.pixelSize: page.theme.body
+                        font.weight: Font.Medium
+                        contentItem: Item {
+                            implicitWidth: practiceFace.implicitWidth
+                            implicitHeight: practiceFace.implicitHeight
+                            Row {
+                                id: practiceFace
+                                anchors.centerIn: parent
+                                spacing: 8
+                                Icon { anchors.verticalCenter: parent.verticalCenter; width: 18; height: 18; name: "cards"; color: page.theme.accent }
+                                Label {
+                                    objectName: "libraryPracticeText"
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: practiceButton.text
+                                    font: practiceButton.font
+                                    color: page.theme.fg
+                                }
+                            }
+                        }
+                        background: Rectangle {
+                            radius: 23
+                            color: practiceMenu.visible ? Qt.rgba(page.theme.accent.r, page.theme.accent.g, page.theme.accent.b, 0.12) : "transparent"
+                            border.color: practiceMenu.visible ? page.theme.accent : page.theme.line
+                        }
+                        onClicked: practiceMenu.popup(practiceButton, practiceButton.width - practiceMenu.width, practiceButton.height + 6)
+                    }
+                }
+            }
+            // Flashcards (with how many are due), the Word List, Translate: the Words screen at that section.
+            Menu {
+                id: practiceMenu
+                objectName: "libraryPracticeMenu"
+                width: Math.min(page.width - 32, 260)
+                MenuItem {
+                    objectName: "libraryFlashcards"
+                    text: qsTr("Flashcards")
+                    icon.source: ""
+                    leftPadding: 14
+                    contentItem: RowLayout {
+                        spacing: 12
+                        Icon { Layout.preferredWidth: 20; Layout.preferredHeight: 20; name: "cards"; color: page.theme.accent }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 0
+                            Label { text: qsTr("Flashcards"); color: page.theme.fg; font.pixelSize: page.theme.body }
+                            Label {
+                                objectName: "libraryFlashcardsDue"
+                                readonly property int due: page.app && page.app.practice ? (page.app.practice.cards || 0) : 0
+                                text: due === 1 ? qsTr("1 card to practice") : qsTr("%1 cards to practice").arg(due)
+                                color: page.theme.muted
+                                font.pixelSize: 12
+                            }
+                        }
+                    }
+                    onTriggered: page.wordsRequested(0)
+                }
+                MenuItem {
+                    objectName: "libraryWordList"
+                    text: qsTr("Word List")
+                    leftPadding: 14
+                    contentItem: RowLayout {
+                        spacing: 12
+                        Icon { Layout.preferredWidth: 20; Layout.preferredHeight: 20; name: "list"; color: page.theme.accent }
+                        Label { Layout.fillWidth: true; text: qsTr("Word List"); color: page.theme.fg; font.pixelSize: page.theme.body }
+                    }
+                    onTriggered: page.wordsRequested(1)
+                }
+                MenuItem {
+                    objectName: "libraryTranslate"
+                    text: qsTr("Translate")
+                    leftPadding: 14
+                    contentItem: RowLayout {
+                        spacing: 12
+                        Icon { Layout.preferredWidth: 20; Layout.preferredHeight: 20; name: "translate"; color: page.theme.accent }
+                        Label { Layout.fillWidth: true; text: qsTr("Translate"); color: page.theme.fg; font.pixelSize: page.theme.body }
+                    }
+                    onTriggered: page.wordsRequested(2)
                 }
             }
         }
 
-        // Practice, the Word List and Translate from the library, without opening a book (the owner's report,
-        // 2026-12-16: "no easy way ... from the home screen"; the Words button in the header wasn't seen as the way).
+        // "Library", then the filter and the order on one line (they were a row of boxes: the owner's report,
+        // 2026-12-16, "very busy"): each opens its choices.
         RowLayout {
-            objectName: "wordsRow"
+            objectName: "libraryLine"
             Layout.fillWidth: true
-            Layout.leftMargin: 12
-            Layout.rightMargin: 12
-            Layout.topMargin: 6
-            visible: page.app.librarySearch.length === 0 && page.movingBookId <= 0
-            spacing: 8
-            Repeater {
-                model: [{ icon: "cards", text: qsTr("Practice"), tab: 0, id: "libraryPractice" },
-                        { icon: "list", text: qsTr("Word List"), tab: 1, id: "libraryWordList" },
-                        { icon: "translate", text: qsTr("Translate"), tab: 2, id: "libraryTranslate" }]
-                delegate: AbstractButton {
-                    id: wordsTile
-                    required property var modelData
-                    objectName: modelData.id
-                    Layout.fillWidth: true
-                    Layout.preferredWidth: 1   // the three of one width
-                    implicitHeight: 46
-                    text: modelData.text
-                    background: Rectangle {
-                        radius: 10
-                        color: wordsTile.down ? page.theme.pop : page.theme.surface
-                        border.color: page.theme.line
+            Layout.leftMargin: 18
+            Layout.rightMargin: 10
+            Layout.topMargin: 14
+            spacing: 2
+            Label {
+                text: qsTr("Library")
+                font.pixelSize: page.theme.body + 2
+                font.weight: Font.DemiBold
+                color: page.theme.fg
+                Layout.rightMargin: 8
+            }
+            Item { Layout.fillWidth: true }
+            // The filter (the phone's fonts lack ▾: chevrons are drawn, 2026-11-29).
+            ToolButton {
+                id: filterButton
+                objectName: "filterButton"
+                Layout.maximumWidth: Math.max(60, (parent.width - 100) / 2)
+                implicitHeight: page.theme.touch
+                font.pixelSize: page.theme.small
+                text: page.filterName
+                contentItem: Label {
+                    id: filterText
+                    objectName: "filterText"
+                    text: page.filterName
+                    font: filterButton.font
+                    elide: Text.ElideRight
+                    color: page.theme.muted
+                    verticalAlignment: Text.AlignVCenter
+                }
+                background: Item {}
+                onClicked: filters.open()
+            }
+            Label { text: "·"; color: page.theme.muted; font.pixelSize: page.theme.small }
+            ToolButton {
+                id: sortButton
+                objectName: "librarySort"
+                Layout.maximumWidth: Math.max(80, (parent.width - 100) / 2)
+                implicitHeight: page.theme.touch
+                font.pixelSize: page.theme.small
+                readonly property string sortName: {
+                    const list = page.app ? page.app.librarySorts() : []
+                    for (let i = 0; i < list.length; ++i) if (list[i].key === page.app.librarySort) return list[i].name
+                    return ""
+                }
+                text: sortName
+                contentItem: RowLayout {
+                    spacing: 4
+                    Label {
+                        objectName: "librarySortText"
+                        Layout.fillWidth: true
+                        Layout.maximumWidth: implicitWidth
+                        text: sortButton.sortName
+                        font: sortButton.font
+                        elide: Text.ElideRight
+                        color: page.theme.muted
                     }
-                    contentItem: Item {
-                        id: tileFace
-                        readonly property real room: wordsTile.width - 12
-                        readonly property bool withIcon: room >= 20 + 6 + tileText.implicitWidth
-                        Row {
-                            anchors.centerIn: parent
-                            spacing: 6
-                            Icon {
-                                anchors.verticalCenter: parent.verticalCenter
-                                visible: tileFace.withIcon
-                                width: 20
-                                height: 20
-                                name: wordsTile.modelData.icon
-                                color: page.theme.accent
-                            }
-                            Label {
-                                id: tileText
-                                objectName: wordsTile.modelData.id + "Text"
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: Math.min(implicitWidth, tileFace.room - (tileFace.withIcon ? 26 : 0))
-                                text: wordsTile.modelData.text
-                                font.pixelSize: page.theme.small + 1
-                                font.weight: Font.DemiBold
-                                fontSizeMode: Text.HorizontalFit
-                                minimumPixelSize: 9
-                                elide: Text.ElideRight
-                                horizontalAlignment: Text.AlignHCenter
-                                color: page.theme.fg
-                            }
-                        }
+                    Icon { name: "chevronDown"; color: page.theme.muted; Layout.preferredWidth: 16; Layout.preferredHeight: 16 }
+                }
+                background: Item {}
+                onClicked: sortMenu.popup(sortButton, sortButton.width - sortMenu.width, sortButton.height)
+            }
+            // The orders; the order the other way round (saying which way it is, as on the desktop); Reset Order for
+            // Custom (back to Recently Read, the order arranged forgotten).
+            Menu {
+                id: sortMenu
+                objectName: "librarySortMenu"
+                Repeater {
+                    model: page.app ? page.app.librarySorts() : []
+                    delegate: MenuItem {
+                        required property var modelData
+                        objectName: "sort-" + modelData.key
+                        text: modelData.name
+                        checkable: true
+                        checked: page.app.librarySort === modelData.key
+                        onTriggered: page.app.librarySort = modelData.key
                     }
-                    onClicked: page.wordsRequested(modelData.tab)
+                }
+                MenuSeparator {}
+                MenuItem {
+                    objectName: "librarySortOrder"
+                    readonly property bool offered: page.app.librarySort !== "custom"   // (in the menu when it opens)
+                    visible: offered
+                    height: offered ? implicitHeight : 0
+                    text: page.app ? qsTr("Order: %1").arg(page.app.librarySortOrder) : ""
+                    onTriggered: page.app.librarySortReversed = !page.app.librarySortReversed
+                }
+                MenuItem {
+                    objectName: "resetOrder"
+                    readonly property bool offered: page.app.librarySort === "custom"
+                    visible: offered
+                    height: offered ? implicitHeight : 0
+                    text: qsTr("Reset Order")
+                    onTriggered: resetOrderDialog.open()
                 }
             }
         }
@@ -885,20 +1031,30 @@ Page {
         onAccepted: page.app.locateBook(page.menuBookId, selectedFile)
     }
 
+    // Add Book: a "+" (option B of the mock-ups, 2026-12-16); its name with no books yet, where it is the way in.
     Button {
         id: addButton
+        objectName: "addBookButton"
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         anchors.margins: 20
         text: qsTr("Add Book")
+        Accessible.name: text
         enabled: !page.app.busy
+        readonly property bool named: page.app.bookCount === 0
         font.pixelSize: page.theme.body
         font.weight: Font.DemiBold
-        implicitHeight: 52
-        leftPadding: 24
-        rightPadding: 24
-        contentItem: Label { text: addButton.text; font: addButton.font; color: page.theme.accentText; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
-        background: Rectangle { radius: 26; color: page.theme.accent; opacity: addButton.enabled ? 1 : 0.5 }
+        implicitHeight: 56
+        implicitWidth: named ? implicitContentWidth + 48 : 56
+        leftPadding: named ? 24 : 0
+        rightPadding: named ? 24 : 0
+        contentItem: Item {
+            implicitWidth: addButton.named ? addLabel.implicitWidth : 26
+            implicitHeight: 26
+            Icon { anchors.centerIn: parent; visible: !addButton.named; width: 26; height: 26; name: "plus"; color: page.theme.accentText }
+            Label { id: addLabel; anchors.centerIn: parent; visible: addButton.named; text: addButton.text; font: addButton.font; color: page.theme.accentText }
+        }
+        background: Rectangle { radius: addButton.named ? 28 : 18; color: page.theme.accent; opacity: addButton.enabled ? 1 : 0.5 }
         onClicked: picker.open()
     }
 

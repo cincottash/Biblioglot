@@ -3,12 +3,14 @@
 #include "FlipAnimation.h"
 #include "HeadButtons.h"
 #include "Icons.h"
+#include "SlowMoments.h"
 
 #include <QApplication>
 #include <QHash>
 #include <QClipboard>
 #include <QGraphicsDropShadowEffect>
 #include <QHBoxLayout>
+#include <QHideEvent>
 #include <QLabel>
 #include <QLocale>
 #include <QPushButton>
@@ -200,14 +202,45 @@ TranslationPopup::TranslationPopup(QWidget* parent) : QFrame(parent)
     m_flip->setCursor(Qt::PointingHandCursor);
     m_flip->setProperty("testId", "tpFlip");
     m_flip->hide();
+    // A question that didn't come back in time: Retry, or Go Back to the answer before (the owner's request,
+    // 2026-12-16: "if it times out there should be displayed a retry or go back option").
+    m_retry = new QPushButton(tr("Retry"));
+    m_retry->setObjectName(QStringLiteral("Primary"));
+    m_retry->setFocusPolicy(Qt::NoFocus);
+    m_retry->setCursor(Qt::PointingHandCursor);
+    m_retry->setProperty("testId", "tpRetry");
+    m_retry->hide();
+    m_goBack = new QPushButton(tr("Go Back"));
+    m_goBack->setFocusPolicy(Qt::NoFocus);
+    m_goBack->setCursor(Qt::PointingHandCursor);
+    m_goBack->setToolTip(tr("The answer that was there before"));
+    m_goBack->setProperty("testId", "tpGoBack");
+    m_goBack->hide();
+    actions->addWidget(m_retry);
+    actions->addWidget(m_goBack);
     actions->addWidget(m_copy);
     actions->addWidget(m_settings);
     actions->addStretch(1);
     actions->addWidget(m_flip);
     m_lay->addLayout(actions);
+    // "Asking Gemini… 6 s", and Stop beside it while a question is on its way (the owner's request, 2026-12-16: "add the
+    // option to stop a translation that's in progress").
+    auto* sourceRow = new QHBoxLayout;
+    sourceRow->setContentsMargins(0, 0, 0, 0);
     m_source = label("tpSource", "Muted");
     m_source->setStyleSheet(QStringLiteral("font-size: 11px;"));
-    m_lay->addWidget(m_source);
+    sourceRow->addWidget(m_source, 1);
+    m_stop = new QPushButton(tr("Stop"));
+    m_stop->setFocusPolicy(Qt::NoFocus);
+    m_stop->setCursor(Qt::PointingHandCursor);
+    m_stop->setToolTip(tr("Stop asking, and show the answer that was there before"));
+    m_stop->setProperty("testId", "tpStop");
+    m_stop->hide();
+    sourceRow->addWidget(m_stop, 0, Qt::AlignVCenter);
+    m_lay->addLayout(sourceRow);
+    connect(m_stop, &QPushButton::clicked, this, &TranslationPopup::stopRequested);
+    connect(m_retry, &QPushButton::clicked, this, &TranslationPopup::retryRequested);
+    connect(m_goBack, &QPushButton::clicked, this, &TranslationPopup::goBackRequested);
 
     connect(m_copy, &QPushButton::clicked, this, [this] {
         QApplication::clipboard()->setText(copyText());
@@ -318,6 +351,39 @@ void TranslationPopup::showLoading(const QString& text, const QString& language,
     if (m_askingTick) m_askingTick->stop();
     m_source->setText(QString());
     m_source->hide();
+    m_stop->hide();
+    m_retry->hide();
+    m_goBack->hide();
+    place();
+}
+
+void TranslationPopup::hideEvent(QHideEvent* e)
+{
+    QFrame::hideEvent(e);
+    if (!m_loading || e->spontaneous()) return;   // the window minimized: still waiting for it
+    // Not waiting for it any more: the question stops (it went on unseen before).
+    m_loading = false;
+    if (m_askingTick) m_askingTick->stop();
+    m_stop->hide();
+    emit closedWhileAsking();
+}
+
+void TranslationPopup::showFailed(const QString& title, const QString& why, bool canGoBack)
+{
+    showNothing(why);
+    m_translation->setText(title);
+    m_settings->hide();
+    m_retry->show();
+    m_goBack->setVisible(canGoBack);
+    place();
+}
+
+void TranslationPopup::showNotice(const QString& text)
+{
+    if (!isVisible()) return;
+    m_speechNote->setText(text);
+    m_speechNote->show();
+    m_speechSettings->hide();
     place();
 }
 
@@ -332,6 +398,7 @@ void TranslationPopup::showAsking(const QString& provider)
     }
     m_askingSince.start();
     m_askingTick->start();
+    m_stop->show();
     updateAsking();
 }
 
@@ -357,6 +424,9 @@ void TranslationPopup::updateAsking()
 void TranslationPopup::showResult(const core::TranslationResult& r, bool dictionaryFirst)
 {
     m_loading = false;
+    m_stop->hide();
+    m_retry->hide();
+    m_goBack->hide();
     m_result = r;
     // Two sides when there is a definition in the book's language, for a book not in the reader's language: the
     // translation all in the reader's language (no word of the book's: the owner's request, 2026-11-25), the
@@ -478,6 +548,9 @@ void TranslationPopup::flipSide()
 void TranslationPopup::showNothing(const QString& why)
 {
     m_loading = false;
+    m_stop->hide();
+    m_retry->hide();
+    m_goBack->hide();
     m_result = {};
     m_twoSides = false;
     m_flip->hide();
@@ -497,6 +570,9 @@ void TranslationPopup::showNothing(const QString& why)
 void TranslationPopup::showExplanation(const core::TranslationResult& r)
 {
     m_loading = false;
+    m_stop->hide();
+    m_retry->hide();
+    m_goBack->hide();
     m_result = r;
     m_twoSides = false;
     m_flip->hide();
@@ -580,6 +656,7 @@ int TranslationPopup::naturalHeight(int w)
 
 void TranslationPopup::place()
 {
+    slow::Mark mark("TranslationPopup::place");
     QWidget* p = parentWidget();
     if (!p) return;
     const int roomW = p->width() - 32, roomH = p->height() - 32;

@@ -44,6 +44,11 @@ public:
     // The reader's own language (English for now: the translations are English).
     static QString readerLanguage() { return core::languages::readerLanguage(); }   // Settings > General > Your Language
     void showNothing(const QString& why);
+    // A question that didn't come back (too slow, or Google couldn't answer): `title` ("Gemini didn't answer in
+    // time."), why, Retry, and Go Back when there was an answer before.
+    void showFailed(const QString& title, const QString& why, bool canGoBack);
+    // A line under the word (above the answer): "Gemini was stopped. The earlier answer:".
+    void showNotice(const QString& text);
     // Explain This Sentence: the sentence in English, then the notes on how it works.
     void showExplanation(const core::TranslationResult& r);
     // Hear Pronunciation can't read this language: why, and (Windows) a button to the system's speech settings.
@@ -70,6 +75,10 @@ signals:
     void sizeChosen(const QSize& size);   // dragged to this size; empty: the automatic size again (a double-click)
     void settingsRequested();
     void askGeminiRequested();
+    void stopRequested();            // Stop while a question is on its way
+    void retryRequested();           // Retry after a question that didn't come back
+    void goBackRequested();          // Go Back to the answer before it
+    void closedWhileAsking();        // closed (Esc, a click elsewhere) while a question was on its way
     void highlightRequested();
     void speakRequested(const QString& text, const QString& language);
     void speechSettingsRequested();
@@ -82,6 +91,7 @@ public:
 
 protected:
     void wheelEvent(QWheelEvent* e) override;   // scrolls the answer; never turns the page behind (keepPopupWheel)
+    void hideEvent(QHideEvent* e) override;     // closed while asking: closedWhileAsking()
 
 private:
     void applySide();
@@ -128,6 +138,9 @@ private:
     bool m_canHighlight = false;
     QPushButton* m_settings;
     QPushButton* m_askGemini;
+    QPushButton* m_stop = nullptr;     // beside "Asking …" while a question is on its way
+    QPushButton* m_retry = nullptr;    // after a question that didn't come back
+    QPushButton* m_goBack = nullptr;
     class HeadButtons* m_headButtons;
     class QHBoxLayout* m_head;
     class QHBoxLayout* m_belowHead;

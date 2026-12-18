@@ -52,6 +52,8 @@ public:
                : kind == TranslationRequest::Kind::Explain  ? m_explainDeadlineMs
                                                              : m_deadlineMs;
     }
+    // What `finished` says when a lookup of this kind ran out of time (Retry and Go Back are offered for it).
+    QString deadlineWhy(TranslationRequest::Kind kind) const { return tr("No answer within %1 seconds.").arg(deadline(kind) / 1000); }
     // A file for what went wrong with the online engines (the engine, its error and how long it took; never the text
     // looked up or a key); empty: none kept.
     void setLogFile(const QString& path) { m_logFile = path; }
@@ -59,6 +61,9 @@ public:
 
     // Starts a lookup; `finished` reports it with the returned id. A newer lookup doesn't cancel older ones.
     int translate(const TranslationRequest& request);
+    // Stop (the owner's request, 2026-12-16: "add the option to stop a translation that's in progress"): the lookup
+    // ends without `finished`, and the engines stop asking for it (also after its deadline, before Retry).
+    void stop(int id);
     // An engine (by name) that a lookup naming it (TranslationRequest::onlyProvider) would ask now: set up, and not
     // held back by Keep This Book Offline.
     bool canAsk(const QString& provider) const;
@@ -108,6 +113,12 @@ private:
     // Lookups on their way, by cache key: the same lookup asked again meanwhile (a double double-click) waits
     // for the first answer instead of using the allowance twice.
     QHash<QString, QList<int>> m_inFlight;
+    // Each question on its way, by the same key: the lookup that asked it (the engines' ticket) and its state.
+    struct Flight {
+        int ticket = 0;
+        std::shared_ptr<Lookup> state;
+    };
+    QHash<QString, Flight> m_flights;
     QString m_logFile;
     int m_deadlineMs = kDeadlineMs, m_explainDeadlineMs = kExplainDeadlineMs, m_paragraphsDeadlineMs = kParagraphsDeadlineMs;
 };

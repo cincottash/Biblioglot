@@ -7,6 +7,7 @@
 #include "Translation.h"
 
 #include <QElapsedTimer>
+#include <QHash>
 #include <QPointer>
 #include <QUrl>
 
@@ -90,11 +91,15 @@ public:
         s_hedgeMs = ms > 0 ? ms : kHedgeMs;
     }
 
+    // Stop: every try of that lookup's question ends now (none is sent after), and its answer is dropped.
+    void stop(int ticket) override;
+
 private:
     static inline int s_stallMs = kStallMs;
     static inline int s_hedgeExplainMs = kHedgeExplainMs;
     static inline int s_hedgeMs = kHedgeMs;
     struct Tries;
+    QHash<int, std::weak_ptr<Tries>> m_byTicket;   // the questions on their way, by TranslationRequest::ticket
     void send(const TranslationRequest& request, Done done, std::shared_ptr<Tries> tries, const QString& model);
     // The model for another try after one on `after` (the other one; the chosen one when the other isn't there).
     QString nextModel(const Tries& tries, const QString& after) const;

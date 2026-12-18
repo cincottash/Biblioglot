@@ -1,5 +1,7 @@
 #include "DictionaryPopup.h"
 
+#include "SlowMoments.h"
+
 #include "FlipAnimation.h"
 #include "HeadButtons.h"
 #include "Icons.h"
@@ -127,9 +129,10 @@ DictionaryPopup::DictionaryPopup(QWidget* parent) : QFrame(parent)
     m_lay->addWidget(m_back, 0, Qt::AlignLeft);
     connect(m_back, &QPushButton::clicked, this, &DictionaryPopup::goBack);
 
-    // A word of the entry double-clicked, or right-click > Look Up: that word's card (the owner's request, 2026-12-15:
-    // a word of a Spanish definition one didn't know, "I want to get used to looking up words in the spanish
-    // dictionary").
+    // A word of the entry, right-click > Look Up: that word's card (the owner's request, 2026-12-15: a word of a
+    // Spanish definition one didn't know, "I want to get used to looking up words in the spanish dictionary"). As on
+    // the page (the owner's request, 2026-12-16): a double-click only selects a word, and a right-click selects the word
+    // under the pointer for its menu; before, a double-click looked the word up at once.
     m_body = new QLabel;
     m_body->setProperty("testId", "dcBody");
     m_body->setWordWrap(true);
@@ -137,12 +140,10 @@ DictionaryPopup::DictionaryPopup(QWidget* parent) : QFrame(parent)
     m_body->setTextInteractionFlags(Qt::TextSelectableByMouse);
     m_body->setFocusPolicy(Qt::NoFocus);
     m_body->setAlignment(Qt::AlignLeft | Qt::AlignTop);
-    m_body->setToolTip(tr("Double-click a word to look it up"));
-    m_body->installEventFilter(this);
+    m_body->setToolTip(tr("Right-click a word to look it up"));
     m_body->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(m_body, &QWidget::customContextMenuRequested, this, [this](const QPoint& at) {
-        QMenu* menu = bodyMenu();
-        menu->popup(m_body->mapToGlobal(at));
+        menuAt(at)->popup(m_body->mapToGlobal(at));
     });
     m_scroll = new QScrollArea;
     m_scroll->setWidget(m_body);
@@ -352,12 +353,21 @@ QString DictionaryPopup::toHtml(const core::DictionaryCard& card, const Theme& t
     return core::dictionaryCardHtml(card, t.fg, t.muted, t.line);
 }
 
-bool DictionaryPopup::eventFilter(QObject* watched, QEvent* e)
+QMenu* DictionaryPopup::menuAt(const QPoint& at)
 {
-    // A double-click on the entry selects a word (the label does), then looks it up once the selection is made.
-    if (watched == m_body && e->type() == QEvent::MouseButtonDblClick && static_cast<QMouseEvent*>(e)->button() == Qt::LeftButton)
-        QTimer::singleShot(0, this, &DictionaryPopup::lookUpBodySelection);
-    return QFrame::eventFilter(watched, e);
+    // The label selects the word under a double-click itself: one is sent to it at the pointer. A pointer inside the
+    // selection keeps the selection (its menu is for all of it).
+    const int before = m_body->hasSelectedText() ? m_body->selectionStart() : -1;
+    const int length = int(m_body->selectedText().size());
+    const QPointF local(at);
+    const QPointF global(m_body->mapToGlobal(at));
+    QMouseEvent press(QEvent::MouseButtonDblClick, local, global, Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(m_body, &press);
+    QMouseEvent release(QEvent::MouseButtonRelease, local, global, Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(m_body, &release);
+    const int now = m_body->hasSelectedText() ? m_body->selectionStart() : -1;
+    if (before >= 0 && length > 0 && (now < 0 || (now >= before && now < before + length))) m_body->setSelection(before, length);
+    return bodyMenu();
 }
 
 QMenu* DictionaryPopup::bodyMenu()
@@ -372,7 +382,7 @@ QMenu* DictionaryPopup::bodyMenu()
     QAction* look = menu->addAction(word ? tr("Look Up “%1”").arg(w) : tr("Look Up"), this, &DictionaryPopup::lookUpBodySelection);
     look->setProperty("testId", "dcLookUp");
     look->setEnabled(word);
-    if (!word) look->setToolTip(tr("Select a word of the entry first (a double-click looks it up)."));
+    if (!word) look->setToolTip(tr("Select a word of the entry first (a double-click selects one)."));
     menu->setToolTipsVisible(true);
     QAction* copy = menu->addAction(tr("Copy"), this, [w] { QApplication::clipboard()->setText(w); });
     copy->setProperty("testId", "dcCopy");
@@ -517,6 +527,7 @@ void DictionaryPopup::showCard(const core::DictionaryCard& card, const QString& 
 
 void DictionaryPopup::showSides(const Side& front, const Side& back, const QRect& anchor)
 {
+    slow::Mark mark("DictionaryPopup::showSides");
     m_sides[0] = front;
     m_sides[1] = back;
     m_front = true;
@@ -575,6 +586,7 @@ void DictionaryPopup::setHighlight(bool available, bool highlighted, const QColo
 
 void DictionaryPopup::place()
 {
+    slow::Mark mark("DictionaryPopup::place");
     QWidget* p = parentWidget();
     if (!p) return;
     const int roomW = p->width() - 32, roomH = p->height() - 32;

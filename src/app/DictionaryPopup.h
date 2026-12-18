@@ -113,6 +113,9 @@ public:
     void lookUpBodySelection();             // the entry's selected words (tests: after selecting them)
     QLabel* body() const { return m_body; }
     QMenu* bodyMenu();                      // the entry's right-click menu (Look Up, Copy); it deletes itself
+    // A right-click at `at` (the entry's coordinates), as on the page: inside the selection the menu is for it;
+    // elsewhere the word there is selected first. Returns the menu (not shown yet).
+    QMenu* menuAt(const QPoint& at);
 
 signals:
     void wordLookedUp(const QString& word, const QString& language);   // its card shows now
@@ -134,7 +137,6 @@ public:
 
 protected:
     void wheelEvent(QWheelEvent* e) override;   // scrolls the card; never turns the page behind (keepPopupWheel)
-    bool eventFilter(QObject* watched, QEvent* e) override;
 
 private:
     void place();

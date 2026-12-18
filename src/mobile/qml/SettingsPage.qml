@@ -212,6 +212,21 @@ Page {
                     }
                 }
                 Note { text: qsTr("Asked on a page nothing was selected, looked up or marked on, and that has no bookmark.") }
+                Switch {
+                    objectName: "optLockPageWhilePracticing"
+                    text: qsTr("Lock the Page While Practicing")
+                    Layout.fillWidth: true
+                    checked: settings.app.options.lockPageWhilePracticing === true
+                    onToggled: settings.app.setOption("lockPageWhilePracticing", checked)
+                    contentItem: Label {
+                        leftPadding: parent.indicator.width + parent.spacing
+                        text: parent.text
+                        wrapMode: Text.Wrap
+                        color: settings.theme.fg
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                }
+                Note { text: qsTr("While Practice, the Word List or Translate is open under the book, a swipe doesn't turn its page.") }
             }
             // What joins the Word List (on the Practice screen before 2026-12-10, as on the desktop: now in Settings).
             Section { text: qsTr("WORD LIST") }
@@ -519,7 +534,7 @@ Page {
                     id: volumeSlider
                     objectName: "optSpeechVolume"
                     Layout.fillWidth: true
-                    from: 0; to: 100; stepSize: 5
+                    from: 0; to: 100; stepSize: 1
                     value: settings.app.options.speechVolume === undefined ? 100 : settings.app.options.speechVolume
                     onMoved: settings.app.setOption("speechVolume", Math.round(value))
                 }

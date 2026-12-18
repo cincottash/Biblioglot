@@ -14,6 +14,7 @@
 
 #include "MeaningDialog.h"
 #include "Theme.h"
+#include "VoiceOptions.h"
 
 #include "core/practice/Scheduler.h"
 #include "core/practice/Session.h"
@@ -174,6 +175,9 @@ public:
     QPushButton* restartButton() const { return m_restart; }
     // On the card: Hear Pronunciation and the star (the owner's request, 2026-12-15).
     void hearCard();
+    // The computer's voices, for the card's read-aloud settings (the reader's own list).
+    void setVoices(std::function<QList<VoiceOptions::Voice>()> voices) { m_voices = std::move(voices); }
+    class QToolButton* cardVoiceButton() const { return m_cardVoice; }
     void starCard();
     // The card's text (Card Text: a font and a size, in %) and its size dragged at its edges (kept; 0: the usual size).
     void applyCardText();
@@ -228,6 +232,8 @@ signals:
     void showInBookRequested(int bookId, const QString& cfi, int spine, int start, int end);
     void settingsChanged();
     void speakRequested(const QString& text, const QString& language);   // the dictionary card's Hear Pronunciation
+    // A card's word read aloud by itself (Read Words Aloud on the Cards): quietly nothing without a voice for it.
+    void readAloudRequested(const QString& text, const QString& language);
     void translationSettingsRequested();                                 // its Get Definitions…
     void cardGoneThrough();        // Next Card: one more flashcard practised today (the statistics count them)
 
@@ -365,14 +371,22 @@ private:
     QLabel* m_counts;
     QLabel* m_empty;
     QComboBox* m_book;
-    QCheckBox* m_dir[4];
-    QLabel* m_dirHint[4] = {nullptr, nullptr, nullptr, nullptr};   // under each: what the card shows and asks
-    QCheckBox* m_passages;
+    // The page's sections (What to Practice, Cards, Advanced): framed, folding, dragged into any order (FoldCards.h; the
+    // redesign the owner signed off on 2026-12-16).
+    class CardColumn* m_startCards = nullptr;
+    class QBoxLayout* m_startHead = nullptr;   // the title beside Start Practice; above it beside the book
+    QList<class QGridLayout*> m_startGrids;    // the sections' grids (their names' column is narrower beside the book)
+    // Show First: the book's language (the card "recognize") or the reader's ("recall"); under it, what that asks.
+    class SegmentedTabs* m_showFirst = nullptr;
+    QLabel* m_showFirstHint = nullptr;
+    void showFirstHint();
     QCheckBox* m_starred;
     // How (the owner's request, 2026-12-10: "this menu is really confusing and I think it has too many options"): two
     // short choices beside Order instead of two long check boxes. What joins the Word List is in Settings now.
-    QComboBox* m_answerBy;      // "turn" the card over, or "type" the answer
+    class SegmentedTabs* m_answerBy;   // turn the card over (0), or type the answer (1)
     QComboBox* m_cardFront;     // "word" alone, or the word in its "sentence"
+    QCheckBox* m_readCards = nullptr;   // Read Words Aloud on the Cards
+    QLabel* m_readCardsHint = nullptr;
     QComboBox* m_order;
     QPushButton* m_start;
     QLabel* m_startHint;
@@ -398,6 +412,12 @@ private:
     QPushButton* m_nextCard = nullptr;
     QWidget* m_cardPage = nullptr;            // the card's page: a click on its empty space turns the card too
     class QToolButton* m_cardHear = nullptr;
+    // The card's read-aloud settings, opened by the button beside the speaker (as the translation pop-up's).
+    class QToolButton* m_cardVoice = nullptr;
+    class VoiceOptions* m_cardVoiceOptions = nullptr;
+    std::function<QList<VoiceOptions::Voice>()> m_voices;
+    int m_readAloudCard = 0;   // the card whose word was read aloud by itself (once a card)
+    void readCardAloud();
     class QToolButton* m_cardStar = nullptr;
     QPushButton* m_restart = nullptr;
     class QComboBox* m_cardFont = nullptr;

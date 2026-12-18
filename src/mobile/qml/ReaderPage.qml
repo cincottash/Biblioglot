@@ -21,9 +21,9 @@ Page {
     // The translation or the dictionary up (or closing): the page under it doesn't turn.
     function sheetUp() { return sheet.visible || card.visible }
     // Practice, the Word List or Translate open beside the book: its pages don't turn (the owner's report, 2026-12-16:
-    // a page turned while changing cards; then "block the book while any practice tab is open"). Words on the page
-    // can still be selected, and a link still followed.
-    function practiceUp() { return practiceShown }
+    // a page turned while changing cards; then "block the book while any practice tab is open"), while Settings' Lock
+    // the Page While Practicing is on (the default). Words on the page can still be selected, and a link still followed.
+    function practiceUp() { return practiceShown && app !== null && app.options.lockPageWhilePracticing !== false }
     signal settingsRequested()
     signal closeRequested()
 
@@ -161,9 +161,15 @@ Page {
                     return
                 }
                 if (reader.selecting) return
-                if (noTurn || reader.practiceUp() || pagePinch.active || Date.now() - reader.pinchedAt < 400) return
                 // Mostly sideways: a finger that went more up or down than across (scrolling something) turns nothing.
-                if (Math.abs(swipeY) * 1.2 > Math.abs(swipeX)) return
+                const sideways = Math.abs(swipeY) * 1.2 <= Math.abs(swipeX)
+                // A swipe on the locked page: why nothing turns.
+                if (reader.practiceUp() && !reader.sheetUp() && sideways && Math.abs(swipeX) > 40) {
+                    lockedLabel.visible = true
+                    lockedTimer.restart()
+                }
+                if (noTurn || reader.practiceUp() || pagePinch.active || Date.now() - reader.pinchedAt < 400) return
+                if (!sideways) return
                 // Right to left, a swipe to the right goes forward.
                 const forward = reader.app.rightToLeft ? swipeX > 40 : swipeX < -40
                 const back = reader.app.rightToLeft ? swipeX < -40 : swipeX > 40
@@ -534,6 +540,57 @@ Page {
                 }
                 IconButton { objectName: "nextChapterButton"; theme: reader.theme; iconName: "chapterNext"; text: qsTr("Next Chapter"); onClicked: reader.app.nextChapter() }
             }
+            // The place in the book set by hand (the owner's request, 2026-12-17): otherwise it never goes back.
+            // Moving it back is asked first.
+            Button {
+                objectName: "setPlaceButton"
+                Layout.fillWidth: true
+                flat: true
+                font.pixelSize: reader.theme.small
+                text: qsTr("Set My Place Here")
+                onClicked: {
+                    const q = reader.app.placeQuestion()
+                    if (q.back) {
+                        setPlaceText.text = q.text
+                        setPlaceDialog.open()
+                    } else if (reader.app.setPlaceHere()) {
+                        reader.chrome = false
+                    }
+                }
+            }
+        }
+    }
+
+    Dialog {
+        id: setPlaceDialog
+        objectName: "setPlaceDialog"
+        anchors.centerIn: parent
+        width: Math.min(parent.width - 48, 380)
+        modal: true
+        title: qsTr("Set My Place Here?")
+        Label {
+            id: setPlaceText
+            objectName: "setPlaceText"
+            width: parent.width
+            wrapMode: Text.Wrap
+            font.pixelSize: reader.theme.body
+            color: reader.theme.fg
+        }
+        footer: RowLayout {
+            spacing: 8
+            Item { Layout.fillWidth: true }
+            Button { objectName: "setPlaceNo"; text: qsTr("Cancel"); flat: true; Layout.bottomMargin: 12; onClicked: setPlaceDialog.close() }
+            Button {
+                objectName: "setPlaceYes"
+                text: qsTr("Set My Place")
+                highlighted: true
+                Layout.rightMargin: 12
+                Layout.bottomMargin: 12
+                onClicked: {
+                    setPlaceDialog.close()
+                    if (reader.app.setPlaceHere()) reader.chrome = false
+                }
+            }
         }
     }
 
@@ -877,6 +934,21 @@ Page {
         color: reader.theme.fg
         background: Rectangle { color: reader.theme.pop; radius: 8; border.color: reader.theme.line }
     }
+    // A swipe on the page while it is locked (Lock the Page While Practicing).
+    Label {
+        id: lockedLabel
+        objectName: "pageLockedLabel"
+        visible: false
+        z: 11
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: 72
+        padding: 10
+        text: qsTr("Page Locked While Practicing")
+        font.pixelSize: reader.theme.body
+        color: reader.theme.fg
+        background: Rectangle { color: reader.theme.pop; radius: 8; border.color: reader.theme.line }
+    }
+    Timer { id: lockedTimer; interval: 1800; onTriggered: lockedLabel.visible = false }
 
     // A new bookmark where the book has others: remove the earlier one(s)? (as on the desktop)
     Dialog {

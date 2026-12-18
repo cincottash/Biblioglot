@@ -25,8 +25,8 @@ QString languageKeyOf(const QLocale& l) { return QLocale::languageToCode(l.langu
 
 }  // namespace
 
-VoiceOptions::VoiceOptions(Settings& settings, std::function<QList<Voice>()> voices, QWidget* parent)
-    : QWidget(parent), m_settings(settings), m_voices(std::move(voices))
+VoiceOptions::VoiceOptions(Settings& settings, std::function<QList<Voice>()> voices, QWidget* parent, Reads reads)
+    : QWidget(parent), m_settings(settings), m_voices(std::move(voices)), m_reads(reads)
 {
     setProperty("testId", "voiceOptions");
     auto* grid = new QGridLayout(this);
@@ -52,6 +52,7 @@ VoiceOptions::VoiceOptions(Settings& settings, std::function<QList<Voice>()> voi
     };
     slider(0, tr("Speed"), -100, 100, "voSpeed", m_rate, m_rateLabel);
     slider(1, tr("Volume"), 0, 100, "voVolume", m_volume, m_volumeLabel);
+    m_volume->setSingleStep(1);   // a step of 1 % (the owner's request, 2026-12-16; it was 10)
     m_voiceLabel = new QLabel(tr("Voice"));
     m_voiceLabel->setObjectName(QStringLiteral("Muted"));
     grid->addWidget(m_voiceLabel, 2, 0);
@@ -59,17 +60,20 @@ VoiceOptions::VoiceOptions(Settings& settings, std::function<QList<Voice>()> voi
     m_voice->setFocusPolicy(Qt::NoFocus);
     m_voice->setProperty("testId", "voVoice");
     grid->addWidget(m_voice, 2, 1, 1, 2);
-    m_readAloud = new QCheckBox(tr("Read Words Aloud When Translated"));
-    m_readAloud->setToolTip(tr("A word, or a phrase of up to four, is read aloud in the book's language when it is translated or "
-                               "looked up in the dictionary. Passages aren't."));
+    const bool cards = m_reads == Reads::Cards;
+    m_readAloud = new QCheckBox(cards ? tr("Read Words Aloud on the Cards") : tr("Read Words Aloud When Translated"));
+    m_readAloud->setToolTip(cards ? tr("A card's word in the book's language is read aloud as its side of the card shows.")
+                                  : tr("A word, or a phrase of up to four, is read aloud in the book's language when it is translated or "
+                                       "looked up in the dictionary. Passages aren't."));
     m_readAloud->setFocusPolicy(Qt::NoFocus);
     m_readAloud->setProperty("testId", "voReadAloud");
     grid->addWidget(m_readAloud, 3, 0, 1, 3);
     grid->setColumnStretch(1, 1);
 
     connect(m_readAloud, &QCheckBox::toggled, this, [this](bool on) {
-        if (on == m_settings.readWordsAloud) return;
-        m_settings.readWordsAloud = on;
+        bool& setting = m_reads == Reads::Cards ? m_settings.readCardsAloud : m_settings.readWordsAloud;
+        if (on == setting) return;
+        setting = on;
         emit changed();
     });
     connect(m_rate, &QSlider::valueChanged, this, [this](int v) {
@@ -80,7 +84,7 @@ VoiceOptions::VoiceOptions(Settings& settings, std::function<QList<Voice>()> voi
         emit changed();
     });
     connect(m_volume, &QSlider::valueChanged, this, [this](int v) {
-        const int pct = qBound(0, int(std::lround(v / 10.0)) * 10, 100);
+        const int pct = qBound(0, v, 100);
         if (pct == m_settings.speechVolumePct) return;
         m_settings.speechVolumePct = pct;
         m_volumeLabel->setText(QStringLiteral("%1%").arg(pct));
@@ -111,7 +115,7 @@ void VoiceOptions::fill()
 {
     // The settings as they are now (Settings > Audio may have changed them since).
     const QSignalBlocker b1(m_rate), b2(m_volume), b3(m_voice), b4(m_readAloud);
-    m_readAloud->setChecked(m_settings.readWordsAloud);
+    m_readAloud->setChecked(m_reads == Reads::Cards ? m_settings.readCardsAloud : m_settings.readWordsAloud);
     m_rate->setValue(m_settings.speechRatePct);
     m_volume->setValue(m_settings.speechVolumePct);
     m_rateLabel->setText(rateText(m_settings.speechRatePct));

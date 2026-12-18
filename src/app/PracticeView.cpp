@@ -4,12 +4,14 @@
 
 #include "DictionaryPopup.h"
 #include "ElidingComboBox.h"
+#include "FoldCards.h"
 #include "Icons.h"
 #include "MeaningDialog.h"
 #include "ResizeGrips.h"
 #include "WordDetailsDialog.h"
 #include "SegmentedTabs.h"
 #include "Settings.h"
+#include "SlowMoments.h"
 #include "TranslateTool.h"
 
 #include "AppearancePanel.h"
@@ -66,8 +68,6 @@ using core::practice::Rating;
 
 namespace {
 
-const char* kDirections[4] = {"recognize", "recall", "definition", "cloze"};
-
 // The Word List's orders: the Sort box's entry and its two directions, ascending and descending (the owner's request,
 // 2026-12-10: "just make the asc/desc a toggle so we can cut the drop down options in half"). An order with one
 // direction has the same key three times. The keys are the settings' (wordListSort), as before.
@@ -76,7 +76,9 @@ struct SortOrder {
     const char* up;
     const char* down;
 };
-constexpr SortOrder kSortOrders[] = {{"recent", "recent", "recent"},      {"newest", "oldest", "newest"},
+// Recently Looked Up goes both ways since 2026-12-16 (the owner: "looked up date, with an option to make it asc/desc
+// so we kill 2 options in 1"): the latest first, or the ones not looked up for longest.
+constexpr SortOrder kSortOrders[] = {{"recent", "recent-oldest", "recent"}, {"newest", "oldest", "newest"},
                                      {"az", "az", "za"},                  {"meaning", "meaning", "meaning-za"},
                                      {"book", "book", "book-reverse"},    {"lookups", "lookups-least", "lookups"},
                                      {"starred", "starred", "starred"}};
@@ -179,14 +181,6 @@ QLabel* wrapLabel(const char* testId, const char* object = nullptr)
     l->setTextInteractionFlags(Qt::TextSelectableByMouse);
     l->setProperty("testId", testId);
     if (object) l->setObjectName(QString::fromLatin1(object));
-    return l;
-}
-
-QLabel* sectionTitle(const QString& text)
-{
-    auto* l = new QLabel(text);
-    l->setObjectName(QStringLiteral("PanelTitle"));
-    l->setStyleSheet(QStringLiteral("padding: 14px 0 4px 0;"));
     return l;
 }
 
@@ -528,7 +522,7 @@ QWidget* PracticeView::buildStart()
     auto* outer = new QHBoxLayout(page);
     outer->addStretch(1);
     auto* col = new QWidget;
-    col->setMaximumWidth(620);
+    col->setMaximumWidth(700);
     col->setMinimumWidth(320);
     m_startCol = col;
     m_startOuter = outer;
@@ -538,29 +532,84 @@ QWidget* PracticeView::buildStart()
     lay->setContentsMargins(16, 24, 16, 24);
     lay->setSpacing(6);
 
+    // The page as the rest of the app (the owner, 2026-12-16: "the UI in this flashcard section is bad, I want you to
+    // redesign it to follow the format and style of the rest of the app and my other preferences"; signed off on
+    // mock-ups): its name, how many cards and Start Practice at the top, in reach without scrolling past the choices;
+    // then the choices in framed sections that fold and are dragged into any order (FoldCards.h).
+    m_startHead = new QBoxLayout(QBoxLayout::LeftToRight);
+    m_startHead->setSpacing(12);
+    auto* headText = new QVBoxLayout;
+    headText->setSpacing(2);
     auto* title = new QLabel(tr("Practice Your Words"));
     QFont tf = title->font();
     tf.setPixelSize(24);
     tf.setWeight(QFont::DemiBold);
     title->setFont(tf);
     m_startTitle = title;
-    lay->addWidget(title);
+    headText->addWidget(title);
     m_counts = wrapLabel("practiceCounts", "Muted");
-    lay->addWidget(m_counts);
+    headText->addWidget(m_counts);
+    m_startHead->addLayout(headText, 1);
+    // Continue Practice: the session left with Practice Menu (the card's page), at the same card.
+    auto* startRow = new QHBoxLayout;
+    startRow->setSpacing(10);
+    m_continue = new QPushButton(tr("Continue Practice"));
+    m_continue->setObjectName(QStringLiteral("Primary"));
+    m_continue->setCursor(Qt::PointingHandCursor);
+    m_continue->setProperty("testId", "continuePractice");
+    m_continue->hide();
+    connect(m_continue, &QPushButton::clicked, this, &PracticeView::continueSession);
+    startRow->addWidget(m_continue);
+    m_start = new QPushButton(tr("Start Practice"));
+    m_start->setObjectName(QStringLiteral("Primary"));
+    m_start->setCursor(Qt::PointingHandCursor);
+    m_start->setProperty("testId", "startPractice");
+    startRow->addWidget(m_start);
+    startRow->addStretch(1);
+    m_startHead->addLayout(startRow);
+    lay->addLayout(m_startHead);
+    m_startHint = wrapLabel("startHint", "Muted");
+    lay->addWidget(m_startHint);
     m_empty = wrapLabel("practiceEmpty");
     // The empty list's text in title case (the owner's rule), then how to fill it: highlights only, unless Add
     // Looked-Up Words is on (2026-11-26).
     m_empty->setText(tr("No Words Yet") + QLatin1Char('\n') +
                      tr("While reading, highlight a word (right-click > Highlight): it is saved here, ready to practice."));
     lay->addWidget(m_empty);
+    lay->addSpacing(8);
 
-    lay->addWidget(sectionTitle(tr("WHAT TO PRACTICE")));
-    auto* bookRow = new QHBoxLayout;
-    bookRow->addWidget(new QLabel(tr("Words From")));
+    m_startCards = new CardColumn;
+    m_startCards->setProperty("testId", "practiceSections");
+    lay->addWidget(m_startCards);
+    auto* whatCard = new FoldCard(QStringLiteral("what"), tr("WHAT TO PRACTICE"));
+    auto* cardsCard = new FoldCard(QStringLiteral("cards"), tr("CARDS"));
+    auto* advancedCard = new FoldCard(QStringLiteral("advanced"), tr("ADVANCED"));
+    advancedCard->setSummary(tr("Animations, the card's font and size"));
+    for (FoldCard* c : {whatCard, cardsCard, advancedCard}) m_startCards->addCard(c);
+    // One grid per card: the names in a column, the choices beside them.
+    auto grid = [this](FoldCard* card) {
+        auto* g = new QGridLayout;
+        g->setHorizontalSpacing(12);
+        g->setVerticalSpacing(8);
+        g->setColumnStretch(1, 1);
+        g->setColumnMinimumWidth(0, 124);   // the names' column: the same in every section, so the choices line up
+        m_startGrids << g;                   // (not beside the book: setCompact, where the panel is narrow)
+        card->body()->addLayout(g);
+        return g;
+    };
+    // What a choice does, under it (the owner's report, 2026-12-13: "make it more obvious or include an explanation").
+    auto hintIn = [this](QGridLayout* g, int row, const char* testId) {
+        QLabel* l = wrapLabel(testId, "Muted");
+        l->setStyleSheet(QStringLiteral("font-size: 12px; padding: 0 0 2px 0;"));
+        g->addWidget(l, row, 1, 1, 2);
+        return l;
+    };
+
+    QGridLayout* what = grid(whatCard);
+    what->addWidget(new QLabel(tr("Words From")), 0, 0);
     m_book = new ElidingComboBox;
     m_book->setProperty("testId", "practiceBook");
-    bookRow->addWidget(m_book, 1);
-    lay->addLayout(bookRow);
+    what->addWidget(m_book, 0, 1, 1, 2);
     // The words chosen in the Word List (Practice Selected Words): kept as a deck (the owner's request, 2026-12-10: "a
     // card deck which I can either save or just use temporarily").
     m_saveChosen = new QPushButton(tr("Save as Deck…"));
@@ -569,70 +618,51 @@ QWidget* PracticeView::buildStart()
     m_saveChosen->setProperty("testId", "practiceSaveChosen");
     m_saveChosen->setToolTip(tr("Keep these words as a deck, to practice them again later"));
     m_saveChosen->hide();
-    lay->addWidget(m_saveChosen, 0, Qt::AlignRight);
+    what->addWidget(m_saveChosen, 1, 1, 1, 2, Qt::AlignRight);
     connect(m_saveChosen, &QPushButton::clicked, this, &PracticeView::saveChosenAsDeck);
-    // Each box says under it what it does (the owner's report, 2026-12-13: "I don't really understand what the
-    // checkboxes mean ... make it more obvious or include an explanation").
-    auto hint = [&](const char* testId) {
-        QLabel* l = wrapLabel(testId, "Muted");
-        l->setStyleSheet(QStringLiteral("font-size: 12px; padding: 0 0 4px 26px;"));   // under the box's words
-        lay->addWidget(l);
-        return l;
-    };
-    // The kinds of card. Sentence With a Gap isn't offered any more (the owner's request, 2026-12-10, crossed out): its
-    // box is made but never shown, and a choice saved before is dropped at the next change here.
-    lay->addWidget(sectionTitle(tr("CARDS")));
-    QLabel* cardsIntro = wrapLabel("practiceCardsIntro", "Muted");
-    cardsIntro->setText(tr("Each kind ticked gives every word one more card."));
-    lay->addWidget(cardsIntro);
-    for (int i = 0; i < 4; ++i) {
-        m_dir[i] = new QCheckBox;
-        m_dir[i]->setProperty("testId", (QStringLiteral("dir-") + QLatin1String(kDirections[i])).toLatin1().constData());
-        m_dir[i]->setProperty("direction", QString::fromLatin1(kDirections[i]));
-        if (QLatin1String(kDirections[i]) == QLatin1String("cloze")) {
-            m_dir[i]->setParent(col);
-            m_dir[i]->hide();
-            m_dirHint[i] = nullptr;
-        } else {
-            lay->addWidget(m_dir[i]);
-            m_dirHint[i] = hint((QStringLiteral("dirHint-") + QLatin1String(kDirections[i])).toLatin1().constData());
-        }
-    }
-    lay->addWidget(sectionTitle(tr("WHICH WORDS")));
-    m_passages = new QCheckBox(tr("Include Passages (Longer Selections)"));
-    m_passages->setProperty("testId", "practicePassages");
-    lay->addWidget(m_passages);
-    hint("practicePassagesHint")->setText(tr("Also the phrases and sentences you saved, not only single words."));
+    // (Include Passages isn't offered any more: saved passages are always practised, the owner's choice, 2026-12-16.)
     m_starred = new QCheckBox(tr("Starred Words Only"));
     m_starred->setProperty("testId", "practiceStarred");
-    lay->addWidget(m_starred);
-    hint("practiceStarredHint")->setText(tr("Only the words you marked with a star in the Word List."));
+    what->addWidget(m_starred, 2, 1, 1, 2);
+    hintIn(what, 3, "practiceStarredHint")->setText(tr("Only the words you marked with a star in the Word List."));
 
-    // How: answer by turning the card or typing, the card's front, the order (the owner's request, 2026-12-10: two long
-    // check boxes were confusing; Add Highlighted / Looked-Up Words moved to Settings > Translation).
-    lay->addWidget(sectionTitle(tr("HOW")));
-    auto* how = new QGridLayout;
-    how->setHorizontalSpacing(10);
-    how->setVerticalSpacing(8);
-    how->setColumnStretch(2, 1);
-    m_answerBy = new QComboBox;
+    // The cards. Which side shows first is one choice (the owner's request, 2026-12-16: "make it a single box toggle
+    // like 'spanish or english first?'"; three check boxes before: the book's language first, the reader's first,
+    // Definition → Word, taken out the same day; Sentence With a Gap went on 2026-12-10).
+    QGridLayout* how = grid(cardsCard);
+    auto segmented = [](std::initializer_list<std::pair<QString, const char*>> tabs) {
+        auto* s = new SegmentedTabs;
+        for (const auto& [text, id] : tabs) s->addTab("", text, id);
+        s->setStretched(true);
+        s->setMinimumWidth(240);
+        s->setMaximumWidth(340);
+        return s;
+    };
+    m_showFirst = segmented({{QString(), "dir-recognize"}, {QString(), "dir-recall"}});
+    m_showFirst->setProperty("testId", "practiceShowFirst");
+    how->addWidget(new QLabel(tr("Show First")), 0, 0);
+    how->addWidget(m_showFirst, 0, 1, 1, 2, Qt::AlignLeft);
+    m_showFirstHint = hintIn(how, 1, "practiceShowFirstHint");
+    // Answer by turning the card or typing; the card's front; the order (the owner's request, 2026-12-10: two long check
+    // boxes were confusing).
+    m_answerBy = segmented({{tr("Turn the Card"), "answer-turn"}, {tr("Type It"), "answer-type"}});
     m_answerBy->setProperty("testId", "practiceAnswer");
-    m_answerBy->addItem(tr("Turn the Card"), QStringLiteral("turn"));
-    m_answerBy->addItem(tr("Type It"), QStringLiteral("type"));
     m_answerBy->setToolTip(tr("Turn the card over to see the answer, or type the answer and check it"));
+    how->addWidget(new QLabel(tr("Answer")), 2, 0);
+    how->addWidget(m_answerBy, 2, 1, 1, 2, Qt::AlignLeft);
+    // What the card shows before it is turned, said plainly (the owner's report, 2026-12-16: "Card Front: The Word
+    // Alone" was confusing).
     m_cardFront = new QComboBox;
     m_cardFront->setProperty("testId", "practiceFront");
-    m_cardFront->addItem(tr("The Word Alone"), QStringLiteral("word"));
+    m_cardFront->addItem(tr("Just the Word"), QStringLiteral("word"));
     m_cardFront->addItem(tr("The Word in Its Sentence"), QStringLiteral("sentence"));
     m_cardFront->setToolTip(tr("What the card shows before it is turned: the word, or the word with the sentence it was read in"));
-    how->addWidget(new QLabel(tr("Answer")), 0, 0);
-    how->addWidget(m_answerBy, 0, 1);
-    how->addWidget(new QLabel(tr("Card Front")), 1, 0);
-    how->addWidget(m_cardFront, 1, 1);
-    lay->addLayout(how);
+    m_cardFront->setMaximumWidth(340);
+    how->addWidget(new QLabel(tr("Front of the Card")), 3, 0);
+    how->addWidget(m_cardFront, 3, 1, 1, 2);
+    hintIn(how, 4, "practiceFrontHint")->setText(tr("What the card shows before you turn it over."));
     // The order the cards come in; every card is practised (no daily limits).
-    auto* orderRow = how;
-    orderRow->addWidget(new QLabel(tr("Order")), 2, 0);
+    how->addWidget(new QLabel(tr("Order")), 5, 0);
     m_order = new QComboBox;
     m_order->setProperty("testId", "practiceOrder");
     m_order->addItem(tr("Random"), QStringLiteral("random"));
@@ -641,15 +671,29 @@ QWidget* PracticeView::buildStart()
     m_order->addItem(tr("Oldest First"), QStringLiteral("oldest"));
     m_order->addItem(tr("Book Order"), QStringLiteral("book"));
     m_order->setToolTip(tr("Book Order: each book's words in the order they come in the book."));
-    orderRow->addWidget(m_order, 2, 1);
+    m_order->setMaximumWidth(340);
+    how->addWidget(m_order, 5, 1, 1, 2);
+    // Read aloud on the cards (the owner's request, 2026-12-16); the same switch is in the card's read-aloud settings.
+    m_readCards = new QCheckBox(tr("Read Words Aloud on the Cards"));
+    m_readCards->setProperty("testId", "practiceReadCards");
+    how->addWidget(m_readCards, 6, 1, 1, 2);
+    m_readCardsHint = hintIn(how, 7, "practiceReadCardsHint");
+    connect(m_readCards, &QCheckBox::toggled, this, [this](bool on) {
+        if (on == m_settings.readCardsAloud) return;
+        m_settings.readCardsAloud = on;
+        emit settingsChanged();
+    });
 
-    // The card turning over and the next card coming, as the page turns are set (the owner's request, 2026-12-09:
-    // "with options to change the animation style and speed, or turn them off").
-    lay->addWidget(sectionTitle(tr("ANIMATIONS")));
-    auto* anim = new QGridLayout;
-    anim->setHorizontalSpacing(10);
-    anim->setVerticalSpacing(8);
-    anim->setColumnStretch(1, 1);
+    // Advanced, folded at first (the owner's request, 2026-12-16: "this can be moved to an advanced menu which is
+    // collapsed by default"). The card turning over and the next card coming, as the page turns are set (the owner's
+    // request, 2026-12-09: "with options to change the animation style and speed, or turn them off").
+    auto subTitle = [](const QString& text) {
+        auto* l = new QLabel(text);
+        l->setStyleSheet(QStringLiteral("font-weight: 600; padding: 4px 0 0 0;"));
+        return l;
+    };
+    advancedCard->body()->addWidget(subTitle(tr("Animations")));
+    QGridLayout* anim = grid(advancedCard);
     auto slider = [](const char* id) {
         auto* s = new QSlider(Qt::Horizontal);
         s->setRange(100, 1000);
@@ -699,13 +743,9 @@ QWidget* PracticeView::buildStart()
     anim->addWidget(m_nextMsValue, 3, 2);
     anim->addWidget(new QLabel(tr("Motion")), 4, 0);
     anim->addWidget(m_cardMotion, 4, 1, 1, 2);
-    lay->addLayout(anim);
     // The cards' text (the owner's request, 2026-12-15): a font and a size. The card's own size: dragged at its edges.
-    lay->addWidget(sectionTitle(tr("CARD TEXT")));
-    auto* text = new QGridLayout;
-    text->setHorizontalSpacing(10);
-    text->setVerticalSpacing(8);
-    text->setColumnStretch(1, 1);
+    advancedCard->body()->addWidget(subTitle(tr("Card Text")));
+    QGridLayout* text = grid(advancedCard);
     m_cardFont = new QComboBox;
     m_cardFont->setProperty("testId", "cardFont");
     m_cardFont->addItem(tr("Literata (Usual)"), QString());
@@ -726,10 +766,10 @@ QWidget* PracticeView::buildStart()
     text->addWidget(new QLabel(tr("Text Size")), 1, 0);
     text->addWidget(m_cardTextSize, 1, 1);
     text->addWidget(m_cardTextSizeValue, 1, 2);
-    lay->addLayout(text);
     QLabel* sizeHint = wrapLabel("cardSizeHint", "Muted");
+    sizeHint->setStyleSheet(QStringLiteral("font-size: 12px;"));
     sizeHint->setText(tr("Drag a card's edges or corners to make it bigger; a double-click on them, the usual size again."));
-    lay->addWidget(sizeHint);
+    advancedCard->body()->addWidget(sizeHint);
     connect(m_cardFont, &QComboBox::activated, this, [this] {
         m_settings.cardFont = m_cardFont->currentData().toString();
         fitCardText();
@@ -757,43 +797,36 @@ QWidget* PracticeView::buildStart()
             saveAnimationOptions();
         });
 
-    lay->addSpacing(16);
-    // Continue Practice: the session left with Practice Menu (the card's page), at the same card.
-    auto* startRow = new QHBoxLayout;
-    startRow->setSpacing(10);
-    m_continue = new QPushButton(tr("Continue Practice"));
-    m_continue->setObjectName(QStringLiteral("Primary"));
-    m_continue->setCursor(Qt::PointingHandCursor);
-    m_continue->setProperty("testId", "continuePractice");
-    m_continue->hide();
-    connect(m_continue, &QPushButton::clicked, this, &PracticeView::continueSession);
-    startRow->addWidget(m_continue);
-    m_start = new QPushButton(tr("Start Practice"));
-    m_start->setObjectName(QStringLiteral("Primary"));
-    m_start->setCursor(Qt::PointingHandCursor);
-    m_start->setProperty("testId", "startPractice");
-    startRow->addWidget(m_start);
-    startRow->addStretch(1);
-    lay->addLayout(startRow);
-    m_startHint = wrapLabel("startHint", "Muted");
-    lay->addWidget(m_startHint);
     lay->addStretch(1);
 
+    // The sections as they were left: their order, and which are folded (Advanced at first).
+    m_startCards->setOrder(m_settings.practiceCardOrder);
+    for (FoldCard* c : m_startCards->cards()) {
+        c->setFolded(m_settings.practiceCardsFolded.contains(c->id()));
+        connect(c, &FoldCard::foldedChanged, this, [this, c](bool folded) {
+            m_settings.practiceCardsFolded.removeAll(c->id());
+            if (folded) m_settings.practiceCardsFolded << c->id();
+            emit settingsChanged();
+        });
+    }
+    connect(m_startCards, &CardColumn::orderChanged, this, [this](const QStringList& ids) {
+        m_settings.practiceCardOrder = ids;
+        emit settingsChanged();
+    });
+
     auto saveOptions = [this] {
-        QStringList dirs;
-        for (QCheckBox* c : m_dir)
-            if (c->isChecked() && c->property("direction").toString() != QLatin1String("cloze")) dirs << c->property("direction").toString();
-        m_settings.practiceDirections = dirs.isEmpty() ? QStringList{QStringLiteral("recognize")} : dirs;
-        m_settings.practiceTyped = m_answerBy->currentData().toString() == QLatin1String("type");
+        m_settings.practiceDirections = {m_showFirst->current() == 1 ? QStringLiteral("recall") : QStringLiteral("recognize")};
+        m_settings.practiceTyped = m_answerBy->current() == 1;
         m_settings.practiceSentenceFront = m_cardFront->currentData().toString() == QLatin1String("sentence");
-        m_settings.practicePassages = m_passages->isChecked();
         m_settings.practiceOrder = m_order->currentData().toString();
+        showFirstHint();
         emit settingsChanged();
         refreshCounts();
     };
-    for (QCheckBox* c : m_dir) connect(c, &QCheckBox::toggled, this, saveOptions);
-    for (QCheckBox* c : {m_passages, m_starred}) connect(c, &QCheckBox::toggled, this, saveOptions);
-    for (QComboBox* b : {m_order, m_answerBy, m_cardFront}) connect(b, &QComboBox::currentIndexChanged, this, saveOptions);
+    connect(m_showFirst, &SegmentedTabs::currentChanged, this, saveOptions);
+    connect(m_answerBy, &SegmentedTabs::currentChanged, this, saveOptions);
+    connect(m_starred, &QCheckBox::toggled, this, saveOptions);
+    for (QComboBox* b : {m_order, m_cardFront}) connect(b, &QComboBox::currentIndexChanged, this, saveOptions);
     connect(m_book, &QComboBox::currentIndexChanged, this, [this] { refreshCounts(); });
     connect(m_start, &QPushButton::clicked, this, [this] { startSession(); });
     return scroll;
@@ -813,36 +846,37 @@ core::WordLog::Filter PracticeView::filter() const
     } else {
         f.bookId = choice;
     }
-    f.passages = m_settings.practicePassages;
+    f.passages = true;   // saved passages are always practised (the owner's choice, 2026-12-16)
     f.starredOnly = m_starred->isChecked();
     return f;
+}
+
+void PracticeView::showFirstHint()
+{
+    // What each side asks, in the languages' names.
+    const QString book = languageName(), mine = core::languages::displayName(core::languages::readerLanguage());
+    m_showFirstHint->setText(m_showFirst->current() == 1 ? tr("You see the meaning in %1 and say the %2 word.").arg(mine, book)
+                                                          : tr("You see the %1 word and say what it means in %2.").arg(book, mine));
+    m_readCardsHint->setText(tr("The %1 word, as a card shows it; the card's own settings button has the voice.").arg(book));
 }
 
 void PracticeView::showStart()
 {
     // Options from the settings (without saving them back while filling in).
-    for (QCheckBox* c : m_dir) {
-        const QSignalBlocker b(c);
-        c->setText(directionLabel(c->property("direction").toString()));
-        c->setChecked(m_settings.practiceDirections.contains(c->property("direction").toString()));
-    }
-    // What each kind of card shows and asks, in the languages' names.
     {
-        const QString book = languageName(), mine = core::languages::displayName(core::languages::readerLanguage());
-        const QString hints[4] = {tr("The card shows the %1 word; you say what it means in %2.").arg(book, mine),
-                                  tr("The card shows the meaning in %1; you say the %2 word.").arg(mine, book),
-                                  tr("The card shows the word's definition in %1; you say the word.").arg(book), QString()};
-        for (int i = 0; i < 4; ++i)
-            if (m_dirHint[i]) m_dirHint[i]->setText(hints[i]);
-    }
-    {
-        const QSignalBlocker b1(m_answerBy), b2(m_cardFront), b3(m_passages), b4(m_order), b5(m_book);
-        m_answerBy->setCurrentIndex(m_settings.practiceTyped ? 1 : 0);
+        // Show First: the book's language, or the reader's ("Spanish | English").
+        const QSignalBlocker b1(m_showFirst), b2(m_answerBy), b3(m_cardFront), b4(m_order), b5(m_book), b6(m_readCards);
+        m_showFirst->setText(0, languageName());
+        m_showFirst->setText(1, core::languages::displayTitle(core::languages::readerLanguage()));
+        // (Tests set several at once: the first one shows.)
+        m_showFirst->setCurrent(m_settings.practiceDirections.value(0) == QLatin1String("recall") ? 1 : 0);
+        m_answerBy->setCurrent(m_settings.practiceTyped ? 1 : 0);
         m_cardFront->setCurrentIndex(m_settings.practiceSentenceFront ? 1 : 0);
-        m_passages->setChecked(m_settings.practicePassages);
         m_order->setCurrentIndex(qMax(0, m_order->findData(m_settings.practiceOrder)));
+        m_readCards->setChecked(m_settings.readCardsAloud);
         fillBookChoices(m_book, false);
     }
+    showFirstHint();
     loadAnimationOptions();
     // A session left with Practice Menu: Continue Practice goes back to its card; Start Practice begins again.
     m_continue->setVisible(inSession());
@@ -917,6 +951,7 @@ void PracticeView::refreshCounts()
     else if (cards > 0) m_startHint->clear();
     else if (words == 0) m_startHint->setText(tr("Translate or highlight some words while reading first."));
     else m_startHint->setText(tr("No words match these choices."));
+    m_startHint->setVisible(!m_startHint->text().isEmpty());   // no empty line under the title
 }
 
 bool PracticeView::tooFewWords(const core::WordLog::Filter& f)
@@ -977,6 +1012,19 @@ QWidget* PracticeView::buildCard()
     m_cardHear->setFocusPolicy(Qt::NoFocus);
     m_cardHear->setProperty("testId", "cardHear");
     cardTop->addWidget(m_cardHear);
+    // Beside it, the read-aloud settings, as in the translation pop-up (the owner's request, 2026-12-16: "make it the
+    // same UI settings as while reading for the voice stuff"): the speed, the volume, the voice, and Read Words Aloud on
+    // the Cards.
+    m_cardVoice = new QToolButton;
+    m_cardVoice->setObjectName(QStringLiteral("Icon"));
+    m_cardVoice->setFixedSize(32, 32);
+    m_cardVoice->setIconSize(QSize(18, 18));
+    m_cardVoice->setCheckable(true);
+    m_cardVoice->setToolTip(tr("Read Aloud Settings"));
+    m_cardVoice->setCursor(Qt::PointingHandCursor);
+    m_cardVoice->setFocusPolicy(Qt::NoFocus);
+    m_cardVoice->setProperty("testId", "cardVoiceOptions");
+    cardTop->addWidget(m_cardVoice);
     m_cardStar = new QToolButton;
     m_cardStar->setObjectName(QStringLiteral("Icon"));
     m_cardStar->setFixedSize(32, 32);
@@ -985,6 +1033,23 @@ QWidget* PracticeView::buildCard()
     m_cardStar->setProperty("testId", "cardStar");
     cardTop->addWidget(m_cardStar);
     lay->addLayout(cardTop);
+    m_cardVoiceOptions = new VoiceOptions(m_settings, [this] { return m_voices ? m_voices() : QList<VoiceOptions::Voice>(); }, nullptr,
+                                          VoiceOptions::Reads::Cards);
+    m_cardVoiceOptions->setProperty("testId", "cardVoiceSettings");
+    m_cardVoiceOptions->hide();
+    lay->addWidget(m_cardVoiceOptions);
+    connect(m_cardVoiceOptions, &VoiceOptions::changed, this, [this] {
+        // The start page's own switch shows the same.
+        const QSignalBlocker b(m_readCards);
+        m_readCards->setChecked(m_settings.readCardsAloud);
+        emit settingsChanged();
+    });
+    connect(m_cardVoice, &QToolButton::toggled, this, [this](bool on) {
+        if (on) m_cardVoiceOptions->setLanguage(m_word.language.isEmpty() ? QStringLiteral("es") : m_word.language);
+        m_cardVoiceOptions->setVisible(on);
+        updateCardStar();   // the button's color: on or off
+        fitCardText();
+    });
     connect(m_cardHear, &QToolButton::clicked, this, &PracticeView::hearCard);
     connect(m_cardStar, &QToolButton::clicked, this, &PracticeView::starCard);
     auto* inner = new QVBoxLayout;
@@ -1270,6 +1335,7 @@ void PracticeView::updateCardStar()
     m_cardStar->setPalette(p);
     m_cardStar->setStyleSheet(QStringLiteral("font-size: 18px; color: %1;").arg((on ? m_theme.accent : m_theme.muted).name()));
     m_cardHear->setIcon(icons::icon("speaker", m_theme.fg));
+    m_cardVoice->setIcon(icons::icon("tune", m_cardVoice->isChecked() ? m_theme.accent : m_theme.fg));
 }
 
 void PracticeView::hearCard()
@@ -1277,6 +1343,15 @@ void PracticeView::hearCard()
     // The card's word as it was read, in its language, whichever side shows.
     if (m_word.id == 0) return;
     emit speakRequested(m_word.text, m_word.language.isEmpty() ? QStringLiteral("es") : m_word.language);
+}
+
+void PracticeView::readCardAloud()
+{
+    // By itself, once for a card, as the side with the book's word shows (the owner's request, 2026-12-16): quietly
+    // nothing when the computer has no voice for the language (the speaker says why when pressed).
+    if (!m_settings.readCardsAloud || m_word.id == 0 || m_readAloudCard == m_card.id) return;
+    m_readAloudCard = m_card.id;
+    emit readAloudRequested(m_word.text, m_word.language.isEmpty() ? QStringLiteral("es") : m_word.language);
 }
 
 void PracticeView::starCard()
@@ -1400,6 +1475,9 @@ void PracticeView::displayCard()
     fitCardText();
     if (typed) m_answer->setFocus();
     else setFocus();
+    // The book's word on the front: read aloud now; on the back: when the card is turned (showBack).
+    m_readAloudCard = 0;
+    if (d == QLatin1String("recognize")) readCardAloud();
 }
 
 QStringList PracticeView::acceptedAnswers() const { return core::practice::acceptedAnswers(m_word, m_card.direction); }
@@ -1506,6 +1584,7 @@ void PracticeView::showBack()
     m_rateRow->show();
     fitCardText();
     if (!m_answer->isVisible()) setFocus();
+    if (m_card.direction != QLatin1String("recognize")) readCardAloud();   // the book's word is on this side
 }
 
 void PracticeView::updateRateButtons()
@@ -1670,7 +1749,10 @@ QWidget* PracticeView::buildList()
     m_list->setUniformRowHeights(true);
     m_list->setSelectionMode(QAbstractItemView::ExtendedSelection);
     // No Next Review column since practice stopped rating cards (the owner's request, 2026-12-08: remove it).
-    m_list->setHeaderLabels({tr("Word"), tr("Meaning"), tr("Book"), tr("Page"), tr("Looked Up")});
+    // Looked Up is the date, Times the count (the count alone was "Looked Up" until 2026-12-16).
+    m_list->setHeaderLabels({tr("Word"), tr("Meaning"), tr("Book"), tr("Page"), tr("Looked Up"), tr("Times")});
+    m_list->headerItem()->setToolTip(4, tr("The day the word was last looked up; click to sort, again for the other way round"));
+    m_list->headerItem()->setToolTip(5, tr("How many times the word was looked up"));
     // Every column border is dragged to change its width (the owner's request, 2026-11-26: the meaning stretched to
     // fill the list, and a stretching column can't be dragged); the widths are kept, one set beside the book and one
     // with room (fitListColumns). The last column takes what is left.
@@ -1718,7 +1800,7 @@ QWidget* PracticeView::buildList()
     m_listSort->setToolTip(tr("The order of the words (also: click a column's heading)"));
     // Each order once; its direction is the arrow beside it (kSortOrders).
     for (const auto& [key, label] : std::initializer_list<std::pair<const char*, QString>>{
-             {"recent", tr("Recently Looked Up")}, {"newest", tr("Date Added")}, {"az", tr("Word")}, {"meaning", tr("Meaning")},
+             {"recent", tr("Date Looked Up")}, {"newest", tr("Date Added")}, {"az", tr("Word")}, {"meaning", tr("Meaning")},
              {"book", tr("Book Order")}, {"lookups", tr("Times Looked Up")}, {"starred", tr("Starred First")}})
         m_listSort->addItem(label, QString::fromLatin1(key));
     m_listSortDirection = new QToolButton;
@@ -1764,7 +1846,7 @@ QWidget* PracticeView::buildList()
         // Every heading, and again the other way round (the owner's request, 2026-11-26: only Word did). Book and
         // Page both go by the place in the book.
         static const char* const pairs[][2] = {{"az", "za"},       {"meaning", "meaning-za"}, {"book", "book-reverse"},
-                                               {"book", "book-reverse"}, {"lookups", "lookups-least"}};
+                                               {"book", "book-reverse"}, {"recent", "recent-oldest"}, {"lookups", "lookups-least"}};
         if (column < 0 || column >= int(std::size(pairs))) return;
         const QString first = QString::fromLatin1(pairs[column][0]), second = QString::fromLatin1(pairs[column][1]);
         setListSort(m_settings.wordListSort == first ? second : first);
@@ -2654,7 +2736,8 @@ void PracticeView::showListSort()
     const bool up = !both || key == QLatin1String(o->up);
     auto label = [this](const QString& k) {
         static const QHash<QString, const char*> labels{
-            {"recent", QT_TR_NOOP("Recently Looked Up")}, {"newest", QT_TR_NOOP("Newest First")}, {"oldest", QT_TR_NOOP("Oldest First")},
+            {"recent", QT_TR_NOOP("Recently Looked Up")}, {"recent-oldest", QT_TR_NOOP("Looked Up Longest Ago")},
+            {"newest", QT_TR_NOOP("Newest First")}, {"oldest", QT_TR_NOOP("Oldest First")},
             {"az", QT_TR_NOOP("A to Z")}, {"za", QT_TR_NOOP("Z to A")}, {"meaning", QT_TR_NOOP("Meaning A to Z")},
             {"meaning-za", QT_TR_NOOP("Meaning Z to A")}, {"book", QT_TR_NOOP("Book Order")},
             {"book-reverse", QT_TR_NOOP("Book Order, Last First")}, {"lookups", QT_TR_NOOP("Most Looked Up")},
@@ -2683,7 +2766,8 @@ void PracticeView::sortListEntries()
         {QStringLiteral("az"), {0, Qt::AscendingOrder}},          {QStringLiteral("za"), {0, Qt::DescendingOrder}},
         {QStringLiteral("meaning"), {1, Qt::AscendingOrder}},     {QStringLiteral("meaning-za"), {1, Qt::DescendingOrder}},
         {QStringLiteral("book"), {3, Qt::AscendingOrder}},        {QStringLiteral("book-reverse"), {3, Qt::DescendingOrder}},
-        {QStringLiteral("lookups"), {4, Qt::DescendingOrder}},    {QStringLiteral("lookups-least"), {4, Qt::AscendingOrder}}};
+        {QStringLiteral("recent"), {4, Qt::DescendingOrder}},     {QStringLiteral("recent-oldest"), {4, Qt::AscendingOrder}},
+        {QStringLiteral("lookups"), {5, Qt::DescendingOrder}},    {QStringLiteral("lookups-least"), {5, Qt::AscendingOrder}}};
     const auto col = columns.value(key, {-1, Qt::AscendingOrder});
     m_list->header()->setSortIndicator(col.first, col.second);
     if (key == QLatin1String("recent")) return;   // as the word log gives them
@@ -2705,6 +2789,7 @@ void PracticeView::sortListEntries()
             return a.start < b.start;
         };
     else if (base == QLatin1String("lookups")) before = [](const W& a, const W& b) { return a.lookups > b.lookups; };
+    else if (base == QLatin1String("recent")) before = [](const W& a, const W& b) { return a.lastSeen > b.lastSeen; };
     else if (key == QLatin1String("starred")) before = [](const W& a, const W& b) { return a.starred && !b.starred; };
     if (!before) return;
     const bool reversed = key == QLatin1String("za") || key.contains(QLatin1Char('-'));
@@ -2721,7 +2806,13 @@ void PracticeView::buildListRows(int first, int count)
     const int end = qMin(int(m_listEntries.size()), first + count);
     for (int i = first; i < end; ++i) {
         const core::WordEntry& w = m_listEntries[i];
-        auto* it = new QTreeWidgetItem(m_list, {wordLabel(w), w.translation, w.bookTitle, w.pageLabel, QLocale().toString(w.lookups)});
+        // Looked Up: the day it was last looked up (the owner's request, 2026-12-16: "keep track of the date I looked up
+        // words so I can add it as another sorting method"); the time too when the mouse rests on it. Times: how often.
+        const QDateTime seen = w.lastSeen.toLocalTime();
+        auto* it = new QTreeWidgetItem(m_list, {wordLabel(w), w.translation, w.bookTitle, w.pageLabel,
+                                                seen.isValid() ? QLocale().toString(seen.date(), QLocale::ShortFormat) : QString(),
+                                                QLocale().toString(w.lookups)});
+        if (seen.isValid()) it->setToolTip(4, tr("Last looked up on %1").arg(QLocale().toString(seen, QLocale::LongFormat)));
         it->setData(0, Qt::UserRole, w.id);
         it->setToolTip(0, w.text == w.headword() ? w.sentence : tr("As read: %1\n%2").arg(w.text, w.sentence));
         // Its other meanings: the button in the cell (ChipDelegate), and all of them when the mouse rests on it. No
@@ -2845,6 +2936,9 @@ void PracticeView::setCompact(bool on)
     tf.setPixelSize(on ? 18 : 24);
     m_startTitle->setFont(tf);
     m_startTitle->setText(on ? tr("Practice While You Read") : tr("Practice Your Words"));
+    // Beside the book the panel is narrow: Start Practice under the title, not beside it.
+    m_startHead->setDirection(on ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
+    for (QGridLayout* g : std::as_const(m_startGrids)) g->setColumnMinimumWidth(0, on ? 0 : 124);
     m_cardFrame->setMinimumWidth(on ? 0 : 360);
     placeCardButtons(on);
     applyListColumns();
@@ -2921,7 +3015,7 @@ void PracticeView::fitListColumns()
         } else {
             // Too narrow for that beside the book: word, (meaning), book, page and looked up at small fixed widths, so
             // all five fit a narrow panel (narrower still, the list scrolls sideways).
-            QList<int> n{96, 0, 88, 40, 54};
+            QList<int> n{96, 0, 88, 40, 72, 48};
             // Room for the other places' button, when a word has one (a page number beside it).
             const QFontMetrics fm(m_list->font());
             int places = 0;
@@ -2987,7 +3081,8 @@ QList<int> PracticeView::naturalColumnWidths() const
         // The other places' button after the page.
         if (e.otherPlaces > 0) want[3] = qMax(want[3], fm.horizontalAdvance(e.pageLabel) + pad + meaningsChipWidth(fm, e.otherPlaces));
     }
-    widen(4, QStringLiteral("9999"));
+    widen(4, QLocale().toString(QDate(2026, 12, 28), QLocale::ShortFormat));
+    widen(5, QStringLiteral("9999"));
     const QList<int> most{260, 420, 260};   // word, meaning, book: longer ones end in "…"
     for (int c = 0; c < 3; ++c) want[c] = qMin(want[c], most[c]);
     return want;
@@ -3025,6 +3120,7 @@ void PracticeView::setPageRange(int spine, int start, int end)
 
 void PracticeView::refresh()
 {
+    slow::Mark mark("PracticeView::refresh");
     if (m_dictCard) m_dictCard->hide();
     if (page() == StartPage) showStart();
     else if (page() == ListPage) {

@@ -104,6 +104,11 @@ struct Settings {
     // Leaving a book on a page nothing was done on, and without a bookmark: Leave a Bookmark on This Page? is asked
     // (the owner's request, 2026-12-13). Off: never asked.
     bool askBookmarkOnClose = true;
+    // Practice open beside the book (the desktop's panel, the phone's practice under the page): the book's page doesn't
+    // turn (the owner's request, 2026-12-16: "the book should have an option to lock the page while the practice menu
+    // is open"). Jumps (Contents, a link, Show in Book) still move it. On by default on the computer too (the owner's
+    // choice, 2026-12-16), as on the phone ("block the book while any practice tab is open").
+    bool lockPageWhilePracticing = true;
     // Gemini is the only engine that sends text over the internet: Use Gemini off keeps every book offline. The old
     // "offline_only" switch did the same and was merged into it on 2026-11-23 (a saved one turns Gemini off).
     QStringList offlineBooks;         // book ids kept offline (Gemini isn't asked about them)
@@ -161,10 +166,23 @@ struct Settings {
     QString practiceTranslateEngine;
 
     // Practice (flashcards)
-    QStringList practiceDirections = {QStringLiteral("recognize"), QStringLiteral("recall")};
+    // The side a card shows first: "recognize" (the book's language; you say the meaning) or "recall" (the meaning; you
+    // say the word). One choice, Show First (the owner's request, 2026-12-16: "a single box toggle like 'spanish or
+    // english first?'"; three check boxes before, with Definition → Word, taken out the same day).
+    QStringList practiceDirections = {QStringLiteral("recognize")};
     bool practiceTyped = false;       // type the answer instead of flipping the card
     bool practiceSentenceFront = false;   // the sentence it came from on the front too
-    bool practicePassages = false;
+    // No longer offered: saved passages are always practised (the owner, 2026-12-16: "we always want to include longer
+    // passages"). Kept so old files still read.
+    bool practicePassages = true;
+    // A card's word in the book's language is read aloud as its side shows (the owner's request, 2026-12-16: "the
+    // flashcards should read the spanish word aloud automatically with a toggle to turn it off just like while
+    // reading"); its own switch, in the card's read-aloud settings.
+    bool readCardsAloud = true;
+    // Practice's start page: its sections (what, cards, advanced) in the order dragged, and the ones folded (Advanced
+    // at first: the owner's request, 2026-12-16).
+    QStringList practiceCardOrder;
+    QStringList practiceCardsFolded = {QStringLiteral("advanced")};
     bool practiceHighlights = true;   // highlighted words (up to 4) join the word log, without a lookup
     // Looked-up words join the word log too (off: only highlights do, the owner's choice of 2026-11-26).
     bool practiceLookups = false;

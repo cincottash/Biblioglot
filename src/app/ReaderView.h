@@ -150,6 +150,17 @@ public:
     void setLeaveBookmarkAnswerForTests(std::function<LeaveChoice()> answer) { m_leaveAnswerForTests = std::move(answer); }
     int leaveBookmarkQuestions() const { return m_leaveQuestions; }
     class QMessageBox* leaveBookmarkQuestion();
+    // Set My Place Here (the owner's request, 2026-12-17; "My" is the owner's exception to the no-pronouns label
+    // rule): the page shown (or the selected word on it, from the
+    // right-click menu) is the place in the book from now on, here and on the other devices, also when it is behind
+    // the furthest place read (Library::setPlaceHere). Moving the place back is asked first (the owner's choice: "Ask
+    // only when going back"); tests answer with setPlaceAnswerForTests, and without an answer nothing is asked there
+    // and the place stays. True when the place was set.
+    bool setPlaceHere(bool atSelection = false);
+    void setPlaceAnswerForTests(std::function<bool()> answer) { m_placeAnswerForTests = std::move(answer); }
+    int setPlaceQuestions() const { return m_placeQuestions; }
+    // That question (the caller owns it): `from` the page of the place now, `to` the page it moves back to.
+    class QMessageBox* setPlaceQuestion(const QString& from, const QString& to);
 
     // Highlights, notes, bookmarks (phase 4).
     void setAnnotations(core::Annotations* a) { m_notes = a; }
@@ -201,6 +212,9 @@ private:
     };
     LookupAnswer m_firstAnswer, m_geminiAnswer;
     bool m_askingGemini = false;      // the lookup running is Ask Gemini's
+    int m_failedLookupId = 0;         // the lookup that didn't come back (Retry and Go Back stop what's left of it)
+    bool m_retryGemini = false;       // and whether it was Ask Gemini's
+    void showFailedLookup(int id, const QString& why, bool timedOut, bool gemini);
     bool m_hasGeminiAnswer = false;   // Gemini answered this lookup
     bool m_showingGemini = false;     // and its answer is the one on screen
     void forgetGeminiAnswer();
@@ -225,6 +239,10 @@ public:
     void setPracticeMaximized(bool on);
     bool practiceMaximized() const { return m_practiceMaximized; }
     bool practiceVisible() const;
+    // Lock the Page While Practicing on and the practice panel open: page turns (wheel, keys, clicks, Next Page) do
+    // nothing but show lockChip(); jumps still move the book.
+    bool pageLocked() const;
+    QPushButton* lockChip() const { return m_lockChip; }
     void setPracticeVisible(bool on);
     // The practice panel back to its usual width (View > Default Practice Panel Width, or its edge double-clicked).
     void resetPracticeWidth();
@@ -257,6 +275,12 @@ public:
     // another engine answered (or none did) while Gemini is kept for explanations, and Gemini can be asked now.
     // Once Gemini answered, the same button turns between the first answer and Gemini's (Show Original, Show Gemini).
     void askGemini();
+    // Stop while a question is on its way (the owner's request, 2026-12-16): it ends; after Ask Gemini, the answer from
+    // before shows again, saying so. A question that didn't come back (Gemini's, or any lookup past its time):
+    // Retry, or Go Back to the answer before it.
+    void stopLookup();
+    void retryLookup();
+    void backToFirstAnswer(const QString& notice);
     bool canAskGemini(const QString& answeredBy) const;
     QMenu* buildSelectionMenu();          // the menu for the current selection (the caller shows or deletes it)
     void searchWeb(bool wikipedia);
@@ -304,6 +328,9 @@ public:
     void speak(const QString& text, const QString& language);
     // Settings > Audio > Read Words Aloud When Translated (on at first): a word looked up is read aloud. True when said.
     bool readWordAloud(const QString& text, const QString& language = QString());
+    // Read aloud when this computer has a voice for the language, quietly nothing otherwise (a flashcard's word read
+    // by itself: Read Words Aloud on the Cards).
+    void speakIfPossible(const QString& text, const QString& language);
     // Read Aloud (the selection's right-click menu and a command): the selected words in the book's language. A
     // missing voice is said in a notice on the page instead.
     void readSelectionAloud();
@@ -389,6 +416,8 @@ private:
     FooterBar* m_footer;
     QPushButton* m_backChip;
     QPushButton* m_syncChip = nullptr;
+    QPushButton* m_lockChip = nullptr;
+    QTimer m_lockChipTimer;
     class QGraphicsOpacityEffect* m_syncChipOpacity = nullptr;
     class QPropertyAnimation* m_syncChipFade = nullptr;
     QString m_syncOffered;   // the place offered last (its page), not offered again
@@ -399,6 +428,8 @@ private:
     bool readFurther(const core::Position& at);
     bool m_didSomethingHere = false;   // a word selected, looked up or marked on the screen shown
     std::function<LeaveChoice()> m_leaveAnswerForTests;
+    std::function<bool()> m_placeAnswerForTests;
+    int m_placeQuestions = 0;
     int m_leaveQuestions = 0;
     core::Position m_openedAt{-1, 0};  // the place the book opened at
     bool m_movedSinceOpen = false;     // a page turned or another place since: a later place arriving is offered, not gone to
