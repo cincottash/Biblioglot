@@ -15,6 +15,11 @@
 #include "TranslateTool.h"
 
 #include "AppearancePanel.h"
+#include "AppData.h"
+#include <QDialogButtonBox>
+#include <QDir>
+#include <QGuiApplication>
+#include <memory>
 
 #include "core/layout/PageTurn.h"
 #include "core/practice/Answer.h"
@@ -1831,6 +1836,8 @@ QWidget* PracticeView::buildList()
     connect(m_findMeanings, &QLabel::linkActivated, this, [this](const QString& link) {
         if (link == QLatin1String("find")) findMissingMeanings();
         else if (link == QLatin1String("stop")) stopFindingMeanings();
+        else if (link == QLatin1String("addHighlights")) addMissingHighlights();
+        else if (link == QLatin1String("undoHighlights")) undoAddedHighlights();
     });
     // Another order: in its usual direction (the box's key); the arrow: the other direction of the same order.
     connect(m_listSort, &QComboBox::currentIndexChanged, this, [this] { setListSort(m_listSort->currentData().toString()); });
@@ -2520,8 +2527,168 @@ void PracticeView::updateFindMeanings()
     if (!m_foundText.isEmpty()) parts << m_foundText.toHtmlEscaped();
     if (missing > 0)
         parts << tr("%1 without a meaning · <a href=\"find\">Find Missing Meanings</a>").arg(count(missing, tr("word"), tr("words")));
+    if (!m_highlightsText.isEmpty()) parts << m_highlightsText;
+    if (const int hl = missingHighlightCount(); hl > 0)
+        parts << tr("%1 highlighted but not in the Word List · <a href=\"addHighlights\">Add Them…</a>").arg(count(hl, tr("word"), tr("words")));
     m_findMeanings->setText(parts.join(QStringLiteral("<br>")));
     m_findMeanings->setVisible(!parts.isEmpty());
+}
+
+int PracticeView::missingHighlightCount()
+{
+    // Counted again now and then, not at every change of the list (it reads every highlight).
+    constexpr qint64 kMissingRecountMs = 30000;
+    if (m_missingHighlights < 0 || !m_missingCounted.isValid() || m_missingCounted.elapsed() > kMissingRecountMs) {
+        m_missingHighlights = int(m_log->missingHighlights().size());
+        m_missingCounted.start();
+    }
+    return m_missingHighlights;
+}
+
+QDialog* PracticeView::missingHighlightsDialog(const QList<core::WordLog::MissingHighlight>& list)
+{
+    auto* d = new QDialog(this);
+    d->setWindowTitle(tr("Add Missing Highlights"));
+    d->setProperty("testId", "missingHighlightsDialog");
+    auto* lay = new QVBoxLayout(d);
+    auto* intro = new QLabel(tr("These words were highlighted while Add Highlighted Words to the Word List was off. They join the "
+                                "Word List dated by their highlight, with the offline dictionary's meaning. A copy of the library is "
+                                "made first, and Undo takes them away again."));
+    intro->setWordWrap(true);
+    lay->addWidget(intro);
+    // Grouped by book (the book of the latest highlight), a check box on each book and each word, all ticked (the
+    // owner's choice, 2026-12-18); the book with the latest highlight first, and in each the latest highlight first,
+    // as Newest First will show them.
+    auto* tree = new QTreeWidget;
+    tree->setProperty("testId", "missingHighlightsList");
+    tree->setHeaderLabels({tr("Word"), tr("Highlighted")});
+    auto lastOf = [&](int i) { return list[i].times.isEmpty() ? QDateTime() : list[i].times.last(); };
+    QList<int> order;
+    for (int i = 0; i < list.size(); ++i) order << i;
+    std::stable_sort(order.begin(), order.end(), [&](int a, int b) { return lastOf(a) > lastOf(b); });
+    QHash<QString, QTreeWidgetItem*> books;
+    for (int i : order) {
+        const auto& m = list[i];
+        const QString title = m.places.isEmpty() ? tr("No Book") : m.places.last().bookTitle;
+        QTreeWidgetItem*& book = books[title];
+        if (!book) {
+            book = new QTreeWidgetItem(tree, {title});
+            book->setFlags(book->flags() | Qt::ItemIsUserCheckable | Qt::ItemIsAutoTristate);
+            book->setCheckState(0, Qt::Checked);
+            book->setExpanded(true);
+            QFont f = book->font(0);
+            f.setBold(true);
+            book->setFont(0, f);
+        }
+        auto* it = new QTreeWidgetItem(book, {m.text, QLocale().toString(lastOf(i).toLocalTime().date(), QLocale::ShortFormat)});
+        it->setFlags(it->flags() | Qt::ItemIsUserCheckable);
+        it->setCheckState(0, Qt::Checked);
+        it->setData(0, Qt::UserRole, i);
+    }
+    for (QTreeWidgetItem* b : std::as_const(books)) b->setText(0, tr("%1 (%2)").arg(b->text(0)).arg(b->childCount()));
+    tree->header()->setSectionResizeMode(0, QHeaderView::Stretch);
+    tree->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
+    tree->header()->setStretchLastSection(false);
+    lay->addWidget(tree, 1);
+    auto* buttons = new QDialogButtonBox;
+    QPushButton* add = buttons->addButton(QString(), QDialogButtonBox::AcceptRole);
+    add->setProperty("testId", "missingHighlightsAdd");
+    add->setDefault(true);
+    // The button says how many are ticked; none ticked: nothing to add.
+    auto showCount = [this, d, add] {
+        const int n = int(chosenMissingHighlights(d).size());
+        add->setText(n == 1 ? tr("Add 1 Word") : tr("Add %1 Words").arg(QLocale().toString(n)));
+        add->setEnabled(n > 0);
+    };
+    connect(tree, &QTreeWidget::itemChanged, d, showCount);
+    QPushButton* cancel = buttons->addButton(QDialogButtonBox::Cancel);
+    cancel->setProperty("testId", "missingHighlightsCancel");
+    connect(buttons, &QDialogButtonBox::accepted, d, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, d, &QDialog::reject);
+    lay->addWidget(buttons);
+    showCount();
+    d->resize(560, 480);
+    return d;
+}
+
+QList<int> PracticeView::chosenMissingHighlights(QDialog* d)
+{
+    QList<int> out;
+    QTreeWidget* tree = nullptr;
+    if (d)
+        for (QTreeWidget* t : d->findChildren<QTreeWidget*>())
+            if (t->property("testId").toString() == QLatin1String("missingHighlightsList")) tree = t;
+    if (!tree) return out;
+    for (int b = 0; b < tree->topLevelItemCount(); ++b)
+        for (int w = 0; w < tree->topLevelItem(b)->childCount(); ++w) {
+            const QTreeWidgetItem* it = tree->topLevelItem(b)->child(w);
+            if (it->checkState(0) == Qt::Checked) out << it->data(0, Qt::UserRole).toInt();
+        }
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
+void PracticeView::recountMissingHighlights()
+{
+    m_missingHighlights = -1;
+    if (m_findMeanings && page() == ListPage) updateFindMeanings();
+}
+
+int PracticeView::addMissingHighlights()
+{
+    const QList<core::WordLog::MissingHighlight> list = m_log->missingHighlights();
+    m_missingHighlights = int(list.size());
+    m_missingCounted.start();
+    if (list.isEmpty()) {
+        updateFindMeanings();
+        return 0;
+    }
+    bool yes = false;
+    QList<core::WordLog::MissingHighlight> chosen;
+    {
+        std::unique_ptr<QDialog> d(missingHighlightsDialog(list));
+        if (m_missingAnswerForTests) yes = m_missingAnswerForTests(d.get());
+        else if (m_interactive) yes = d->exec() == QDialog::Accepted;
+        if (yes)
+            for (int i : chosenMissingHighlights(d.get())) chosen << list[i];
+    }
+    if (!yes || chosen.isEmpty()) return 0;
+    QString folder = appdata::folder();
+    if (folder.isEmpty()) folder = QDir::tempPath();
+    // With milliseconds: an Undo and a second Add in the same second get their own copy.
+    const QString stamp = QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss-zzz"));
+    const QDir dir(folder);
+    if (!m_log->copyLibrary(dir.filePath(QStringLiteral("library-before-highlights-%1.sqlite").arg(stamp)))) {
+        m_highlightsText = tr("The library couldn't be copied first, so nothing was added.").toHtmlEscaped();
+        updateFindMeanings();
+        return 0;
+    }
+    m_highlightsUndo = dir.filePath(QStringLiteral("highlights-added-%1.txt").arg(stamp));
+    QGuiApplication::setOverrideCursor(Qt::WaitCursor);
+    const int n = m_log->addMissingHighlights(
+        chosen, [this](const QString& text, const QString& language) {
+            return m_translator ? m_translator->offlineMeaning(text, language) : core::TranslationResult();
+        },
+        m_highlightsUndo);
+    QGuiApplication::restoreOverrideCursor();
+    m_highlightsText = n > 0 ? tr("Added %1 from highlights · <a href=\"undoHighlights\">Undo</a>").arg(count(n, tr("word"), tr("words")))
+                             : tr("Nothing was added.").toHtmlEscaped();
+    m_missingHighlights = -1;
+    refresh();
+    emit wordsChanged();
+    return n;
+}
+
+int PracticeView::undoAddedHighlights()
+{
+    if (m_highlightsUndo.isEmpty()) return 0;
+    const int n = m_log->undoAddedHighlights(m_highlightsUndo);
+    m_highlightsUndo.clear();
+    m_highlightsText = tr("Took away %1 added from highlights.").arg(count(n, tr("word"), tr("words"))).toHtmlEscaped();
+    m_missingHighlights = -1;
+    refresh();
+    emit wordsChanged();
+    return n;
 }
 
 void PracticeView::showDictionaryForRow(int row) { showDictionary(m_list->topLevelItem(row)); }

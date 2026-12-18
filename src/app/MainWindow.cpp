@@ -136,7 +136,10 @@ MainWindow::MainWindow(Settings& settings, core::Library* library, bool interact
                 QStringLiteral("library-before-word-list-changes-%1.sqlite").arg(QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd-HHmmss")))));
         QTimer::singleShot(1500, this, [this] {
             if (!m_words) return;
+            m_words->forgetHighlightForms();   // forms read before the dictionaries were open
             m_words->mergeSameWords();
+            m_practice->recountMissingHighlights();
+            m_practiceSide->recountMissingHighlights();
             // Words with no meaning yet that the dictionary knows now ("se enfurece": enfurecer; the owner's report,
             // 2026-12-07).
             QPointer<core::TranslationService> t(m_translator);
@@ -295,6 +298,9 @@ MainWindow::MainWindow(Settings& settings, core::Library* library, bool interact
     });
     connect(m_practice, &PracticeView::settingsChanged, this, &MainWindow::saveSettingsSoon);
     connect(m_practiceSide, &PracticeView::settingsChanged, this, &MainWindow::saveSettingsSoon);
+    // Words added or taken away in one Practice (Add Missing Highlights): the other shows them too.
+    connect(m_practice, &PracticeView::wordsChanged, m_practiceSide, &PracticeView::refresh);
+    connect(m_practiceSide, &PracticeView::wordsChanged, m_practice, &PracticeView::refresh);
     // Show in Book from the workspace: the same book jumps there, beside the workspace.
     connect(m_practiceSide, &PracticeView::showInBookRequested, m_practice, &PracticeView::showInBookRequested);
     // Show Beside the Book (the full window's button): back to the book, Practice beside it on the same tab.
@@ -1202,6 +1208,7 @@ void MainWindow::ensureSettingsDialog()
         connect(m_settingsDialog, &SettingsDialog::audioChanged, this, [this] { saveSettingsSoon(); });
         connect(m_settingsDialog, &SettingsDialog::translationChanged, this, [this] {
             applyTranslationSettings();
+            m_reader->updateLockButton();   // Lock the Page While Practicing changed there
             saveSettingsSoon();
         });
         connect(m_settingsDialog, &SettingsDialog::libraryFoldersChanged, this, &MainWindow::saveSettingsSoon);

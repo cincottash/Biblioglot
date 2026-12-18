@@ -244,6 +244,12 @@ QString HelpPanel::html() const
           tr("<b>In the library:</b> %1 opens Practice in the whole window.").arg(link(QStringLiteral("practice"), tr("Practice Words"))),
           tr("Choose the directions (the book's language first, yours first, definition, a sentence with a gap), flip the "
              "card or type the answer, and the order."),
+          tr("<b>Newest First</b> starts with the word you highlighted or looked up last, also one in the Word List for "
+             "long; <b>Oldest First</b> the other way round."),
+          tr("While Practice is open beside the book, the lock left of Search keeps the page from turning; click it to "
+             "let the page turn, and again to lock it (Lock the Page While Practicing in Settings ▸ Reading)."),
+          tr("Highlighted words that never joined the Word List (Add Highlighted Words to the Word List was off) are "
+             "counted under the list: <b>Add Them…</b> lists them by book to tick, and Undo takes them away again."),
           tr("<b>Word List:</b> %1: search, sort, change a meaning, Show in Book, and <b>Export…</b> for Anki.")
               .arg(link(QStringLiteral("word-list"), tr("Open the Word List"))),
           tr("<b>Word Details:</b> right-click a word > Word Details…: its meanings and every sentence it was read in, "

@@ -7,6 +7,10 @@
 #include "Highlighting.h"
 #include "Importer.h"
 #include "Library.h"
+#include "core/format/Book.h"
+#include "core/format/FormatPlugin.h"
+#include "core/layout/Flow.h"
+#include "core/layout/Sentence.h"
 #include "core/translate/Translation.h"
 
 #include <QFile>
@@ -24,6 +28,8 @@
 #include <QVariant>
 
 #include <algorithm>
+#include <map>
+#include <memory>
 
 namespace core {
 
@@ -644,6 +650,192 @@ int WordLog::save(const TranslationResult& r, const WordPlace& place, const QDat
     setMatchKey(id, language, match);
     addPlace(id, place, now);
     return id;
+}
+
+QList<WordLog::MissingHighlight> WordLog::missingHighlights()
+{
+    QList<MissingHighlight> out;
+    if (!isOpen()) return out;
+    QSqlDatabase db = QSqlDatabase::database(m_connection);
+    mergeSameWords();   // every word's matching key first: a highlight is matched by them
+    QSet<QString> known;   // language + '|' + a word's key, its text, or a form of it
+    QSqlQuery q(db);
+    if (q.exec(QStringLiteral("SELECT language, word_key, lower(text) FROM words")))
+        while (q.next()) {
+            const QString l = q.value(0).toString() + QLatin1Char('|');
+            known.insert(l + q.value(1).toString());
+            known.insert(l + q.value(2).toString());
+        }
+    if (q.exec(QStringLiteral("SELECT language, norm FROM word_norms")))
+        while (q.next()) known.insert(q.value(0).toString() + QLatin1Char('|') + q.value(1).toString());
+    QHash<QString, QDateTime> removed;   // language + '|' + key -> when its word was removed from the Word List
+    if (q.exec(QStringLiteral("SELECT key, deleted FROM sync_tombstones WHERE kind='word'")))
+        while (q.next()) {
+            const QString k = q.value(0).toString();
+            removed.insert(k.section(QChar(31), 0, 0) + QLatin1Char('|') + k.section(QChar(31), 1), fromIso(q.value(1).toString()));
+        }
+    // Words an Undo of this command took away: not removed on purpose, so offered again.
+    QSet<QString> undone;
+    if (q.exec(QStringLiteral("SELECT value FROM local_state WHERE key='highlights_undone'")) && q.next())
+        for (const QJsonValue& v : QJsonDocument::fromJson(q.value(0).toString().toUtf8()).array()) undone.insert(v.toString());
+    for (const QString& k : undone) removed.remove(k);
+    QHash<QString, int> index;   // language + '|' + matching key -> its entry in `out`
+    if (!q.exec(QStringLiteral("SELECT a.text, b.language, a.book_id, b.title, a.spine, a.sel_start, a.sel_end, a.cfi, a.page_label, a.chapter, "
+                               "a.created FROM annotations a JOIN books b ON b.id=a.book_id WHERE a.kind=%1 ORDER BY a.created, a.id")
+                    .arg(int(Annotation::Highlight))))
+        return out;
+    while (q.next()) {
+        const QString text = vocabularyText(q.value(0).toString());
+        if (text.isEmpty()) continue;
+        // The book's language as the reader gives it (ReaderView::languageCode), "und" when it has none (as save()).
+        QString language = q.value(1).toString().section(QLatin1Char('-'), 0, 0).section(QLatin1Char('_'), 0, 0).toLower();
+        if (language.isEmpty()) language = QStringLiteral("und");
+        const QString l = language + QLatin1Char('|');
+        // The same text as a word's: in the Word List, without asking the dictionary.
+        if (known.contains(l + text.toLower())) continue;
+        auto cached = m_highlightKeys.constFind(l + text);
+        if (cached == m_highlightKeys.constEnd()) {
+            const QString m = matchKey(text, QString(), language);
+            // Its key as save() would file it: under the dictionary form, when the dictionary has another one.
+            const QString form = dictionaryForm(text, QString(), language);
+            cached = m_highlightKeys.insert(l + text, {m, keyFor(text, !form.isEmpty() && form.compare(text, Qt::CaseInsensitive) != 0 ? form : QString(), false)});
+        }
+        const QString match = cached->first, key = cached->second;
+        if (known.contains(l + key) || (!match.isEmpty() && known.contains(l + match))) continue;
+        const QDateTime made = fromIso(q.value(10).toString());
+        // Removed from the Word List after this highlight: on purpose, not offered again.
+        auto removedAfter = [&](const QString& k) {
+            const auto gone = removed.constFind(l + k);
+            return !k.isEmpty() && gone != removed.constEnd() && gone->isValid() && made.isValid() && *gone > made;
+        };
+        if (removedAfter(key) || removedAfter(match)) continue;
+        {
+            const QString group = l + (match.isEmpty() ? key : match);
+            int at = index.value(group, -1);
+            if (at < 0) {
+                at = int(out.size());
+                index.insert(group, at);
+                out.append(MissingHighlight{text, language, {}, {}});
+            }
+            WordPlace p;
+            p.bookId = q.value(2).toInt();
+            p.bookTitle = q.value(3).toString();
+            p.language = language;
+            p.spine = q.value(4).toInt();
+            p.start = q.value(5).toInt();
+            p.end = q.value(6).toInt();
+            p.cfi = q.value(7).toString();
+            p.pageLabel = q.value(8).toString();
+            p.chapter = q.value(9).toString();
+            out[at].places << p;
+            out[at].times << made;
+        }
+    }
+    return out;
+}
+
+int WordLog::addMissingHighlights(const QList<MissingHighlight>& list,
+                                  const std::function<TranslationResult(const QString& text, const QString& language)>& meaningOf,
+                                  const QString& undoFile)
+{
+    if (!isOpen() || list.isEmpty()) return 0;
+    QSqlDatabase db = QSqlDatabase::database(m_connection);
+    QSqlQuery q(db);
+    // Only words made by this run go to the undo file (a highlight that turns out to be a word already there only adds
+    // its place to it).
+    const int lastBefore = q.exec(QStringLiteral("SELECT COALESCE(MAX(id), 0) FROM words")) && q.next() ? q.value(0).toInt() : 0;
+    // Each place's sentence from its book (as a highlight saved in the reader has it), the books opened once each.
+    QHash<int, QString> paths;
+    if (q.exec(QStringLiteral("SELECT id, path FROM books WHERE path NOT LIKE 'sync:%'")))
+        while (q.next()) paths.insert(q.value(0).toInt(), q.value(1).toString());
+    std::map<int, std::shared_ptr<Book>> books;
+    std::map<std::pair<int, int>, std::shared_ptr<layout::ChapterFlow>> flows;
+    auto sentenceIn = [&](const WordPlace& p) -> QString {
+        if (p.spine < 0 || !paths.contains(p.bookId)) return {};
+        auto b = books.find(p.bookId);
+        if (b == books.end()) {
+            QString error;
+            b = books.emplace(p.bookId, FormatRegistry::instance().open(paths.value(p.bookId), &error)).first;
+        }
+        if (!b->second || p.spine >= int(b->second->spine.size())) return {};
+        auto f = flows.find({p.bookId, p.spine});
+        if (f == flows.end())
+            f = flows.emplace(std::make_pair(p.bookId, p.spine), layout::buildFlow(*b->second, p.spine, layout::FlowOptions())).first;
+        return f->second ? layout::sentenceAt(*f->second, p.start, qMax(p.start + 1, p.end)) : QString();
+    };
+    QList<int> added;
+    db.transaction();
+    for (const MissingHighlight& m : list) {
+        TranslationResult meaning = meaningOf ? meaningOf(m.text, m.language) : TranslationResult();
+        meaning.text = m.text;
+        // Oldest first: the word is dated by its first highlight and seen at its last (Newest First, Date Looked Up).
+        for (int i = 0; i < m.places.size(); ++i) {
+            WordPlace p = m.places[i];
+            p.sentence = contextAround(sentenceIn(p), m.text);
+            const QDateTime when = m.times.value(i).isValid() ? m.times.value(i) : QDateTime::currentDateTimeUtc();
+            const int id = mark(meaning, p, when);
+            if (id > lastBefore && !added.contains(id)) added << id;
+        }
+    }
+    // The undo file before the change is kept: without it, nothing is added.
+    if (!undoFile.isEmpty()) {
+        QSaveFile out(undoFile);
+        bool ok = out.open(QIODevice::WriteOnly | QIODevice::Text);
+        for (int id : added)
+            if (ok) ok = out.write(QByteArray::number(id) + '\n') > 0;
+        if (!ok || !out.commit()) {
+            db.rollback();
+            return 0;
+        }
+    }
+    db.commit();
+    return int(added.size());
+}
+
+int WordLog::undoAddedHighlights(const QString& undoFile)
+{
+    if (!isOpen()) return 0;
+    QFile in(undoFile);
+    if (!in.open(QIODevice::ReadOnly | QIODevice::Text)) return 0;
+    QList<int> ids;
+    while (!in.atEnd()) {
+        bool ok = false;
+        const int id = in.readLine().trimmed().toInt(&ok);
+        if (ok && id > 0) ids << id;
+    }
+    in.close();
+    QSqlQuery q(QSqlDatabase::database(m_connection));
+    // The keys taken away, so missingHighlights() offers them again (an Undo isn't a removal on purpose).
+    QJsonArray undone;
+    if (q.exec(QStringLiteral("SELECT value FROM local_state WHERE key='highlights_undone'")) && q.next())
+        undone = QJsonDocument::fromJson(q.value(0).toString().toUtf8()).array();
+    int gone = 0;
+    for (int id : ids) {
+        // Kept when it was practised, looked up, starred or changed since: no longer only what the run added.
+        q.prepare(QStringLiteral("SELECT w.language, w.word_key FROM words w WHERE w.id=? AND w.lookups=0 AND w.edited=0 AND w.starred=0 "
+                                 "AND w.user_note='' AND NOT EXISTS (SELECT 1 FROM reviews r JOIN cards c ON c.id=r.card_id WHERE c.word_id=w.id)"));
+        q.addBindValue(id);
+        if (!q.exec() || !q.next()) continue;
+        const QString key = q.value(0).toString() + QLatin1Char('|') + q.value(1).toString();
+        if (!undone.contains(key)) undone.append(key);
+        remove(id);
+        ++gone;
+    }
+    q.prepare(QStringLiteral("INSERT OR REPLACE INTO local_state (key, value) VALUES ('highlights_undone', ?)"));
+    q.addBindValue(QString::fromUtf8(QJsonDocument(undone).toJson(QJsonDocument::Compact)));
+    q.exec();
+    QFile::remove(undoFile + QStringLiteral(".undone"));
+    QFile::rename(undoFile, undoFile + QStringLiteral(".undone"));
+    return gone;
+}
+
+bool WordLog::copyLibrary(const QString& path) const
+{
+    if (!isOpen() || path.isEmpty() || QFile::exists(path)) return false;
+    QSqlQuery v(QSqlDatabase::database(m_connection));
+    v.prepare(QStringLiteral("VACUUM INTO ?"));
+    v.addBindValue(path);
+    return v.exec();
 }
 
 int WordLog::fillMissingMeanings(const std::function<TranslationResult(const QString& text, const QString& language)>& meaningOf)
@@ -1453,9 +1645,19 @@ QList<PracticeCard> WordLog::allCards(const Filter& f, const QString& order, con
     QList<PracticeCard> out;
     if (!isOpen()) return out;
     const Pool p = loadPool(m_connection, f);
-    QList<WordEntry> words = p.words;   // oldest first
+    QList<WordEntry> words = p.words;   // oldest added first
+    // Newest First: the word highlighted or looked up last comes first, also when it joined the Word List long ago
+    // (the owner's choice, 2026-12-18: a word highlighted again today came after every word added since it first
+    // joined). Oldest First: the other way round. The time added breaks a tie, then the order they were saved in.
+    auto later = [](const WordEntry& a, const WordEntry& b) {
+        if (a.lastSeen != b.lastSeen) return a.lastSeen > b.lastSeen;
+        if (a.added != b.added) return a.added > b.added;
+        return a.id > b.id;
+    };
     if (order == QLatin1String("newest")) {
-        std::reverse(words.begin(), words.end());
+        std::sort(words.begin(), words.end(), later);
+    } else if (order == QLatin1String("oldest")) {
+        std::sort(words.begin(), words.end(), [&](const WordEntry& a, const WordEntry& b) { return later(b, a); });
     } else if (order == QLatin1String("alphabetical")) {
         std::stable_sort(words.begin(), words.end(), [](const WordEntry& a, const WordEntry& b) {
             return QString::localeAwareCompare(practice::foldAccents(a.headword().toLower()), practice::foldAccents(b.headword().toLower())) < 0;

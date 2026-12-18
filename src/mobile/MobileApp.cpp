@@ -69,6 +69,7 @@
 #include <QTextToSpeech>
 #endif
 #include <QRegularExpression>
+#include <algorithm>
 
 namespace {
 
@@ -265,6 +266,8 @@ MobileApp::MobileApp(const QString& dataFolder, QObject* parent) : QObject(paren
 {
     // A flashcard's word read aloud by itself as its side shows (readCardAloud).
     connect(this, &MobileApp::practiceChanged, this, &MobileApp::readCardAloud);
+    // The Word List changed: Add Missing Highlights' line read again (counted again only now and then).
+    connect(this, &MobileApp::wordsChanged, this, &MobileApp::missingHighlightsChanged);
     QDir().mkpath(m_folder);
     // Phone-sized defaults; a saved settings file replaces them.
     m_settings.look.textSizePct = 90;
@@ -413,6 +416,8 @@ MobileApp::MobileApp(const QString& dataFolder, QObject* parent) : QObject(paren
                 QStringLiteral("library-before-word-list-changes-%1.sqlite").arg(QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd-HHmmss")))));
         QTimer::singleShot(1500, this, [this] {
             if (!m_words) return;
+            m_words->forgetHighlightForms();   // forms read before the dictionaries were open
+            m_missingCount = -1;
             int changed = m_words->mergeSameWords();
             // Words with no meaning yet that the dictionary knows now ("se enfurece": enfurecer), as on the desktop.
             QPointer<core::TranslationService> t(m_translator);
@@ -3059,6 +3064,103 @@ QVariantMap MobileApp::findMeanings() const
             {QStringLiteral("done"), m_finder ? m_finder->done() : 0},
             {QStringLiteral("total"), m_finder ? m_finder->total() : 0},
             {QStringLiteral("result"), m_foundText}};
+}
+
+// ---------------------------------------------------------------- Add Missing Highlights (as on the desktop)
+struct MobileApp::MissingHighlights {
+    QList<core::WordLog::MissingHighlight> list;
+};
+
+QVariantMap MobileApp::missingHighlights()
+{
+    // Counted again now and then, not at every change of the list (it reads every highlight).
+    if (m_words && (m_missingCount < 0 || !m_missingCounted.isValid() || m_missingCounted.elapsed() > 30000)) {
+        m_missingCount = int(m_words->missingHighlights().size());
+        m_missingCounted.start();
+    }
+    return {{QStringLiteral("count"), qMax(0, m_missingCount)},
+            {QStringLiteral("result"), m_highlightsText},
+            {QStringLiteral("canUndo"), !m_highlightsUndo.isEmpty()}};
+}
+
+QVariantList MobileApp::missingHighlightList()
+{
+    QVariantList out;
+    if (!m_words) return out;
+    if (!m_missing) m_missing = std::make_shared<MissingHighlights>();
+    m_missing->list = m_words->missingHighlights();
+    m_missingCount = int(m_missing->list.size());
+    m_missingCounted.start();
+    // By book (the book of the latest highlight; the book with the latest highlight first), in each the latest highlight
+    // first, as Newest First will show them (the owner's choice, 2026-12-18: a check box on each book and each word).
+    QList<int> order;
+    for (int i = 0; i < m_missing->list.size(); ++i) order << i;
+    auto lastOf = [this](int i) { const auto& t = m_missing->list[i].times; return t.isEmpty() ? QDateTime() : t.last(); };
+    auto bookOf = [this](int i) { const auto& p = m_missing->list[i].places; return p.isEmpty() ? tr("No Book") : p.last().bookTitle; };
+    std::stable_sort(order.begin(), order.end(), [&](int a, int b) { return lastOf(a) > lastOf(b); });
+    QStringList books;
+    for (int i : order)
+        if (!books.contains(bookOf(i))) books << bookOf(i);
+    std::stable_sort(order.begin(), order.end(), [&](int a, int b) { return books.indexOf(bookOf(a)) < books.indexOf(bookOf(b)); });
+    for (int i : order) {
+        const auto& m = m_missing->list[i];
+        out << QVariantMap{{QStringLiteral("index"), i},
+                           {QStringLiteral("text"), m.text},
+                           {QStringLiteral("date"), QLocale().toString(lastOf(i).toLocalTime().date(), QLocale::ShortFormat)},
+                           {QStringLiteral("book"), bookOf(i)}};
+    }
+    return out;
+}
+
+int MobileApp::addMissingHighlights(const QVariantList& indexes)
+{
+    if (!m_words || !m_missing || m_missing->list.isEmpty()) return 0;
+    {
+        // Only the words still ticked.
+        QList<core::WordLog::MissingHighlight> chosen;
+        for (const QVariant& v : indexes) {
+            const int i = v.toInt();
+            if (i >= 0 && i < m_missing->list.size()) chosen << m_missing->list[i];
+        }
+        if (chosen.isEmpty()) return 0;
+        m_missing->list = chosen;
+    }
+    // With milliseconds: an Undo and a second Add in the same second get their own copy.
+    const QString stamp = QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss-zzz"));
+    const QDir dir(m_folder);
+    if (!m_words->copyLibrary(dir.filePath(QStringLiteral("library-before-highlights-%1.sqlite").arg(stamp)))) {
+        m_highlightsText = tr("The library couldn't be copied first, so nothing was added.");
+        emit missingHighlightsChanged();
+        return 0;
+    }
+    m_highlightsUndo = dir.filePath(QStringLiteral("highlights-added-%1.txt").arg(stamp));
+    const int n = m_words->addMissingHighlights(
+        m_missing->list, [this](const QString& text, const QString& language) {
+            return m_translator ? m_translator->offlineMeaning(text, language) : core::TranslationResult();
+        },
+        m_highlightsUndo);
+    m_missing->list.clear();
+    if (n == 0) m_highlightsUndo.clear();
+    m_highlightsText = n == 1 ? tr("Added 1 word from highlights.") : tr("Added %1 words from highlights.").arg(QLocale().toString(n));
+    m_missingCount = -1;
+    emit missingHighlightsChanged();
+    emit wordsChanged();
+    refreshPractice();
+    return n;
+}
+
+int MobileApp::undoAddedHighlights()
+{
+    if (!m_words || m_highlightsUndo.isEmpty()) return 0;
+    const int n = m_words->undoAddedHighlights(m_highlightsUndo);
+    m_highlightsUndo.clear();
+    m_highlightsText = n == 1 ? tr("Took away 1 word added from highlights.")
+                              : tr("Took away %1 words added from highlights.").arg(QLocale().toString(n));
+    m_missingCount = -1;
+    emit missingHighlightsChanged();
+    emit wordsChanged();
+    refreshPractice();
+    return n;
 }
 
 namespace {
