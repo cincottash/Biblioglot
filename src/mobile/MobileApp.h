@@ -574,6 +574,17 @@ public:
     Q_INVOKABLE void findMissingMeanings();
     Q_INVOKABLE void stopFindingMeanings();
     QVariantMap findMeanings() const;
+    // Add Missing Highlights (the owner's choice, 2026-12-18; as on the desktop, PracticeView::addMissingHighlights):
+    // {count (highlighted words not in the Word List; counted again after 30 s), result (the last run's line), canUndo}.
+    Q_PROPERTY(QVariantMap missingHighlights READ missingHighlights NOTIFY missingHighlightsChanged)
+    QVariantMap missingHighlights();
+    // The words to add ({index, text, date, book}), by book and the latest highlight first, kept for
+    // addMissingHighlights().
+    Q_INVOKABLE QVariantList missingHighlightList();
+    // Adds the words of the list still ticked (their `index`): the library copied first, an undo list kept. Returns how
+    // many were added.
+    Q_INVOKABLE int addMissingHighlights(const QVariantList& indexes);
+    Q_INVOKABLE int undoAddedHighlights();
     // Redefine in Context (core::ContextMeanings, as on the desktop: the owner's request, 2026-12-10): {running, status,
     // done, total (words), left, sentences (what countContextPass found)}. A run copies the library first and keeps an
     // undo list in the app's folder.
@@ -731,6 +742,7 @@ signals:
     void wordsChanged();
     void meaningChoicesChanged();
     void findMeaningsChanged();
+    void missingHighlightsChanged();
     void contextPassChanged();
     void practiceChanged();   // the reader goes there (contents, notebook, search)
     void optionsChanged();
@@ -819,6 +831,13 @@ private:
     int m_meaningsWord = 0;
     core::MeaningFinder* m_finder = nullptr;            // Find Missing Meanings
     QString m_foundText;                                // its last run's result
+    // Add Missing Highlights: the count (-1: not counted yet) and when it was counted, the list shown, the last run.
+    struct MissingHighlights;
+    std::shared_ptr<MissingHighlights> m_missing;
+    int m_missingCount = -1;
+    QElapsedTimer m_missingCounted;
+    QString m_highlightsText;
+    QString m_highlightsUndo;
     double m_downloadProgress = -1;
 
     QString m_message;

@@ -104,6 +104,7 @@ void fields(Settings& s, F&& f)
     f("practice_card_order", s.practiceCardOrder);
     f("practice_cards_folded", s.practiceCardsFolded);
     f("practice_highlights", s.practiceHighlights);
+    f("practice_highlights_on_again", s.practiceHighlightsOnAgain);
     f("practice_lookups", s.practiceLookups);
     f("define_in_context", s.defineInContext);
     f("practice_new_per_day", s.practiceNewPerDay);
@@ -215,6 +216,10 @@ bool Settings::load(const QString& path)
     fields(*this, [&](const char* k, auto& v) { get(o, k, v); });
     // Offline Only (before 2026-11-23) was the same as Use Gemini off: a file saved with it on keeps Gemini off.
     if (o.value(QLatin1String("offline_only")).toBool()) useGemini = false;
+    // Add Highlighted Words to the Word List on again, once (see practiceHighlightsOnAgain); turned off after this, it
+    // stays off.
+    if (!o.contains(QLatin1String("practice_highlights_on_again"))) practiceHighlights = true;
+    practiceHighlightsOnAgain = true;
     // Keep values sane even if the file was edited by hand.
     look.clamp();
     readingSpeed = qBound(200, readingSpeed, 6000);

@@ -178,6 +178,19 @@ ReaderView::ReaderView(core::BookEngine* engine, core::Library* library, Setting
     m_notebookButton = iconButton("panel", tr("Notebook: highlights, notes, bookmarks (Ctrl+Shift+N)"), m_theme);
     m_notebookButton->setCheckable(true);
     m_notebookButton->setProperty("testId", "notebookButton");
+    // Lock the Page While Practicing, left of Search while Practice is open (the owner's request, 2026-12-18).
+    m_lockButton = iconButton("lock", tr("Unlock the Page"), m_theme);
+    m_lockButton->setCheckable(true);
+    m_lockButton->setProperty("testId", "lockButton");
+    m_lockButton->hide();
+    connect(m_lockButton, &QToolButton::clicked, this, [this] {
+        m_settings.lockPageWhilePracticing = !m_settings.lockPageWhilePracticing;
+        m_lockChip->hide();
+        updateLockButton();
+        emit appearanceChanged();   // the settings file is saved
+        m_pages->setFocus();
+    });
+    h->addWidget(m_lockButton);
     h->addWidget(m_searchButton);
     h->addWidget(m_tocButton);
     m_aaButton = new QToolButton;
@@ -354,6 +367,7 @@ ReaderView::ReaderView(core::BookEngine* engine, core::Library* library, Setting
     connect(m_lockChip, &QPushButton::clicked, this, [this] {
         m_lockChip->hide();
         m_settings.lockPageWhilePracticing = false;
+        updateLockButton();
         emit appearanceChanged();   // the settings file is saved
         m_pages->setFocus();
     });
@@ -651,6 +665,7 @@ void ReaderView::setTheme(const Theme& t)
     m_notebookButton->setIcon(icons::icon("panel", t.fg));
     m_spreadButton->setIcon(icons::icon("spread", t.fg));
     m_practiceButton->setIcon(icons::icon("cards", t.fg));
+    updateLockButton();
     m_notebook->setTheme(t);
     m_bilingual->setTheme(t);
     m_practicePanel->setTheme(t);
@@ -2737,6 +2752,20 @@ bool ReaderView::practiceVisible() const { return m_practicePanel->isVisible(); 
 
 bool ReaderView::pageLocked() const { return m_settings.lockPageWhilePracticing && practiceVisible(); }
 
+void ReaderView::updateLockButton()
+{
+    if (!m_lockButton || !m_practicePanel) return;
+    const bool locked = m_settings.lockPageWhilePracticing;
+    m_lockButton->setVisible(practiceVisible());
+    {
+        const QSignalBlocker b(m_lockButton);
+        m_lockButton->setChecked(locked);
+    }
+    m_lockButton->setIcon(icons::icon(locked ? "lock" : "unlock", locked ? m_theme.accent : m_theme.fg));
+    m_lockButton->setToolTip(locked ? tr("Page Locked While Practicing: Click to Let It Turn")
+                                    : tr("Lock the Page While Practicing"));
+}
+
 void ReaderView::setPracticeVisible(bool on)
 {
     PracticeView* v = m_practicePanel->view();
@@ -2754,6 +2783,7 @@ void ReaderView::setPracticeVisible(bool on)
         const QSignalBlocker b(m_practiceButton);
         m_practiceButton->setChecked(on);
     }
+    updateLockButton();
     if (on != was) {
         // The page laid out for its new width now, not after the pause a window's resize waits for (part of the
         // lag the owner saw on pressing Practice, 2026-11-26).

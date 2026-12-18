@@ -243,6 +243,11 @@ public:
     // nothing but show lockChip(); jumps still move the book.
     bool pageLocked() const;
     QPushButton* lockChip() const { return m_lockChip; }
+    // The lock in the top bar, left of Search, while Practice is open (the owner's request, 2026-12-18): a closed lock
+    // in the accent color while the page is locked, an open one while it turns; a click switches Lock the Page While
+    // Practicing (the same option as in Settings > Reading).
+    class QToolButton* lockButton() const { return m_lockButton; }
+    void updateLockButton();
     void setPracticeVisible(bool on);
     // The practice panel back to its usual width (View > Default Practice Panel Width, or its edge double-clicked).
     void resetPracticeWidth();
@@ -417,6 +422,7 @@ private:
     QPushButton* m_backChip;
     QPushButton* m_syncChip = nullptr;
     QPushButton* m_lockChip = nullptr;
+    QToolButton* m_lockButton = nullptr;
     QTimer m_lockChipTimer;
     class QGraphicsOpacityEffect* m_syncChipOpacity = nullptr;
     class QPropertyAnimation* m_syncChipFade = nullptr;
@@ -464,7 +470,7 @@ private:
     QToolButton* m_notebookButton;
     QToolButton* m_spreadButton;
     QToolButton* m_practiceButton;
-    PracticePanel* m_practicePanel;
+    PracticePanel* m_practicePanel = nullptr;
     class QHBoxLayout* m_body = nullptr;   // the panels and the page, side by side
     void placePractice();                  // on the page's left or right (Settings::practiceOnLeft)
     bool m_practiceMaximized = false;        // the panel over the whole page area (its Maximize button)

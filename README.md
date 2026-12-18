@@ -195,15 +195,17 @@ Each section below has a short summary; click **More…** under it for the detai
   workspace beside the page, the way Kindle shows its notes beside the book. It has the flashcards, **Translate**
   (type or paste, and the translation appears as you type, with its own choice of engine) and the
   **Word List** of **This Page** (the words you looked up or highlighted on the pages showing), this book or all
-  books, with their meanings. While it is open the page stays put (**Lock the Page While Practicing** in
-  **Settings ▸ Reading**; turned off, the page turns with it open and new words show in it at once). Drag its edge by
+  books, with their meanings. While it is open the page stays put: the lock left of **Search** at the top switches
+  that, and so does **Lock the Page While Practicing** in **Settings ▸ Reading** (unlocked, the page turns with it
+  open and new words show in it at once). Drag its edge by
   the page to make it wider; the button with the arrow at its top moves it to the page's other side (on the phone,
   above the book or on its left). **Maximize** at its top right spreads it over the page; the same button, now
   **Restore**, puts it back.
 - **Practice Words** (at the top right of the library, or Ctrl+P there) turns the words you looked up or
   highlighted into flashcards (a highlighted word is never looked up for this: the offline dictionary fills in its
   meaning, or its card has a **Look Up Meaning** button). Each session goes through all your cards in the **Order**
-  you choose: Random, Alphabetical, Newest First, Oldest First, or Book Order. Click the card or the space above and
+  you choose: Random, Alphabetical, Newest First (the word highlighted or looked up last first), Oldest First, or
+  Book Order. Click the card or the space above and
   below it (or press Space) to turn it, and again to turn it back; click left of the card for the card before, right
   of it for the next. **Next Card** (→) and **Previous Card** (←), beside **Show Answer**, do the same. On the phone,
   tap the card to turn it over and back; tap beside it, or swipe, for the card before or the next (a tap on the card
@@ -257,6 +259,9 @@ Each section below has a short summary; click **More…** under it for the detai
   meaning) lets you type your own or take one from your Word List, the offline dictionary, the offline translator,
   Gemini or LM Studio, each asked as it opens; click a list's name to fold it (it stays folded). A word with no
   meaning yet says **Find a Meaning…**, and **Find Missing Meanings** under the list looks up every such word at once.
+  Words highlighted while **Add Highlighted Words to the Word List** was off are counted there too: **Add Them…**
+  lists them by book, each ticked, and adds them dated by their highlight (a copy of the library first; **Undo**
+  takes them away again).
 - **Every place you met a word:** right-click it ▸ **Places** (on the phone: tap it ▸ **Places…**) lists every page
   you looked it up or highlighted it on, in every book, the latest first, with how many times and the sentence; pick
   one to go there. Its **Page** cell has a **+N ▾** button too, for the other places in every book (on the phone,
@@ -375,8 +380,8 @@ in closed testing on Google Play.
 - **Practice under the book:** flashcards, the Word List and Translate share the screen with the page; drag the edge
   between them to give either one more room, drag or flick it all the way up for the whole screen (and down again for
   the page), or move them above the book (on its left when the phone is on its side). While any of the three is open
-  there, a swipe doesn't turn the book's page (a tap still selects a word); **Lock the Page While Practicing** in
-  Settings turns that off.
+  there, a swipe doesn't turn the book's page (a tap still selects a word); the lock at the top, or **Lock the Page
+  While Practicing** in Settings, turns that off.
 - **Statistics:** the same cards as on the computer; hold one to move it, tap it to open it.
 - **Back** goes back a screen; pull down in the library to refresh and sync.
 

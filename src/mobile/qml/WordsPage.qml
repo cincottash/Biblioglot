@@ -568,6 +568,95 @@ Page {
         }
         onAccepted: words.app.startContextPass()
     }
+    // Add Missing Highlights: the words, the latest highlight first, asked before anything is added.
+    Dialog {
+        id: missingAsk
+        objectName: "missingHighlightsAsk"
+        anchors.centerIn: parent
+        width: parent.width - 32
+        modal: true
+        title: qsTr("Add Missing Highlights")
+        // By book, a check box on each book and each word, all ticked (the owner's choice, 2026-12-18).
+        property var items: []
+        property var ticked: ({})   // index -> true while ticked
+        onItemsChanged: {
+            const t = {}
+            for (const it of items) t[it.index] = true
+            ticked = t
+        }
+        readonly property var chosen: {
+            const out = []
+            for (const it of items) if (ticked[it.index] === true) out.push(it.index)
+            return out
+        }
+        function bookState(book) {
+            let on = 0, all = 0
+            for (const it of items) if (it.book === book) { ++all; if (ticked[it.index] === true) ++on }
+            return on === 0 ? Qt.Unchecked : on === all ? Qt.Checked : Qt.PartiallyChecked
+        }
+        function setBook(book, on) {
+            const t = Object.assign({}, ticked)
+            for (const it of items) if (it.book === book) t[it.index] = on
+            ticked = t
+        }
+        function setWord(index, on) {
+            const t = Object.assign({}, ticked)
+            t[index] = on
+            ticked = t
+        }
+        function bookCount(book) {
+            let n = 0
+            for (const it of items) if (it.book === book) ++n
+            return n
+        }
+        contentItem: ColumnLayout {
+            spacing: 8
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                color: words.theme.fg
+                text: qsTr("These words were highlighted while Add Highlighted Words to the Word List was off. They join the Word List dated by their highlight. A copy of the library is made first, and Undo takes them away again.")
+            }
+            ListView {
+                objectName: "missingHighlightsList"
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.min(contentHeight, words.height - 320)
+                clip: true
+                model: missingAsk.items
+                section.property: "book"
+                section.delegate: CheckBox {
+                    required property string section
+                    objectName: "missingBook"
+                    width: ListView.view.width
+                    text: qsTr("%1 (%2)").arg(section).arg(missingAsk.bookCount(section))
+                    font.bold: true
+                    tristate: true
+                    checkState: missingAsk.bookState(section)
+                    nextCheckState: function() { return checkState === Qt.Checked ? Qt.Unchecked : Qt.Checked }
+                    onClicked: missingAsk.setBook(section, checkState === Qt.Checked)
+                }
+                delegate: CheckBox {
+                    required property var modelData
+                    objectName: "missingWord"
+                    width: ListView.view.width
+                    leftPadding: 28
+                    checked: missingAsk.ticked[modelData.index] === true
+                    text: modelData.text + "  ·  " + modelData.date
+                    onClicked: missingAsk.setWord(modelData.index, checked)
+                }
+            }
+        }
+        footer: DialogButtonBox {
+            Button { objectName: "missingHighlightsCancel"; text: qsTr("Cancel"); DialogButtonBox.buttonRole: DialogButtonBox.RejectRole }
+            Button {
+                objectName: "missingHighlightsConfirm"
+                enabled: missingAsk.chosen.length > 0
+                text: missingAsk.chosen.length === 1 ? qsTr("Add 1 Word") : qsTr("Add %1 Words").arg(missingAsk.chosen.length)
+                DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
+            }
+        }
+        onAccepted: words.app.addMissingHighlights(chosen)
+    }
     // Remove Unused Meanings: how many and a few of them, asked before anything goes.
     Dialog {
         id: unusedAsk
@@ -1820,6 +1909,41 @@ Page {
                             flat: true
                             text: findRow.running ? qsTr("Stop") : qsTr("Find Missing Meanings")
                             onClicked: findRow.running ? words.app.stopFindingMeanings() : words.app.findMissingMeanings()
+                        }
+                    }
+                }
+                // Add Missing Highlights (the owner's choice, 2026-12-18; as on the desktop): the highlighted words
+                // that never joined the Word List, listed and asked first; then the run's result, with Undo.
+                RowLayout {
+                    id: missingRow
+                    objectName: "missingHighlightsRow"
+                    Layout.fillWidth: true
+                    readonly property var m: words.app ? words.app.missingHighlights : ({})
+                    readonly property int count: m.count || 0
+                    visible: count > 0 || (m.result || "") !== ""
+                    Label {
+                        objectName: "missingHighlightsStatus"
+                        Layout.fillWidth: true
+                        text: missingRow.count > 0
+                              ? (missingRow.count === 1 ? qsTr("1 word highlighted but not in the Word List")
+                                                        : qsTr("%1 words highlighted but not in the Word List").arg(missingRow.count))
+                              : (missingRow.m.result || "")
+                        wrapMode: Text.Wrap
+                        font.pixelSize: 13
+                        color: words.theme.muted
+                    }
+                    Button {
+                        objectName: "missingHighlightsAdd"
+                        flat: true
+                        visible: missingRow.count > 0 || missingRow.m.canUndo === true
+                        text: missingRow.count > 0 ? qsTr("Add Them…") : qsTr("Undo")
+                        onClicked: {
+                            if (missingRow.count > 0) {
+                                missingAsk.items = words.app.missingHighlightList()
+                                missingAsk.open()
+                            } else {
+                                words.app.undoAddedHighlights()
+                            }
                         }
                     }
                 }

@@ -451,6 +451,18 @@ Page {
                 font.weight: Font.DemiBold
                 color: reader.theme.fg
             }
+            // Lock the Page While Practicing, while Practice is open (the owner's request, 2026-12-18; as on the
+            // desktop): a closed lock in the accent color while the page is locked, an open one while it turns.
+            IconButton {
+                objectName: "lockButton"
+                visible: reader.practiceShown
+                theme: reader.theme
+                readonly property bool locked: reader.app.options.lockPageWhilePracticing !== false
+                iconName: locked ? "lock" : "unlock"
+                text: locked ? qsTr("Page Locked While Practicing: Tap to Let It Turn") : qsTr("Lock the Page While Practicing")
+                iconColor: locked ? reader.theme.accent : reader.theme.fg
+                onClicked: reader.app.setOption("lockPageWhilePracticing", !locked)
+            }
             IconButton { objectName: "contentsButton"; theme: reader.theme; iconName: "toc"; text: qsTr("Contents and Notebook"); onClicked: { nav.tab = 0; nav.open() } }
             IconButton { objectName: "searchButton"; theme: reader.theme; iconName: "search"; text: qsTr("Search This Book"); onClicked: search.open() }
             IconButton {

@@ -21,6 +21,7 @@
 #include "core/services/WordLog.h"
 
 #include <QDateTime>
+#include <QElapsedTimer>
 #include <QPointer>
 #include <QSet>
 #include <QWidget>
@@ -60,6 +61,20 @@ public:
     // For the Look Up Meaning button on a card whose word has no meaning yet (a highlighted word).
     void setTranslator(core::TranslationService* service);
     void lookUpMeaning();
+
+    // Add Missing Highlights (the owner's choice, 2026-12-18): the highlighted words that never joined the Word List
+    // (Add Highlighted Words to the Word List was off), listed first and asked; the library is copied before anything
+    // changes, and Undo takes them away again. Shown under the Word List's count while there are any.
+    // The owner's choice, 2026-12-18: the list grouped by book, a check box on each book and each word, all ticked.
+    int missingHighlightCount();
+    void recountMissingHighlights();                    // counted again now (the dictionaries opened)
+    int addMissingHighlights();                         // how many words were added (0: none, or not asked yes)
+    int undoAddedHighlights();
+    class QDialog* missingHighlightsDialog(const QList<core::WordLog::MissingHighlight>& list);
+    static QList<int> chosenMissingHighlights(class QDialog* d);   // the list's indexes still ticked
+    // Tests: answers the dialog (it may untick words first); true is Add.
+    void setMissingHighlightsAnswerForTests(std::function<bool(class QDialog*)> answer) { m_missingAnswerForTests = std::move(answer); }
+    QString highlightsUndoFile() const { return m_highlightsUndo; }
 
     void showStart();           // refreshes counts
     // Practice shown again (Ctrl+P, the library's Practice Words, the Practice tab; the owner's request, 2026-12-09:
@@ -226,6 +241,7 @@ public:
 
 signals:
     void contextRequested();      // Redefine in Context… (the main window's ContextDialog)
+    void wordsChanged();          // words added or taken away here (Add Missing Highlights, its Undo): the other Practice too
     void wordSaved(int wordId);   // a word added from the Translate tool: defined in context soon
     void backRequested();
     void besideBookRequested();   // the full window's Show Beside the Book
@@ -327,6 +343,13 @@ private:
     core::MeaningFinder* m_finder = nullptr;
     QLabel* m_findMeanings = nullptr;   // under the count: how many have no meaning, Find Meanings, the progress
     QString m_foundText;                // the last run's result, shown until the next run
+    // Add Missing Highlights: how many highlighted words aren't in the Word List (-1: not counted yet; counted again
+    // after kMissingRecountMs), the last run's line (with Undo) and its undo file.
+    int m_missingHighlights = -1;
+    QElapsedTimer m_missingCounted;
+    QString m_highlightsText;
+    QString m_highlightsUndo;
+    std::function<bool(class QDialog*)> m_missingAnswerForTests;
     void updateFindMeanings();
     void showDictionary(QTreeWidgetItem* it);
     QList<core::OfflineDictionary*> m_dictionaries;

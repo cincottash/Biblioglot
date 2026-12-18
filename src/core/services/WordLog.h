@@ -172,6 +172,31 @@ public:
     // The words with no meaning yet (highlighted where no dictionary knew them: "se enfurece"), given the meaning
     // `meaningOf` finds now (the offline dictionary's), without counting a lookup. Returns how many got one.
     int fillMissingMeanings(const std::function<TranslationResult(const QString& text, const QString& language)>& meaningOf);
+    // Add Missing Highlights (the owner's choice, 2026-12-18: Add Highlighted Words to the Word List had been off since
+    // 2026-12-10 unnoticed, and about 233 highlights never joined): the highlights of a word or short phrase (up to 4
+    // words) that no Word List word has (by its key, its text or a form of it, as a highlight is matched when saved),
+    // oldest first. A highlight whose word was removed from the Word List after it was made isn't offered (removed on
+    // purpose). Each distinct word once, with all its highlights.
+    struct MissingHighlight {
+        QString text, language;            // the words as highlighted; the book's language
+        QList<WordPlace> places;           // each highlight of it, oldest first
+        QList<QDateTime> times;            // when each was made
+    };
+    QList<MissingHighlight> missingHighlights();
+    // Adds them as highlights add a word (Library::copy first is the caller's), each dated by its first highlight and
+    // seen at its last, so Newest First puts them where they were highlighted. `meaningOf`: the offline dictionary's
+    // meaning, or none. A place without its sentence gets it from its book. The new words' ids go to `undoFile` first
+    // (one a line), for undoAddedHighlights. Returns how many words were added.
+    int addMissingHighlights(const QList<MissingHighlight>& list,
+                             const std::function<TranslationResult(const QString& text, const QString& language)>& meaningOf,
+                             const QString& undoFile);
+    // Takes away the words an Add Missing Highlights run added (their ids in `undoFile`), unless they were practised,
+    // looked up or changed since. Returns how many went; the file is renamed .undone.
+    int undoAddedHighlights(const QString& undoFile);
+    // The dictionary forms missingHighlights() kept, asked again (the dictionaries opened or changed).
+    void forgetHighlightForms() { m_highlightKeys.clear(); }
+    // SQLite's own copy of the whole library into `path` (never over a file there).
+    bool copyLibrary(const QString& path) const;
     QList<WordEntry> words(int bookId = 0) const;   // newest first; 0: all books
     WordEntry word(int id) const;
     // A saved word with a meaning, found by how it was read ("tenía") or by its dictionary form ("tener"), in any
@@ -273,6 +298,9 @@ private:
     void addPlace(int wordId, const WordPlace& place, const QDateTime& now);
     PracticeCard ensureCard(int wordId, const QString& direction, const QDateTime& now);
     QString m_connection;
+    // missingHighlights(): each highlighted text's matching key and key (language + '|' + text -> the two), asked of
+    // the dictionary once (about 1 s for the owner's 4,000 highlights otherwise, at every count).
+    QHash<QString, QPair<QString, QString>> m_highlightKeys;
 };
 
 // A sentence as HTML with the word in bold (Word Details, both apps): each whole-word use (any capitals) of the first of
