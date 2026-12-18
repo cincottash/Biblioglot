@@ -232,8 +232,8 @@ Each section below has a short summary; click **More…** under it for the detai
   says what the word means in that sentence (a place saved without its sentence gets it from the book). A meaning a
   word doesn't have yet is added, so each word ends with its distinct meanings; the one shown becomes the meaning in its
   own sentence, unless you chose it, and each place keeps its sentence's translation. **Try 20 Words** shows the before
-  and after without changing anything; a run copies the library first, can stop and go on later (or by itself after
-  Google's daily free limit renews), and **Undo Last Run** puts the words back. **Stop** waits for the questions
+  and after without changing anything; a run copies the library first, can stop and go on later, and stops when Google's
+  daily free limit is reached (a warning box says so, and when to start again), and **Undo Last Run** puts the words back. **Stop** waits for the questions
   already sent and saves each answer that comes back whole; a word whose answer didn't is asked next time.
   - New words are defined the same way by themselves, a few seconds after they join the Word List (**Define New Words
     in Context** in **Settings ▸ Translation**, on unless switched off; it needs a Gemini key).

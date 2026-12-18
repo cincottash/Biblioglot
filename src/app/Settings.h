@@ -184,8 +184,8 @@ struct Settings {
     QStringList practiceCardOrder;
     QStringList practiceCardsFolded = {QStringLiteral("advanced")};
     bool practiceHighlights = true;   // highlighted words (up to 4) join the word log, without a lookup
-    // Switched back on once (the owner's choice, 2026-12-18: it had been off since 2026-12-10 unnoticed, and about 233
-    // highlights never joined the Word List): a settings file saved before has no practice_highlights_on_again.
+    // Switched back on once (the owner's choice, 2026-12-18: it had been off since 2026-12-10 unnoticed, and 703
+    // highlighted words never joined the Word List): a settings file saved before has no practice_highlights_on_again.
     bool practiceHighlightsOnAgain = true;
     // Looked-up words join the word log too (off: only highlights do, the owner's choice of 2026-11-26).
     bool practiceLookups = false;

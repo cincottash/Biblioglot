@@ -2928,6 +2928,9 @@ QVariantMap MobileApp::contextPass() const
         m.insert(QStringLiteral("total"), m_context->totalWords());
         m.insert(QStringLiteral("automatic"), m_context->isAuto());
         m.insert(QStringLiteral("stopping"), m_context->isStopping());   // waiting for the answers already sent
+        // The daily limit reached in the last run (the owner's choice, 2026-12-18): said plainly, in a warning box,
+        // until a run starts (or Remove Unused Meanings or Undo Last Run says what it did).
+        m.insert(QStringLiteral("limit"), m_contextNote.isEmpty() && !m_context->isRunning() ? m_context->limitMessage() : QString());
     }
     m.insert(QStringLiteral("canUndo"), !lastContextUndo().isEmpty());
     return m;

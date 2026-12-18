@@ -173,7 +173,7 @@ public:
     // `meaningOf` finds now (the offline dictionary's), without counting a lookup. Returns how many got one.
     int fillMissingMeanings(const std::function<TranslationResult(const QString& text, const QString& language)>& meaningOf);
     // Add Missing Highlights (the owner's choice, 2026-12-18: Add Highlighted Words to the Word List had been off since
-    // 2026-12-10 unnoticed, and about 233 highlights never joined): the highlights of a word or short phrase (up to 4
+    // 2026-12-10 unnoticed, and 703 highlighted words never joined): the highlights of a word or short phrase (up to 4
     // words) that no Word List word has (by its key, its text or a form of it, as a highlight is matched when saved),
     // oldest first. A highlight whose word was removed from the Word List after it was made isn't offered (removed on
     // purpose). Each distinct word once, with all its highlights.

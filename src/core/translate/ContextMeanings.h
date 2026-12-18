@@ -132,9 +132,15 @@ public:
     int doneSentences() const { return m_doneSentences; }
     int failedWords() const { return m_failedWords; }
     QString status() const { return m_status; }
-    // Google's free allowance for today used up: when the run goes on by itself (while the app is open); invalid: not
-    // waiting for it.
+    // Google's free allowance for today used up while new words were defined by themselves: when they are asked (while
+    // the app is open); invalid: not waiting for it. A run started by hand never waits: it stops.
     QDateTime resumesAt() const { return m_resumesAt; }
+    // The daily limit reached in the last run (the owner's choice, 2026-12-18: said plainly, and a run stops): what
+    // happened, in a sentence or two without "Daily limit reached"; when the allowance renews; how many questions a
+    // day Google allows (0: not said). Empty or invalid: the last run didn't reach it (cleared when a run starts).
+    QString limitMessage() const { return m_limitMessage; }
+    QDateTime limitRenewsAt() const { return m_limitAt; }
+    int limitPerDay() const { return m_limitPerDay; }
 
     // What changed (a trial: what would change), word by word.
     struct Change {
@@ -213,6 +219,9 @@ private:
     int m_unreadable = 0;
     qint64 m_runId = 0;   // a reply from a run stopped before is dropped
     QDateTime m_resumesAt;
+    QDateTime m_limitAt;        // the daily allowance renews (the limit reached in the last run)
+    int m_limitPerDay = 0;
+    QString m_limitMessage;
     QString m_status;
     QList<Change> m_changes;
     static inline int s_retryMs = 5000;
