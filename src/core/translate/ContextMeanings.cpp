@@ -53,10 +53,9 @@ ContextMeanings::ContextMeanings(WordLog* words, Library* library, QObject* pare
     if (!m_base.isValid()) m_base = QUrl(QStringLiteral("https://generativelanguage.googleapis.com"));
     m_resume->setSingleShot(true);
     connect(m_resume, &QTimer::timeout, this, [this] {
-        // The daily allowance renewed: on with what was left (the new words waiting, or the whole run).
+        // The daily allowance renewed: the new words waiting are asked (a run started by hand stopped instead).
         m_resumesAt = {};
-        if (m_auto) runWaiting();
-        else start();
+        runWaiting();
     });
     m_soon->setSingleShot(true);
     connect(m_soon, &QTimer::timeout, this, &ContextMeanings::runWaiting);
@@ -75,6 +74,12 @@ void ContextMeanings::runWaiting()
     if (m_running || m_resume->isActive() || m_pending.isEmpty()) return;   // after the run, or the allowance renewed
     if (m_key.isEmpty()) {
         m_pending.clear();
+        return;
+    }
+    if (m_limitAt.isValid() && QDateTime::currentDateTimeUtc() < m_limitAt) {
+        // Today's allowance used up: the new words wait for it (asked when it renews, while the app is open).
+        m_resumesAt = m_limitAt;
+        m_resume->start(int(qMin<qint64>(QDateTime::currentDateTimeUtc().msecsTo(m_limitAt), 24LL * 3600 * 1000)));
         return;
     }
     const QSet<int> ids = std::exchange(m_pending, {});
@@ -485,6 +490,9 @@ bool ContextMeanings::begin(QList<Word> words, bool trial, bool automatic)
     m_totalSentences = 0;
     for (const Word& w : std::as_const(words)) m_totalSentences += int(w.sentences.size());
     m_resumesAt = {};
+    m_limitAt = {};
+    m_limitPerDay = 0;
+    m_limitMessage.clear();
     if (m_key.isEmpty()) {
         m_status = tr("No Gemini key is saved (Settings > Translation).");
         emit finished(false, m_status);
@@ -690,6 +698,8 @@ void ContextMeanings::send(Question q)
         }
         auto failedAgain = [&](QString what) {
             // Asked again after a growing pause; after many failures in a row, the run stops (what's done stays).
+            // The run ended meanwhile (the daily limit): its words stay unasked, for the next run.
+            if (!m_running) return;
             if (!reason.isEmpty() && !what.contains(reason)) what += QStringLiteral(": ") + reason;
             m_lastProblem = what;
             ++m_failuresInARow;
@@ -720,11 +730,13 @@ void ContextMeanings::send(Question q)
                             perDay = qMax(perDay, v.toObject().value(QLatin1String("quotaValue")).toString().toInt());
                 writeLog(QStringLiteral("  daily limit reached%1").arg(perDay ? QStringLiteral(": %1 questions a day").arg(perDay) : QString()));
                 m_lastProblem = QStringLiteral("HTTP 429: ") + reason;
-                const QString allows = perDay ? tr("Google's free plan allows %1 Gemini Flash questions a day.").arg(perDay)
+                const QString usedUp = perDay ? tr("Google's free plan allows %1 Gemini Flash questions a day, and today's are used up.").arg(perDay)
                                               : tr("Google's free allowance for Gemini Flash is used up for today.");
+                m_limitAt = at;
+                m_limitPerDay = perDay;
                 if (!m_running) {
-                    // Already waiting (a question still on its way when the limit came is refused too): its words wait
-                    // with the others.
+                    // Already ended or waiting (a question still on its way when the limit came is refused too): new
+                    // words wait with the others.
                     if (m_auto)
                         for (const Word& w : q.words) m_pending.insert(w.id);
                     return;
@@ -734,36 +746,36 @@ void ContextMeanings::send(Question q)
                     // an undo list; a trial set up neither: the bug found on 2026-12-12). A question still on its way
                     // still shows its answer.
                     m_queue.clear();
-                    end(false, tr("%1 The trial stopped after %2 of %3 words. The allowance renews at %4: try again then.")
-                                   .arg(allows)
-                                   .arg(m_doneWords)
-                                   .arg(m_totalWords)
-                                   .arg(when));
+                    m_limitMessage = tr("%1 The trial stopped after %2 of %3 words. Try again after %4.")
+                                         .arg(usedUp)
+                                         .arg(m_doneWords)
+                                         .arg(m_totalWords)
+                                         .arg(when);
+                    end(false, tr("Daily limit reached: %1").arg(m_limitMessage));
                     return;
                 }
-                // The allowance for today is used up: everything waits for midnight Pacific time (new words: with the ones
-                // saved meanwhile). A question still on its way keeps its answer (each one counts at about 20 a day).
-                const int left = int(m_queue.size()) + 1;
                 if (m_auto) {
+                    // New words defined by themselves: they wait for midnight Pacific time with the ones saved meanwhile.
                     for (const Question& waiting : std::as_const(m_queue))
                         for (const Word& w : waiting.words) m_pending.insert(w.id);
                     for (const Word& w : q.words) m_pending.insert(w.id);
+                    m_queue.clear();
+                    m_resumesAt = at;
+                    m_running = false;
+                    m_limitMessage = tr("%1 New words are defined in context after %2, while Biblioglot is open.").arg(usedUp, when);
+                    m_status = tr("Daily limit reached: %1").arg(m_limitMessage);
+                    writeLog(QStringLiteral("new words wait for the daily allowance until ") + at.toString(Qt::ISODate));
+                    m_resume->start(int(qMin<qint64>(QDateTime::currentDateTimeUtc().msecsTo(at), 24LL * 3600 * 1000)));
+                    emit progress();
+                    emit finished(false, m_status);
+                    return;
                 }
-                m_queue.clear();   // a run asks what is left again when it goes on
-                m_resumesAt = at;
-                m_running = false;
-                QString days;
-                if (perDay > 0 && !m_auto) {
-                    const QString questions = left == 1 ? tr("1 question") : tr("%1 questions").arg(left);
-                    days = QLatin1Char(' ') + (left <= perDay ? tr("Left: about %1, one more day.").arg(questions)
-                                                              : tr("Left: about %1, about %2 more days.").arg(questions).arg((left + perDay - 1) / perDay));
-                }
-                m_status = tr("%1%2 It goes on by itself at %3 while Biblioglot is open, or press Start then. What was done is kept.")
-                               .arg(allows, days, when);
-                writeLog(QStringLiteral("waiting for the daily allowance until ") + at.toString(Qt::ISODate));
-                m_resume->start(int(qMin<qint64>(QDateTime::currentDateTimeUtc().msecsTo(at), 24LL * 3600 * 1000)));
-                emit progress();
-                emit finished(false, m_status);
+                // A run started by hand stops (the owner's choice, 2026-12-18: "If I have gone over the limit, you
+                // should make it explicit and say that, and automatically stop it for me"; it no longer goes on by
+                // itself at midnight Pacific time). A question still on its way keeps its answer (each one counts).
+                m_queue.clear();
+                m_limitMessage = tr("%1 The run stopped; what was done is kept. Start again after %2.").arg(usedUp, when);
+                end(false, tr("Daily limit reached: %1").arg(m_limitMessage));
                 return;
             }
             // The per-minute limit: a pause, then on.

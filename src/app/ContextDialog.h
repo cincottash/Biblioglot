@@ -28,6 +28,7 @@ public:
     void removeUnused();
     QString lastUndoFile() const; // the newest undo list not undone yet (empty: none)
     QTreeWidget* changes() const { return m_table; }
+    QLabel* limitBox() const { return m_limit; }
 
 signals:
     void wordsChanged();          // a run wrote words (or Undo put them back): the Word List shows them again
@@ -35,11 +36,17 @@ signals:
 private:
     void update();
     void showChanges();
+    void showLimit();
     core::ContextMeanings* m_pass;
     QString m_folder;
     bool m_interactive;
     QLabel* m_counts;
     QLabel* m_status;
+    // The daily limit reached (the owner's choice, 2026-12-18): a warning box in place of the status line, until the
+    // next run starts (or Remove Unused Meanings or Undo Last Run says what it did).
+    QLabel* m_limit;
+    bool m_limitAside = false;
+    int m_wordsLeft = -1, m_questionsLeft = -1;   // from count(): how many more days the words left take
     QProgressBar* m_bar;
     QTreeWidget* m_table;
     QPushButton* m_trial;

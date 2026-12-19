@@ -1955,10 +1955,23 @@ Page {
                     Layout.fillWidth: true
                     readonly property var c: words.app ? words.app.contextPass : ({})
                     readonly property bool running: c.running === true
+                    readonly property string limit: c.limit || ""
                     Label {
                         objectName: "contextStatus"
                         Layout.fillWidth: true
-                        text: contextRow.c.stopping === true ? (contextRow.c.status || "")
+                        // The daily limit reached: said plainly, in a warning box (the owner's choice, 2026-12-18).
+                        textFormat: contextRow.limit !== "" ? Text.StyledText : Text.PlainText
+                        padding: contextRow.limit !== "" ? 8 : 0
+                        background: Rectangle {
+                            visible: contextRow.limit !== ""
+                            color: "transparent"
+                            border.color: "#C98A2E"
+                            radius: 6
+                        }
+                        text: contextRow.limit !== ""
+                              ? "<b>⚠ " + qsTr("Daily Limit Reached") + "</b><br>"
+                                + contextRow.limit.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+                              : contextRow.c.stopping === true ? (contextRow.c.status || "")
                               : contextRow.running ? (contextRow.c.automatic === true
                                                     ? qsTr("Defining new words in context: %1 of %2").arg(contextRow.c.done || 0).arg(contextRow.c.total || 0)
                                                     : qsTr("Defining in context: %1 of %2 words").arg(contextRow.c.done || 0).arg(contextRow.c.total || 0))
@@ -1966,7 +1979,7 @@ Page {
                         visible: text !== ""
                         wrapMode: Text.Wrap
                         font.pixelSize: 13
-                        color: words.theme.muted
+                        color: contextRow.limit !== "" ? words.theme.fg : words.theme.muted
                     }
                     Item { Layout.fillWidth: true; visible: !(contextRow.running || (contextRow.c.status || "") !== "") }
                     Button {

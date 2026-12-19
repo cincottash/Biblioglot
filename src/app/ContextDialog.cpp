@@ -52,6 +52,13 @@ ContextDialog::ContextDialog(core::ContextMeanings* pass, const QString& folder,
     lay->addWidget(m_bar);
     m_status = wrapped(QString(), "contextStatus", true);
     lay->addWidget(m_status);
+    // The daily limit reached: said plainly, in the warning box of the Kindle import.
+    m_limit = wrapped(QString(), "contextLimit");
+    m_limit->setObjectName(QStringLiteral("Warning"));
+    m_limit->setStyleSheet(QStringLiteral("QLabel#Warning { border: 1px solid #c98a2e; border-radius: 6px; padding: 8px 10px; }"));
+    m_limit->setTextFormat(Qt::RichText);
+    m_limit->hide();
+    lay->addWidget(m_limit);
     m_table = new QTreeWidget;
     m_table->setProperty("testId", "contextChanges");
     m_table->setHeaderLabels({tr("Word"), tr("Meanings Before"), tr("Meanings After"), tr("In Its Sentences")});
@@ -129,13 +136,36 @@ void ContextDialog::count()
     m_counts->setText(text);
     m_start->setEnabled(!left.isEmpty() && !m_pass->isRunning());
     m_trial->setEnabled(!left.isEmpty() && !m_pass->isRunning());
+    m_wordsLeft = int(left.size());
+    m_questionsLeft = questions;
+    showLimit();
+}
+
+void ContextDialog::showLimit()
+{
+    const bool limit = !m_pass->isRunning() && !m_pass->limitMessage().isEmpty() && !m_limitAside && m_pass->hasKey();
+    m_limit->setVisible(limit);
+    m_status->setVisible(!limit);
+    if (!limit) return;
+    QString text = m_pass->limitMessage();
+    // A run: about how many more days the words left take (with the counts above).
+    const int perDay = m_pass->limitPerDay();
+    if (perDay > 0 && !m_pass->isTrial() && !m_pass->isAuto() && m_questionsLeft > 0) {
+        const int days = (m_questionsLeft + perDay - 1) / perDay;
+        const QString words = QLocale().toString(m_wordsLeft);
+        text += QLatin1Char(' ') + (m_wordsLeft == 1 ? tr("At %1 questions a day, the 1 word left takes one more day.").arg(perDay)
+                                    : days == 1      ? tr("At %1 questions a day, the %2 words left take one more day.").arg(perDay).arg(words)
+                                                     : tr("At %1 questions a day, the %2 words left take about %3 more days.").arg(perDay).arg(words).arg(days));
+    }
+    m_limit->setText(QStringLiteral("<b>⚠ %1</b><br>%2").arg(tr("Daily Limit Reached").toHtmlEscaped(), text.toHtmlEscaped()));
 }
 
 void ContextDialog::update()
 {
     const bool running = m_pass->isRunning();
-    // Stopping: waiting for the answers already on their way (saved if whole); Stop again does nothing more.
-    m_stop->setEnabled((running && !m_pass->isStopping()) || m_pass->resumesAt().isValid());
+    // Stopping: waiting for the answers already on their way (saved if whole); Stop again does nothing more. A run that
+    // reached the daily limit has stopped: nothing to stop (the owner's choice, 2026-12-18).
+    m_stop->setEnabled(running && !m_pass->isStopping());
     m_stop->setText(m_pass->isStopping() ? tr("Stopping…") : tr("Stop"));
     m_trial->setEnabled(!running);
     m_start->setEnabled(!running);
@@ -146,6 +176,7 @@ void ContextDialog::update()
     m_bar->setFormat(m_pass->totalWords() ? tr("%1 of %2 words").arg(m_pass->doneWords()).arg(m_pass->totalWords()) : QString());
     if (!m_pass->hasKey()) m_status->setText(tr("No Gemini key is saved: add one in Settings > Translation."));
     else m_status->setText(m_pass->status());
+    showLimit();
 }
 
 void ContextDialog::showChanges()
@@ -174,6 +205,7 @@ void ContextDialog::showChanges()
 
 void ContextDialog::startTrial()
 {
+    m_limitAside = false;
     m_table->clear();
     m_pass->startTrial();
     update();
@@ -186,6 +218,7 @@ void ContextDialog::startRun()
                               tr("Redefine your Word List in context with Gemini Flash? A copy of the library is saved first, and each "
                                  "word as it was goes to an undo list (Undo Last Run).")) != QMessageBox::Yes)
         return;
+    m_limitAside = false;
     const QString stamp = QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss"));
     QDir().mkpath(m_folder);
     m_pass->setUndoFile(QDir(m_folder).filePath(QStringLiteral("context-undo-%1.jsonl").arg(stamp)));
@@ -198,6 +231,8 @@ void ContextDialog::startRun()
 void ContextDialog::removeUnused()
 {
     if (m_pass->isRunning()) return;
+    m_limitAside = true;   // what this does shows in the status line
+    showLimit();
     m_status->setText(tr("Looking for meanings no sentence uses…"));
     const QList<core::ContextMeanings::Unused> words = m_pass->unusedMeanings();
     // The table lists them first: each word's meanings now and after, and the ones taken away.
@@ -260,6 +295,7 @@ void ContextDialog::undoLastRun()
     if (m_interactive &&
         QMessageBox::question(this, tr("Undo Last Run"), tr("Put back every word the last run changed, as it was before?")) != QMessageBox::Yes)
         return;
+    m_limitAside = true;   // what this does shows in the status line
     const int n = m_pass->undo(file);
     // Kept, renamed: never undone twice.
     QFile::rename(file, file + QStringLiteral(".undone"));
