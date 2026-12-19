@@ -1,6 +1,7 @@
 // What to do with the selected words, after a long press (as in Kindle): highlight in one of four colors (the
-// highlight's own color again takes it away), add a note, bookmark the word, the Dictionary card, Translate, Copy. It sits at the top
-// or the bottom of the page, away from the finger.
+// highlight's own color again takes it away), then Translate, Explain, the Dictionary card, Listen, a note, a word
+// bookmark, Copy (the desktop's order, Translate first). It opens right above the words, the buttons next to them, so
+// the finger hardly moves (the owner's choice, 2026-12-19); just below them when there's no room above.
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -20,16 +21,35 @@ Popup {
     signal translateRequested()
     signal explainRequested()
 
+    // The selected words' top and bottom (in the bar's parent; -1: not known, the old place by the finger's height).
+    property real wordTop: -1
+    property real wordBottom: -1
+    readonly property real minTop: (app ? app.safeTop : 0) + 8
+    readonly property real parentHeight: parent ? parent.height : 800
+
     function show(pressY) {
         acted = false
         current = app.highlightColorAt(page)
         marked = app.wordBookmarkAt(page)
-        atTop = pressY > (parent ? parent.height : 800) / 2
+        atTop = pressY > parentHeight / 2
+        const box = page ? page.selectionBox() : Qt.rect(0, 0, 0, 0)
+        if (page && parent && box.height > 0) {
+            const top = page.mapToItem(parent, box.x, box.y)
+            wordTop = top.y
+            wordBottom = top.y + box.height
+        } else {
+            wordTop = wordBottom = -1
+        }
         open()
     }
 
     x: 8
-    y: atTop ? 64 : (parent ? parent.height - height - 40 : 600)
+    y: {
+        if (wordBottom < 0) return atTop ? 64 : parentHeight - height - 40
+        const above = wordTop - height - 10
+        if (above >= minTop) return above
+        return Math.max(minTop, Math.min(wordBottom + 10, parentHeight - height - 8))
+    }
     width: (parent ? parent.width : 400) - 16
     padding: 10
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
@@ -74,12 +94,12 @@ Popup {
             spacing: 0
             Repeater {
                 model: [
-                    {"icon": "note", "label": qsTr("Note"), "act": "note"},
-                    {"icon": "bookmark", "label": bar.marked ? qsTr("Unmark") : qsTr("Bookmark"), "act": "bookmark"},
-                    {"icon": "dictionary", "label": qsTr("Dictionary"), "act": "dictionary"},
                     {"icon": "translate", "label": qsTr("Translate"), "act": "translate"},
                     {"icon": "explain", "label": qsTr("Explain"), "act": "explain"},
+                    {"icon": "dictionary", "label": qsTr("Dictionary"), "act": "dictionary"},
                     {"icon": "speaker", "label": qsTr("Listen"), "act": "listen"},
+                    {"icon": "note", "label": qsTr("Note"), "act": "note"},
+                    {"icon": "bookmark", "label": bar.marked ? qsTr("Unmark") : qsTr("Bookmark"), "act": "bookmark"},
                     {"icon": "copy", "label": qsTr("Copy"), "act": "copy"}
                 ]
                 delegate: AbstractButton {

@@ -367,10 +367,12 @@ stay on each device.
 The same reader on your phone, with the same library, translation, highlights, Notebook, practice and sync. It's
 in closed testing on Google Play.
 
-- **Swipe** to turn the page (a tap never turns it). **Tap a word** to select it and see what to do with it:
-  highlight, note, bookmark, Dictionary, Translate, Copy. Press and hold, then drag, for several words.
-- **The translation sheet** slides up from the bottom; drag its top edge to make it taller or shorter (it remembers),
-  pull it down to close it, double-tap the edge to fit the answer again. A swipe never turns the page under it.
+- **Swipe** to turn the page (a tap never turns it). **Tap a word** to select it and see what to do with it, right
+  above the word: highlight, Translate, Explain, Dictionary, Listen, note, bookmark, Copy. Press and hold, then drag,
+  for several words.
+- **The translation sheet** slides up from the bottom; drag its top edge to any height (it remembers), flick it up
+  for the full height or down to close it, double-tap the edge to fit the answer again. A swipe never turns the page
+  under it.
 - **Pinch** for the text size: fingers apart, larger; together, smaller. The text changes as your fingers move.
 - **The library** shows the book you're reading in a card with **Continue** and **Practice**; Practice opens
   Flashcards, the Word List or Translate without opening a book. The search is behind the magnifying glass; the
