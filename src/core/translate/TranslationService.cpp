@@ -83,7 +83,26 @@ int TranslationService::translate(const TranslationRequest& request)
     m_flights.insert(key, Flight{id, state});
     TranslationRequest ticketed = request;
     ticketed.ticket = id;   // stop() reaches the engine's question by it
-    QTimer::singleShot(0, this, [this, id, ticketed, state] { next(id, ticketed, 0, {}, state); });
+    // The engine it would ask first is at its daily limit: the owner is asked first, and the lookup waits for the answer.
+    if (m_asksAtLimit && request.kind != TranslationRequest::Kind::Paragraphs && !request.overLimit) {
+        QString instead;
+        const QString limited = limitedFirst(request, &instead);
+        if (!limited.isEmpty()) {
+            m_waiting.insert(id, Waiting{ticketed, state});
+            const QDateTime renews = dailyLimitUntil(limited);
+            QTimer::singleShot(0, this, [this, id, limited, renews, instead] {
+                if (m_waiting.contains(id)) emit limitQuestion(id, limited, renews, instead);
+            });
+            return id;
+        }
+    }
+    begin(id, ticketed, state);
+    return id;
+}
+
+void TranslationService::begin(int id, const TranslationRequest& request, std::shared_ptr<Lookup> state)
+{
+    QTimer::singleShot(0, this, [this, id, request, state] { next(id, request, 0, {}, state); });
     // Never a lookup that waits forever (the owner's report, 2026-11-30: Gemini "just spins forever" on the desktop):
     // past its deadline it ends, saying so; an answer that comes later is still kept for next time.
     const int deadline = this->deadline(request.kind);
@@ -94,7 +113,50 @@ int TranslationService::translate(const TranslationRequest& request)
         logProblem(QStringLiteral("(all)"), why);
         finish(request, {}, why);
     });
-    return id;
+}
+
+void TranslationService::answerLimit(int id, bool anyway)
+{
+    if (!m_waiting.contains(id)) return;   // stopped meanwhile, or answered already
+    Waiting w = m_waiting.take(id);
+    if (w.state->done) return;
+    w.request.overLimit = anyway;
+    begin(id, w.request, w.state);
+}
+
+QDateTime TranslationService::dailyLimitUntil(const QString& provider) const
+{
+    return m_dailyLimited.contains(provider) ? pausedUntil(provider) : QDateTime();
+}
+
+bool TranslationService::considered(TranslationProvider* p, const TranslationRequest& request) const
+{
+    // As next() chooses whom to ask.
+    if (!p) return false;
+    const bool chosen = !request.onlyProvider.isEmpty();
+    if (chosen && p->name() != request.onlyProvider) return false;
+    const bool namesake = chosen && std::count_if(m_providers.begin(), m_providers.end(), [&](TranslationProvider* o) {
+                                        return o && o->name() == request.onlyProvider;
+                                    }) > 1;
+    if (!p->isSetUp() || ((!chosen || namesake) && !p->handles(request))) return false;
+    return !(m_offlineOnly && p->sendsTextOnline());
+}
+
+QString TranslationService::limitedFirst(const TranslationRequest& request, QString* instead) const
+{
+    QString first;
+    for (TranslationProvider* p : m_providers) {
+        if (!considered(p, request)) continue;
+        if (pausedUntil(p->name()).isValid()) {
+            // Held back for a minute only: skipped, as next() does. For its daily limit: the one in question.
+            if (first.isEmpty() && dailyLimitUntil(p->name()).isValid()) first = p->name();
+            continue;
+        }
+        if (first.isEmpty()) return {};   // an engine before it answers: nothing to ask
+        if (instead) *instead = p->name();
+        break;
+    }
+    return first;
 }
 
 void TranslationService::logProblem(const QString& provider, const QString& what) const
@@ -161,10 +223,13 @@ bool TranslationService::hasOfflineDictionary(const QString& language) const
 void TranslationService::recordFailure(const QString& name, TranslationFailure f)
 {
     m_status.insert(name, failureText(f));
-    if (f == TranslationFailure::DailyLimit)
+    if (f == TranslationFailure::DailyLimit) {
         m_pausedUntil.insert(name, nextPacificMidnight(QDateTime::currentDateTimeUtc()));
-    else if (f == TranslationFailure::RateLimit)
+        m_dailyLimited.insert(name);
+    } else if (f == TranslationFailure::RateLimit && !dailyLimitUntil(name).isValid()) {
         m_pausedUntil.insert(name, QDateTime::currentDateTimeUtc().addSecs(60));
+        m_dailyLimited.remove(name);
+    }
 }
 
 void TranslationService::next(int id, const TranslationRequest& request, size_t from, QStringList why, std::shared_ptr<Lookup> state)
@@ -183,7 +248,9 @@ void TranslationService::next(int id, const TranslationRequest& request, size_t 
                                         }) > 1;
         if (!p->isSetUp() || ((!chosen || namesake) && !p->handles(request))) continue;
         if (m_offlineOnly && p->sendsTextOnline()) continue;
-        if (const QDateTime until = pausedUntil(p->name()); until.isValid()) {
+        // Held back for its limit: skipped, unless the owner said to ask it at its daily limit all the same.
+        if (const QDateTime until = pausedUntil(p->name());
+            until.isValid() && !(request.overLimit && m_dailyLimited.contains(p->name()))) {
             why << QStringLiteral("%1: %2").arg(p->name(), m_status.value(p->name()));
             continue;
         }
@@ -213,6 +280,8 @@ void TranslationService::next(int id, const TranslationRequest& request, size_t 
             const bool ok = f == TranslationFailure::None && !r.isEmpty();
             if (ok) {
                 self->m_status.remove(name);
+                // It answered at its limit (asked all the same): the limit is over, or was another model's.
+                if (request.overLimit && self->m_dailyLimited.remove(name)) self->m_pausedUntil.remove(name);
                 if (self->m_cache && keep) self->m_cache->cacheTranslation(request.cacheKey(), name, r.toJson());
             } else if (!(f == TranslationFailure::NotFound && !reportsMisses)) {
                 self->recordFailure(name, f == TranslationFailure::None ? TranslationFailure::Failed : f);
@@ -283,6 +352,8 @@ void TranslationService::stop(int id)
         const Flight f = m_flights.take(key);
         if (f.state) f.state->done = true;
         if (f.ticket > 0) ticket = f.ticket;
+        // Waiting for the owner's answer at a daily limit: the question goes too.
+        if (m_waiting.remove(ticket)) emit limitQuestionWithdrawn(ticket);
         break;
     }
     // Ended already (its deadline passed) or just now: what the engines are still asking for it stops too.

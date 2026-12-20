@@ -9,6 +9,8 @@ namespace core {
 SyncController::SyncController(Library* library, google::DriveAppFolder* drive, QObject* parent)
     : QObject(parent), m_engine(library), m_drive(drive)
 {
+    m_step.setSingleShot(true);
+    connect(&m_step, &QTimer::timeout, this, &SyncController::gaveUp);
 }
 
 void SyncController::reset()
@@ -27,12 +29,14 @@ void SyncController::syncNow()
     if (!m_engine.isReady() || !m_drive || !m_drive->tokens() || !m_drive->tokens()->signedIn()) return;
     m_running = true;
     m_result = {};
+    const qint64 run = ++m_run;
     emit runningChanged(true);
     // Books added by opening them get their fingerprint now, a few at a time (each read means reading its file).
     m_engine.fillMissingHashes(25);
+    beginStep();
     QPointer<SyncController> self(this);
-    m_drive->list([self](const QList<google::DriveFile>& files, const QString& error) {
-        if (!self) return;
+    m_drive->list([self, run](const QList<google::DriveFile>& files, const QString& error) {
+        if (!self || run != self->m_run) return;   // given up meanwhile
         if (!error.isEmpty()) {
             self->done(error);
             return;
@@ -68,9 +72,11 @@ void SyncController::mergeNext()
         return;
     }
     const google::DriveFile f = m_queue.takeFirst();
+    beginStep();
+    const qint64 run = m_run;
     QPointer<SyncController> self(this);
-    m_drive->download(f.id, [self, f](const QByteArray& data, const QString& error) {
-        if (!self) return;
+    m_drive->download(f.id, [self, f, run](const QByteArray& data, const QString& error) {
+        if (!self || run != self->m_run) return;   // given up meanwhile
         if (!error.isEmpty()) {
             self->done(error);
             return;
@@ -95,9 +101,11 @@ void SyncController::uploadOwn()
         done(QString());
         return;
     }
+    beginStep();
+    const qint64 run = m_run;
     QPointer<SyncController> self(this);
-    m_drive->upload(m_engine.fileName(), m_ownId, data, [self, content](const google::DriveFile& file, const QString& error) {
-        if (!self) return;
+    m_drive->upload(m_engine.fileName(), m_ownId, data, [self, content, run](const google::DriveFile& file, const QString& error) {
+        if (!self || run != self->m_run) return;   // given up meanwhile (the next sync uploads again)
         if (error.isEmpty()) {
             self->m_ownId = file.id;
             self->m_uploaded = content;
@@ -106,9 +114,36 @@ void SyncController::uploadOwn()
     });
 }
 
+void SyncController::beginStep()
+{
+    m_step.start(s_stepMs);
+    m_stepClock.start();
+}
+
+void SyncController::hurry(int olderThanMs)
+{
+    if (m_running && m_step.isActive() && m_stepClock.isValid() && m_stepClock.elapsed() > olderThanMs) gaveUp();
+}
+
+void SyncController::gaveUp()
+{
+    if (!m_running) return;
+    // This step never came back: its answers no longer count (first, so the aborts below don't end this sync twice),
+    // the connections it hung on are forgotten, and the sync runs once more on new ones; a second one in a row waits
+    // for the apps' next time to sync.
+    ++m_run;
+    if (m_drive) m_drive->dropConnections();
+    if (!m_retried) m_again = true;
+    const bool retried = m_retried;
+    done(tr("Google Drive didn't answer. Syncing again."));
+    m_retried = !retried && m_running;   // the one more has started
+}
+
 void SyncController::done(const QString& error)
 {
+    m_step.stop();
     m_running = false;
+    m_retried = false;
     if (!error.isEmpty()) {
         m_result.ok = false;
         m_result.error = error;

@@ -61,6 +61,10 @@ AndroidSignIn::AndroidSignIn(QNetworkAccessManager* net, QObject* parent) : core
 {
     g_instance = this;
     m_signedIn = core::secrets::read(kSignedInKey) == QLatin1String("1");
+    m_quietTimer.setSingleShot(true);
+    connect(&m_quietTimer, &QTimer::timeout, this, [this] {
+        if (m_asking && !m_interactive) answer(QString(), QStringLiteral("no-answer"), false);
+    });
 #ifdef Q_OS_ANDROID
     static bool registered = false;
     if (!registered) {
@@ -95,6 +99,9 @@ void AndroidSignIn::ask(bool interactive)
     if (m_asking && !interactive) return;   // one quiet request at a time; the answer goes to all waiting
     m_asking = true;
     m_interactive = m_interactive || interactive;
+    if (m_interactive) m_quietTimer.stop();   // the user's own time
+    else m_quietTimer.start(s_quietTimeoutMs);
+    if (s_noAnswer) return;
 #ifdef Q_OS_ANDROID
     QNativeInterface::QAndroidApplication::runOnAndroidMainThread([interactive] {
         QJniObject activity = QNativeInterface::QAndroidApplication::context();
@@ -111,6 +118,7 @@ void AndroidSignIn::answer(const QString& token, const QString& error, bool need
     const bool wasInteractive = m_interactive;
     m_asking = false;
     m_interactive = false;
+    m_quietTimer.stop();
     QString why;
     if (!token.isEmpty()) {
         m_token = token;
@@ -122,6 +130,8 @@ void AndroidSignIn::answer(const QString& token, const QString& error, bool need
         }
     } else if (needsUser) {
         why = tr("Google wants you to sign in again: Settings > Sync.");
+    } else if (error == QLatin1String("no-answer")) {
+        why = tr("Google Play services didn't answer in time: syncing again later.");
     } else if (error == QLatin1String("cancelled")) {
         why = tr("Sign-in was cancelled.");
     } else if (error == QLatin1String("developer-error")) {

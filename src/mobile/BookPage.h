@@ -54,6 +54,9 @@ public:
     Q_INVOKABLE void extendSelectionTo(qreal x, qreal y);
     // A tap on a link (follows it) or a picture (shows it full screen); false when there is neither there.
     Q_INVOKABLE bool tapAt(qreal x, qreal y);
+    // Where the selected words are on the screen (item coordinates; empty: no selection showing), for the menu of what
+    // to do with them, opened right above them (the owner's choice, 2026-12-19).
+    Q_INVOKABLE QRectF selectionBox() const;
 
     bool hasSelection() const { return m_selEnd > m_selStart; }
     QString selectedText() const;

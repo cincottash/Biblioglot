@@ -402,6 +402,30 @@ MobileApp::MobileApp(const QString& dataFolder, QObject* parent) : QObject(paren
     m_savedWords->setDictionaries({m_dictionary, m_dictionaryEnEs, m_dictionaryEn});
     m_savedWords->setWordLog(m_words.get());
     m_translator = new core::TranslationService(this);
+    // At Gemini's daily limit a lookup asks first (the owner's request, 2026-12-20; as on the desktop): Main.qml shows
+    // the question, answerLimitQuestion takes the answer.
+    m_translator->setAsksAtLimit(true);
+    connect(m_translator, &core::TranslationService::limitQuestion, this,
+            [this](int id, const QString& provider, const QDateTime& renews, const QString& instead) {
+                // One at a time: an older lookup's question goes on without the engine.
+                if (!m_limitQuestion.isEmpty()) m_translator->answerLimit(m_limitQuestion.value(QStringLiteral("id")).toInt(), false);
+                const QString when = renews.isValid() ? QLocale().toString(renews.toLocalTime(), QLocale::ShortFormat) : QString();
+                m_limitQuestion = {
+                    {QStringLiteral("id"), id},
+                    {QStringLiteral("text"), when.isEmpty() ? tr("%1's free limit for today is used up.").arg(provider)
+                                                            : tr("%1's free limit for today is used up. The limit renews at %2.").arg(provider, when)},
+                    {QStringLiteral("anyway"), tr("Ask %1 Anyway").arg(provider)},
+                    {QStringLiteral("other"), instead.isEmpty()                              ? tr("Cancel")
+                                              : instead == QLatin1String("Offline dictionary") ? tr("Use the Offline Dictionary")
+                                              : instead == QLatin1String("LM Studio")          ? tr("Use LM Studio")
+                                                                                               : tr("Use Another Engine")}};
+                emit limitQuestionChanged();
+            });
+    connect(m_translator, &core::TranslationService::limitQuestionWithdrawn, this, [this](int id) {
+        if (m_limitQuestion.value(QStringLiteral("id")).toInt() != id) return;
+        m_limitQuestion.clear();
+        emit limitQuestionChanged();
+    });
     // The same word however it was read ("los tobillos" is "tobillo"), as on the desktop: its dictionary form from the
     // offline dictionaries; the words already saved twice merged soon after the start, and after each sync.
     {
@@ -739,6 +763,15 @@ void MobileApp::refreshNow()
     haptic(QStringLiteral("press"));   // the pull took
     refreshLibrary();
     if (m_account && m_account->signedIn()) syncNow();
+}
+
+void MobileApp::answerLimitQuestion(bool anyway)
+{
+    if (m_limitQuestion.isEmpty()) return;
+    const int id = m_limitQuestion.value(QStringLiteral("id")).toInt();
+    m_limitQuestion.clear();
+    emit limitQuestionChanged();
+    m_translator->answerLimit(id, anyway);
 }
 
 void MobileApp::syncIfAutomatic()
@@ -2015,7 +2048,15 @@ void MobileApp::setAppActive(bool active)
         }
     }
     if (active) m_awaySince = 0;
-    // Sync: what was read elsewhere arrives when the app comes back; what was read here leaves when it goes.
+    // Away, the app keeps running a little (the manifest's background_running, so the sync below can finish): no syncs
+    // every 5 minutes then, only the one as it leaves.
+    if (m_syncTimer) {
+        if (active && !m_syncTimer->isActive()) m_syncTimer->start();
+        else if (!active) m_syncTimer->stop();
+    }
+    // Sync: what was read elsewhere arrives when the app comes back; what was read here leaves when it goes. A sync
+    // hanging on a dead line doesn't hold that one back: given up now, it runs again on new connections.
+    if (m_sync && m_settings.syncAuto) m_sync->hurry(20000);
     syncIfAutomatic();
 }
 

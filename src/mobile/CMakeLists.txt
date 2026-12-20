@@ -45,6 +45,7 @@ qt_add_qml_module(freereader_mobile
         qml/IconButton.qml
         qml/SelectionBar.qml
         qml/DictionarySheet.qml
+        qml/SheetResizer.qml
         qml/NoteEditor.qml
         qml/Navigator.qml
         qml/SearchSheet.qml

@@ -10,6 +10,7 @@
 #include <QHash>
 #include <QObject>
 #include <QPointer>
+#include <QSet>
 
 #include <memory>
 #include <vector>
@@ -81,10 +82,28 @@ public:
     QString lastStatus(const QString& provider) const { return m_status.value(provider); }
     // When a provider is skipped because of its limit; invalid when it isn't.
     QDateTime pausedUntil(const QString& provider) const;
-    void clearPauses() { m_pausedUntil.clear(); }
+    void clearPauses()
+    {
+        m_pausedUntil.clear();
+        m_dailyLimited.clear();
+    }
+
+    // At an engine's daily limit, a lookup that would ask that engine first asks the owner first (the owner's request,
+    // 2026-12-20: "it should tell me I'm at my limit, or at least give me a warning and ask me if I want to continue";
+    // chosen: before each lookup). Only with setAsksAtLimit(true) (the apps; off, the engine is skipped silently, as
+    // before), only for a word, a passage or an explanation (the bilingual view's paragraphs never ask), and never when
+    // a kept answer shows instead. limitQuestion says which engine, when its limit renews, and the engine that would
+    // answer instead (empty: none can). The lookup waits, its deadline too, until answerLimit: `anyway` asks the engine
+    // all the same (its limit is lifted when it answers); otherwise the lookup goes on without it.
+    void setAsksAtLimit(bool on) { m_asksAtLimit = on; }
+    void answerLimit(int id, bool anyway);
+    // When a provider's daily limit renews; invalid when it isn't at it (held back for a minute only, or not at all).
+    QDateTime dailyLimitUntil(const QString& provider) const;
 
 signals:
     void asking(int id, const QString& provider);
+    void limitQuestion(int id, const QString& provider, const QDateTime& renews, const QString& instead);
+    void limitQuestionWithdrawn(int id);   // the lookup was stopped meanwhile
     // `result.isEmpty()` when nobody could answer; `why` then says what each provider reported.
     void finished(int id, const core::TranslationResult& result, const QString& why);
 
@@ -98,6 +117,18 @@ private:
         QString exhaustedWhy;
     };
     void next(int id, const TranslationRequest& request, size_t from, QStringList why, std::shared_ptr<Lookup> state);
+    void begin(int id, const TranslationRequest& request, std::shared_ptr<Lookup> state);
+    // The engine this lookup would ask first, when that one is at its daily limit (empty: none is, or another answers
+    // first); `instead`: the engine that would answer without it (empty: none).
+    QString limitedFirst(const TranslationRequest& request, QString* instead) const;
+    bool considered(TranslationProvider* p, const TranslationRequest& request) const;
+    struct Waiting {
+        TranslationRequest request;
+        std::shared_ptr<Lookup> state;
+    };
+    QHash<int, Waiting> m_waiting;   // lookups waiting for the owner's answer at a daily limit, by id
+    QSet<QString> m_dailyLimited;    // the providers held back for their daily limit (not a minute's)
+    bool m_asksAtLimit = false;
     void finish(const TranslationRequest& request, const TranslationResult& r, const QString& why);
     void recordFailure(const QString& name, TranslationFailure f);
     QHash<QString, int> m_waitMs;

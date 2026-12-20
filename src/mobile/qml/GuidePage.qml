@@ -37,12 +37,14 @@ Page {
             qsTr("Set My Place Here (the menu's bottom bar) makes the page shown the place the book opens at, on your other devices too, also when you have read further; moving the place back is asked first."),
             qsTr("Aa: the font, text size, line spacing, margins, page width, two pages side by side on a wide screen, the page-turn animation and the theme, for all books, the book's language or this book only.") ] },
         { title: qsTr("Words and Sentences"), lines: [
-            qsTr("Press and hold a word to select it; keep holding and drag to take in more words. Lift your finger to see what to do with them."),
+            qsTr("Press and hold a word to select it; keep holding and drag to take in more words. Lift your finger to see what to do with them, right above the words."),
+            qsTr("The translation sheet and the Dictionary card: drag the top edge to any height (it's kept), flick it up for the full height or down to close it, and double-tap it to fit the answer again."),
             qsTr("Dictionary: the word's card from the offline dictionaries (Flip for the other language). Translate: the meaning in this sentence. Explain: the whole sentence, with notes on its grammar and idioms."),
             qsTr("Listen reads the words aloud; the speaker on a card says the word."),
             qsTr("Highlight in a color, add a note, or bookmark the word. Everything is in the Notebook (Contents and Notebook > Notebook).") ] },
         { title: qsTr("Translation"), lines: [
             qsTr("Gemini (Google, online) answers in context; add a free key in Settings. The offline dictionaries work without the internet. Your Word List is asked last."),
+            qsTr("At Gemini's daily limit (the free plan's), a lookup that would ask Gemini asks first: Ask Gemini Anyway, or go on with the next engine. The question says when the limit renews."),
             qsTr("In Settings: use Gemini only for Explain This Sentence, how long to wait for it, and Keep This Book Offline."),
             qsTr("Show %1 Alongside (the menu's bottom bar) shows each paragraph of the page in your language, under the page or beside it on a tablet.").arg(guide.app.alongsideText.title || "") ] },
         { title: qsTr("Practice"), lines: [

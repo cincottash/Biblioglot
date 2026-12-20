@@ -568,6 +568,18 @@ void BookPage::paint(QPainter* painter)
     painter->setCompositionMode(QPainter::CompositionMode_SourceOver);
 }
 
+QRectF BookPage::selectionBox() const
+{
+    const auto cl = current();
+    if (!cl || cl->pages.empty() || m_selSpine != m_anchor.spine || !hasSelection()) return {};
+    QRectF box;
+    const int first = firstPage(*cl);
+    for (int col = 0; col < m_geo.columns && first + col < int(cl->pages.size()); ++col)
+        for (const QRectF& r : layout::rangeRects(*cl, first + col, m_selStart, m_selEnd))
+            box = box.united(r.translated(columnRect(col).topLeft()));
+    return box;
+}
+
 void BookPage::setSteady(bool on)
 {
     if (m_steady == on) return;

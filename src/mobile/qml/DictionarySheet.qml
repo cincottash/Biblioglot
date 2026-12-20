@@ -20,12 +20,20 @@ Drawer {
     // As tall as its entry (at most 70% of the screen), or the height it was dragged to at its top edge (the owner's
     // request, 2026-12-10, as the translation sheet's), kept for the next card; while dragging, the finger's height.
     readonly property real screenHeight: parent ? parent.height : 800
+    // The tallest it gets: its top edge under the status bar (SheetResizer).
+    readonly property real maxHeight: screenHeight - (app ? app.safeTop : 0) - bottomPadding - 8
     property real dragHeight: -1
     readonly property int chosenPct: app ? (app.options.cardSheetPct || 0) : 0
-    height: (dragHeight > 0 ? dragHeight
-             : chosenPct > 0 ? screenHeight * chosenPct / 100
-             : Math.min(content.implicitHeight + 48, screenHeight * 0.7)) + bottomPadding
-    interactive: opened
+    height: Math.min(maxHeight, dragHeight > 0 ? dragHeight
+                                : chosenPct > 0 ? screenHeight * chosenPct / 100
+                                : Math.min(content.implicitHeight + 48, screenHeight * 0.7)) + bottomPadding
+    // Only its top edge resizes or closes it: a drag on the entry scrolls it (as the translation sheet's, 2026-12-19).
+    // Not interactive, so a tap outside doesn't close it by itself: the page under it gets the tap and closes it.
+    interactive: false
+    modal: false
+    dim: true
+    enter: Transition { NumberAnimation { property: "position"; to: 1.0; duration: 180; easing.type: Easing.OutCubic } }
+    exit: Transition { NumberAnimation { property: "position"; to: 0.0; duration: 150; easing.type: Easing.InCubic } }
     onOpened: cardHighlight.refresh()
     onClosed: if (app) app.closeCard()
     background: Rectangle {
@@ -47,35 +55,12 @@ Drawer {
         }
     }
 
-    // The top edge (the handle): pull up for a taller card, down for a shorter one; pulled down past a fifth of the
-    // screen, the card closes. A double tap: as tall as its entry again.
-    MouseArea {
+    // The top edge (the handle): any height, a flick up for the full height, a flick down closes it.
+    SheetResizer {
         objectName: "cardResizer"
-        z: 5
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.top: parent.top
-        height: 26
-        preventStealing: true
-        onDoubleClicked: { sheet.dragHeight = -1; sheet.app.setOption("cardSheetPct", 0) }
-        property real startY: 0
-        property real startHeight: 0
-        onPressed: (mouse) => {
-            startY = mapToItem(null, mouse.x, mouse.y).y
-            startHeight = sheet.height - sheet.bottomPadding
-        }
-        onPositionChanged: (mouse) => {
-            const dy = mapToItem(null, mouse.x, mouse.y).y - startY
-            sheet.dragHeight = Math.max(80, Math.min(sheet.screenHeight * 0.92, startHeight - dy))
-        }
-        onReleased: {
-            const h = sheet.dragHeight
-            sheet.dragHeight = -1
-            if (h < 0) return   // a tap
-            if (h < sheet.screenHeight * 0.2) { sheet.close(); return }
-            sheet.app.setOption("cardSheetPct", Math.round(h * 100 / sheet.screenHeight))
-        }
-        onCanceled: sheet.dragHeight = -1
+        sheet: sheet
+        app: sheet.app
+        option: "cardSheetPct"
     }
 
     Flickable {

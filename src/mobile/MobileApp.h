@@ -306,6 +306,8 @@ public:
     // place arriving from another device: gone to, not only offered.
     static constexpr qint64 kAwayMs = 60 * 1000;
     void setAwayMsForTests(qint64 ms) { m_awayMs = ms; }
+    // The sync every 5 minutes: running while the app is in front, stopped while it is away.
+    bool periodicSyncOn() const { return m_syncTimer && m_syncTimer->isActive(); }
     int turnsHere() const { return m_turnsHere; }
     core::SyncController* syncController() const { return m_sync; }
     core::BookFiles* bookFiles() const { return m_bookFiles; }
@@ -577,6 +579,12 @@ public:
     // Add Missing Highlights (the owner's choice, 2026-12-18; as on the desktop, PracticeView::addMissingHighlights):
     // {count (highlighted words not in the Word List; counted again after 30 s), result (the last run's line), canUndo}.
     Q_PROPERTY(QVariantMap missingHighlights READ missingHighlights NOTIFY missingHighlightsChanged)
+    // At an engine's daily limit, before a lookup that would ask it (the owner's request, 2026-12-20; as on the
+    // desktop): {id, text, anyway, other} while a lookup waits for the answer (the two buttons' texts), else empty.
+    // answerLimitQuestion(true): the engine is asked all the same; false: the lookup goes on without it.
+    Q_PROPERTY(QVariantMap limitQuestion READ limitQuestion NOTIFY limitQuestionChanged)
+    QVariantMap limitQuestion() const { return m_limitQuestion; }
+    Q_INVOKABLE void answerLimitQuestion(bool anyway);
     QVariantMap missingHighlights();
     // The words to add ({index, text, date, book}), by book and the latest highlight first, kept for
     // addMissingHighlights().
@@ -743,6 +751,7 @@ signals:
     void meaningChoicesChanged();
     void findMeaningsChanged();
     void missingHighlightsChanged();
+    void limitQuestionChanged();
     void contextPassChanged();
     void practiceChanged();   // the reader goes there (contents, notebook, search)
     void optionsChanged();
@@ -890,6 +899,7 @@ private:
     core::google::DriveAppFolder* m_drive = nullptr;
     core::SyncController* m_sync = nullptr;
     QTimer* m_syncTimer = nullptr;
+    QVariantMap m_limitQuestion;
     core::BookFiles* m_bookFiles = nullptr;
     QElapsedTimer m_backArmed;              // the first Back on the library (a second within 2 s closes)
     std::function<void()> m_exitForTests;

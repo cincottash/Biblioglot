@@ -50,6 +50,15 @@
             <meta-data
                 android:name="android.app.arguments"
                 android:value="-- %%INSERT_APP_ARGUMENTS%% --" />
+
+            <!-- Qt keeps the app's events going when it's in the background (by default it stops them at once): the
+                 sync started when the app is left (the Home button, the screen off) can finish, and the place read
+                 reaches the other devices (the owner's report, 2026-12-19: read to page 67 on the phone, the
+                 computer didn't have it). Android still freezes or ends the app later as it sees fit; the 5-minute
+                 sync timer is stopped while the app is away (MobileApp::setAppActive). -->
+            <meta-data
+                android:name="android.app.background_running"
+                android:value="true" />
         </activity>
 
         <provider

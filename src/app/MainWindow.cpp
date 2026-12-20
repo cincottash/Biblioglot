@@ -55,6 +55,8 @@
 #include <QMenu>
 #include <QMenuBar>
 #include <QHBoxLayout>
+#include <QLocale>
+#include <QVBoxLayout>
 #include <QGraphicsDropShadowEffect>
 #include "HelpPanel.h"
 #include "WelcomeDialog.h"
@@ -90,6 +92,12 @@ MainWindow::MainWindow(Settings& settings, core::Library* library, bool interact
     m_lmStudio = new core::LmStudioProvider(m_net, this);
     m_translator = new core::TranslationService(this);
     m_translator->setCache(m_library);
+    // At Gemini's daily limit a lookup asks first (the owner's request, 2026-12-20).
+    m_translator->setAsksAtLimit(true);
+    connect(m_translator, &core::TranslationService::limitQuestion, this, &MainWindow::askAtLimit);
+    connect(m_translator, &core::TranslationService::limitQuestionWithdrawn, this, [this](int id) {
+        if (m_limitDialog && m_limitDialog->property("lookupId").toInt() == id) m_limitDialog->close();
+    });
     // What went wrong with Gemini or LM Studio (no text, no key), to find out why one doesn't answer.
     if (interactive) m_translator->setLogFile(QDir(appdata::folder()).filePath(QStringLiteral("translation-problems.txt")));
     // The offline dictionaries, when installed: Spanish -> English, and English definitions for English books.
@@ -1478,6 +1486,53 @@ QString MainWindow::bookTitle(int id, const QString& fallback) const
     return t.isEmpty() ? fallback : t;
 }
 
+void MainWindow::askAtLimit(int id, const QString& provider, const QDateTime& renews, const QString& instead)
+{
+    // The owner's request (2026-12-20): at Gemini's daily limit, "it should tell me I'm at my limit, or at least give
+    // me a warning and ask me if I want to continue"; chosen: before each lookup. Ask Anyway sends the question to the
+    // engine all the same; the other button (and Esc, and closing) goes on with the engine that answers instead, or
+    // gives the lookup up when none can.
+    if (m_limitDialog) m_limitDialog->close();   // one at a time: an older lookup's question goes on without the engine
+    auto* d = new QDialog(this);
+    m_limitDialog = d;
+    d->setAttribute(Qt::WA_DeleteOnClose);
+    d->setProperty("testId", "limitDialog");
+    d->setProperty("lookupId", id);
+    d->setWindowTitle(tr("Daily Limit Reached"));
+    auto* lay = new QVBoxLayout(d);
+    lay->setSpacing(14);
+    const QString when = renews.isValid() ? QLocale().toString(renews.toLocalTime(), QLocale::ShortFormat) : QString();
+    auto* text = new QLabel(when.isEmpty() ? tr("%1's free limit for today is used up.").arg(provider)
+                                           : tr("%1's free limit for today is used up. The limit renews at %2.").arg(provider, when));
+    text->setProperty("testId", "limitText");
+    text->setWordWrap(true);
+    text->setMinimumWidth(360);
+    lay->addWidget(text);
+    auto* buttons = new QHBoxLayout;
+    buttons->addStretch(1);
+    auto* anyway = new QPushButton(tr("Ask %1 Anyway").arg(provider));
+    anyway->setProperty("testId", "limitAskAnyway");
+    auto* other = new QPushButton(instead.isEmpty()                            ? tr("Cancel")
+                                  : instead == QLatin1String("Offline dictionary") ? tr("Use the Offline Dictionary")
+                                  : instead == QLatin1String("LM Studio")          ? tr("Use LM Studio")
+                                                                                   : tr("Use Another Engine"));
+    other->setProperty("testId", "limitUseOther");
+    other->setObjectName(QStringLiteral("Primary"));
+    other->setDefault(true);
+    buttons->addWidget(anyway);
+    buttons->addWidget(other);
+    lay->addLayout(buttons);
+    connect(anyway, &QPushButton::clicked, d, [d] { d->done(QDialog::Accepted); });
+    connect(other, &QPushButton::clicked, d, &QDialog::reject);
+    connect(d, &QDialog::finished, this, [this, id](int result) { m_translator->answerLimit(id, result == QDialog::Accepted); });
+    if (m_interactive) d->open();
+    else {
+        // Tests: shown without a window on the screen, never modal.
+        d->setAttribute(Qt::WA_DontShowOnScreen);
+        d->show();
+    }
+}
+
 void MainWindow::showRecentlyDeleted()
 {
     if (!m_recentlyDeleted) {
@@ -1569,6 +1624,9 @@ void MainWindow::closeEvent(QCloseEvent* e)
     // lasts until no sync runs (the owner's report, 2026-12-05: a bookmark made just before closing never left).
     if (m_placeSyncTimer) m_placeSyncTimer->stop();
     if (m_sync && m_googleAccount->signedIn() && m_settings.syncAuto) {
+        // A sync hanging on a dead line doesn't hold the last one back: given up now, it runs again on new connections
+        // (the owner's report, 2026-12-20: 37 minutes of highlights stayed here when the app was closed).
+        m_sync->hurry(20000);
         m_sync->syncNow();
         if (m_sync->isRunning()) {
             QEventLoop wait;

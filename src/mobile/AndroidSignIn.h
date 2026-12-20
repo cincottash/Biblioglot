@@ -7,6 +7,7 @@
 
 #include <QDateTime>
 #include <QList>
+#include <QTimer>
 
 class QNetworkAccessManager;
 
@@ -32,12 +33,22 @@ public:
     // From the Java side (any thread): Google's answer.
     void answer(const QString& token, const QString& error, bool needsUser);
 
+    // A quiet request for a token (no screen) that Play services never answers ends after 30 s with an error, so the
+    // syncs waiting for it end too and the next one asks again (one that never ended held every sync after it: the
+    // owner's report, 2026-12-19). A sign-in with Google's screen waits for the user as long as it takes.
+    static void setQuietTimeoutForTests(int ms) { s_quietTimeoutMs = ms; }
+    // Tests (off Android): Play services gets the question and never answers.
+    static void setNoAnswerForTests(bool on) { s_noAnswer = on; }
+
 signals:
     void signInFinished(bool ok, const QString& error);
 
 private:
     void ask(bool interactive);
 
+    QTimer m_quietTimer;
+    static inline int s_quietTimeoutMs = 30000;
+    static inline bool s_noAnswer = false;
     QNetworkAccessManager* m_net;
     bool m_signedIn = false;
     bool m_interactive = false;

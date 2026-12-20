@@ -283,6 +283,8 @@ void DesktopSignIn::refresh()
     form.addQueryItem(QStringLiteral("client_secret"), clientSecret());
     form.addQueryItem(QStringLiteral("refresh_token"), m_refresh);
     form.addQueryItem(QStringLiteral("grant_type"), QStringLiteral("refresh_token"));
+    // Never waiting for good: everything asking for a token waits for this one renewal.
+    req.setTransferTimeout(s_renewTimeoutMs);
     QNetworkReply* reply = m_net->post(req, form.toString(QUrl::FullyEncoded).toUtf8());
     connect(reply, &QNetworkReply::finished, this, [this, reply] {
         reply->deleteLater();
@@ -299,6 +301,8 @@ void DesktopSignIn::refresh()
             secrets::remove(kRefreshKey);
             emit signedInChanged();
             error = tr("Google sign-in ended: sign in again in Settings.");
+        } else if (reply->error() == QNetworkReply::OperationCanceledError || reply->error() == QNetworkReply::TimeoutError) {
+            error = tr("Google didn't answer in time: syncing again later.");
         } else {
             error = tr("Google couldn't be reached: %1").arg(errorText(reply, body));
         }
