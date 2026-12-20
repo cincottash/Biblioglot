@@ -8,9 +8,11 @@
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QRandomGenerator>
+#include <QTimer>
 #include <QUrlQuery>
 
 #include <memory>
+#include <utility>
 
 namespace core::google {
 
@@ -70,11 +72,12 @@ void DriveAppFolder::sendFull(const QByteArray& verb, const QUrl& url, const QBy
         for (const auto& [name, value] : headers) req.setRawHeader(name, value);
         req.setTransferTimeout(120000);   // nothing moving for 2 minutes
         QNetworkReply* reply = self->m_net->sendCustomRequest(req, verb, body);
+        self->watch(reply);
         self->m_transfer = reply;
         QObject::connect(reply, &QNetworkReply::finished, self, [self, reply, verb, url, body, headers, done, retried] {
             reply->deleteLater();
             const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-            const QByteArray data = reply->readAll();
+            const QByteArray data = reply->isOpen() ? reply->readAll() : QByteArray();   // aborted: nothing to read
             if (self && self->m_cancelled) {
                 done(0, {}, tr("Stopped."), {});
                 return;
@@ -209,6 +212,7 @@ void DriveAppFolder::downloadFile(const QString& id, const QString& toPath, Prog
             req.setRawHeader("Authorization", "Bearer " + token.toUtf8());
             req.setTransferTimeout(120000);
             QNetworkReply* reply = self->m_net->get(req);
+            self->watch(reply);
             self->m_transfer = reply;
             auto writeFailed = std::make_shared<bool>(false);
             QObject::connect(reply, &QNetworkReply::readyRead, reply, [reply, file, writeFailed] {
@@ -229,7 +233,7 @@ void DriveAppFolder::downloadFile(const QString& id, const QString& toPath, Prog
                     rest = reply->readAll();
                     file->write(rest);
                 }
-                const QByteArray errorBody = status != 200 ? reply->readAll() : QByteArray();
+                const QByteArray errorBody = status != 200 && reply->isOpen() ? reply->readAll() : QByteArray();
                 const bool flushed = file->flush();
                 file->close();
                 if (self && self->m_cancelled) {
@@ -266,6 +270,33 @@ void DriveAppFolder::downloadFile(const QString& id, const QString& toPath, Prog
     (*attempt)(false);
 }
 
+void DriveAppFolder::watch(QNetworkReply* reply)
+{
+    // A timer of its own, started again whenever something moves: nothing for s_stallMs, and the request is aborted
+    // (its `finished` then says so, as for any other failure).
+    auto* stall = new QTimer(reply);
+    stall->setSingleShot(true);
+    stall->setInterval(s_stallMs);
+    const auto moved = [stall] { stall->start(); };
+    connect(reply, &QNetworkReply::uploadProgress, stall, moved);
+    connect(reply, &QNetworkReply::downloadProgress, stall, moved);
+    connect(reply, &QNetworkReply::readyRead, stall, moved);
+    connect(stall, &QTimer::timeout, reply, [reply] {
+        if (!reply->isFinished()) reply->abort();
+    });
+    stall->start();
+    m_replies.removeAll(QPointer<QNetworkReply>());
+    m_replies << reply;
+}
+
+void DriveAppFolder::dropConnections()
+{
+    const QList<QPointer<QNetworkReply>> replies = std::exchange(m_replies, {});
+    for (const QPointer<QNetworkReply>& r : replies)
+        if (r && !r->isFinished()) r->abort();
+    if (m_net) m_net->clearConnectionCache();
+}
+
 void DriveAppFolder::cancelTransfer()
 {
     m_cancelled = true;
@@ -291,10 +322,11 @@ void DriveAppFolder::send(const QByteArray& verb, const QUrl& url, const QByteAr
         if (!contentType.isEmpty()) req.setRawHeader("Content-Type", contentType);
         req.setTransferTimeout(120000);
         QNetworkReply* reply = self->m_net->sendCustomRequest(req, verb, body);
+        self->watch(reply);
         QObject::connect(reply, &QNetworkReply::finished, self, [self, reply, verb, url, body, contentType, done, retried] {
             reply->deleteLater();
             const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-            const QByteArray data = reply->readAll();
+            const QByteArray data = reply->isOpen() ? reply->readAll() : QByteArray();   // aborted: nothing to read
             if (status == 401 && !retried && self) {
                 // The access token ran out early (or was revoked): once more with a new one.
                 self->m_tokens->forget();

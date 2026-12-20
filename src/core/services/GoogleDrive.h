@@ -52,6 +52,14 @@ public:
     // The signed-in account's name and email address (shown in Settings).
     void account(std::function<void(const QString& name, const QString& email, const QString& error)> done);
 
+    // Every request here ends: one on which nothing moves for 2.5 minutes is aborted by a timer of its own, besides
+    // Qt's transfer timeout (2 minutes), which didn't end a request caught when the line to Google went dead for some
+    // minutes (the owner's report, 2026-12-20: a sync never finished, and nothing was uploaded for the rest of the
+    // session, the close included). dropConnections: every request of this folder still on its way is aborted and the
+    // connections kept open are forgotten, so the next request starts on a new one (SyncController's watchdog).
+    void dropConnections();
+    static void setStallMsForTests(int ms) { s_stallMs = ms; }
+
 private:
     using Reply = std::function<void(int status, const QByteArray& body, const QString& error)>;
     void send(const QByteArray& verb, const QUrl& url, const QByteArray& body, const QByteArray& contentType, Reply done,
@@ -70,6 +78,9 @@ private:
     QNetworkAccessManager* m_net;
     QPointer<AccessTokens> m_tokens;
     QPointer<QNetworkReply> m_transfer;   // the file transfer's request running now
+    void watch(QNetworkReply* reply);     // its stall timer; remembered for dropConnections
+    QList<QPointer<QNetworkReply>> m_replies;
+    static inline int s_stallMs = 150000;
     static inline int s_chunkSize = 4 * 1024 * 1024;
     bool m_cancelled = false;
 };

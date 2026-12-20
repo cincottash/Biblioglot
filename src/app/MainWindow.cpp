@@ -1624,6 +1624,9 @@ void MainWindow::closeEvent(QCloseEvent* e)
     // lasts until no sync runs (the owner's report, 2026-12-05: a bookmark made just before closing never left).
     if (m_placeSyncTimer) m_placeSyncTimer->stop();
     if (m_sync && m_googleAccount->signedIn() && m_settings.syncAuto) {
+        // A sync hanging on a dead line doesn't hold the last one back: given up now, it runs again on new connections
+        // (the owner's report, 2026-12-20: 37 minutes of highlights stayed here when the app was closed).
+        m_sync->hurry(20000);
         m_sync->syncNow();
         if (m_sync->isRunning()) {
             QEventLoop wait;
