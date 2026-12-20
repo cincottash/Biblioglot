@@ -18,13 +18,20 @@ Drawer {
     // As tall as its answer (at most 60% of the screen), or the height it was dragged to at its top edge (the owner's
     // request, 2026-12-06), kept for the next lookup; while dragging, the finger's height.
     readonly property real screenHeight: parent ? parent.height : 800
-    // The tallest it gets: its top edge under the status bar (SheetResizer).
-    readonly property real maxHeight: screenHeight - (app ? app.safeTop : 0) - bottomPadding - 8
+    // The tallest it gets (the full height): its top edge a thumb's width under the status bar, clear of Android's own
+    // pull-down (the owner's choice, 2026-12-20; SheetResizer). `full`: at that height now, by the arrow, a flick up or
+    // a drag all the way up, for this sheet only: the next one opens at its usual height.
+    readonly property real maxHeight: screenHeight - (app ? app.safeTop : 0) - bottomPadding - 56
+    property bool full: false
     property real dragHeight: -1
     readonly property int chosenPct: app ? (app.options.lookupSheetPct || 0) : 0
+    // A height kept that is the full one (kept by the build before, which remembered it) counts as none.
+    readonly property real keptHeight: chosenPct > 0 && screenHeight * chosenPct / 100 < maxHeight - 8 ? screenHeight * chosenPct / 100 : 0
     height: Math.min(maxHeight, dragHeight > 0 ? dragHeight
-                                : chosenPct > 0 ? screenHeight * chosenPct / 100
-                                : Math.min(content.implicitHeight + 40, screenHeight * 0.6)) + bottomPadding
+                                : full ? maxHeight
+                                : keptHeight > 0 ? keptHeight
+                                : Math.min(content.implicitHeight + 60, screenHeight * 0.6)) + bottomPadding
+    onClosed: full = false
     // Only its top edge resizes or closes it: a drag on the text scrolls it (the Drawer's own drag closed the sheet,
     // the owner's report, 2026-12-19). A Drawer that isn't interactive doesn't close on a tap outside, so the page
     // under it gets the tap and closes it (ReaderPage; a swipe there doesn't turn the page while a sheet is up).
@@ -55,7 +62,7 @@ Drawer {
             objectName: "sheetHandle"
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.top: parent.top
-            anchors.topMargin: 8
+            anchors.topMargin: 18   // in the middle of the top strip (SheetResizer), level with its arrow
             width: 40
             height: 4
             radius: 2
@@ -64,7 +71,8 @@ Drawer {
         }
     }
 
-    // The top edge (the handle): any height, a flick up for the full height, a flick down closes it.
+    // The top strip (the bar and the arrow): any height, a flick up or the arrow for the full height, a flick down
+    // closes it.
     SheetResizer {
         id: resizer
         objectName: "sheetResizer"
@@ -77,6 +85,7 @@ Drawer {
         id: flick
         anchors.fill: parent
         anchors.margins: 20
+        anchors.topMargin: 40   // under the top strip: its touches are the strip's, never the word's buttons'
         // The sheet's width, whatever the lines: a long definition wraps instead of running off the screen.
         contentWidth: width
         contentHeight: content.implicitHeight

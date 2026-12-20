@@ -655,7 +655,15 @@ void MainWindow::buildCommands()
     }, nullptr, tr("The practice panel beside the page back to its usual width."));
     // Named for the reader's language ("Show English Alongside"; for a Spanish reader, Spanish).
     const QString mine = core::languages::displayName(core::languages::readerLanguage());
-    addCommand(QStringLiteral("bilingual"), tr("Show %1 Alongside").arg(mine), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_B), [this] {
+    addCommand(QStringLiteral("bilingual"), tr("Show %1 Alongside").arg(mine), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_B), [this, mine] {
+        // A work in progress for now (the owner's decision, 2026-12-20: it asks Gemini once for every page shown, too
+        // much for the free plan; "leave it in the app but when you click the button ... put a pop-up message saying
+        // this is a work in progress and doesn't work yet"): the command stays, and only says so.
+        if (!ReaderView::alongsideReady()) {
+            syncChecks();   // not ticked
+            sayWorkInProgress(tr("Show %1 Alongside").arg(mine));
+            return;
+        }
         m_reader->setBilingualVisible(!m_reader->bilingualVisible());
         syncChecks();
         saveSettingsSoon();
@@ -1484,6 +1492,20 @@ QString MainWindow::bookTitle(int id, const QString& fallback) const
     // The library's title (Edit Details… may have changed it), else the file's own.
     const QString t = m_library && id ? m_library->book(id).title : QString();
     return t.isEmpty() ? fallback : t;
+}
+
+void MainWindow::sayWorkInProgress(const QString& what)
+{
+    auto* box = new QMessageBox(QMessageBox::Information, what, tr("%1 is a work in progress and doesn't work yet.").arg(what),
+                                QMessageBox::Ok, this);
+    box->setAttribute(Qt::WA_DeleteOnClose);
+    box->setProperty("testId", "workInProgress");
+    if (m_interactive) box->open();
+    else {
+        // Tests: shown without a window on the screen, never modal.
+        box->setAttribute(Qt::WA_DontShowOnScreen);
+        box->show();
+    }
 }
 
 void MainWindow::askAtLimit(int id, const QString& provider, const QDateTime& renews, const QString& instead)

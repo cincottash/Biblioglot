@@ -223,6 +223,8 @@ private:
     // At an engine's daily limit, before a lookup that would ask it (core::TranslationService::limitQuestion).
     void askAtLimit(int id, const QString& provider, const QDateTime& renews, const QString& instead);
     QPointer<QDialog> m_limitDialog;
+    // A command kept in the menus that doesn't work yet (Show English Alongside, 2026-12-20): says so, does nothing.
+    void sayWorkInProgress(const QString& what);
     QPointer<class RecentlyDeletedDialog> m_recentlyDeleted;
     QPointer<class QMessageBox> m_heldBox;
     core::google::DesktopSignIn* m_googleAccount = nullptr;

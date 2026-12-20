@@ -449,14 +449,28 @@ Page {
                         topPadding: group.index > 0 ? 12 : 4
                         bottomPadding: 4
                         leftPadding: 0
-                        contentItem: Label {
-                            readonly property string name: group.modelData.asking ? qsTr("%1 · Asking…").arg(group.modelData.label) : group.modelData.label
-                            text: (group.modelData.folded ? "▸ " : "▾ ")
-                                  + (group.modelData.folded && group.modelData.meanings.length > 0
-                                     ? qsTr("%1 (%2)").arg(name).arg(group.modelData.meanings.length) : name)
-                            font.weight: Font.DemiBold
-                            color: words.theme.fg
-                            elide: Text.ElideRight
+                        // Its arrow is drawn (the phone's fonts lack ▸ and ▾: they showed as boxes; the owner's report of
+                        // the "+1" chip below, 2026-12-20).
+                        contentItem: RowLayout {
+                            spacing: 4
+                            readonly property string text: groupName.text   // what the row says, for the tests
+                            Icon {
+                                objectName: "meaningGroupArrow"
+                                Layout.preferredWidth: 16
+                                Layout.preferredHeight: 16
+                                name: group.modelData.folded ? "chevronRight" : "chevronDown"
+                                color: words.theme.fg
+                            }
+                            Label {
+                                id: groupName
+                                Layout.fillWidth: true
+                                readonly property string name: group.modelData.asking ? qsTr("%1 · Asking…").arg(group.modelData.label) : group.modelData.label
+                                text: group.modelData.folded && group.modelData.meanings.length > 0
+                                      ? qsTr("%1 (%2)").arg(name).arg(group.modelData.meanings.length) : name
+                                font.weight: Font.DemiBold
+                                color: words.theme.fg
+                                elide: Text.ElideRight
+                            }
                         }
                         onClicked: words.app.toggleMeaningGroup(group.modelData.source)
                     }
@@ -830,6 +844,23 @@ Page {
             text: qsTr("Move to the Other Side")
             onClicked: words.app.setOption("practiceOnLeft", !(words.app.options.practiceOnLeft === true))
         }
+        // Lock the Page While Practicing (the owner's request, 2026-12-18), here in the practice panel's header, not in
+        // the book's menu (the owner's request, 2026-12-20: "I want the lock or unlock button to only appear on the
+        // practice menu instead of the book menu"; on the phone only: the computer keeps its lock left of Search). A
+        // closed lock in the accent color while the page is locked, an open one while it turns.
+        IconButton {
+            objectName: "lockButton"
+            visible: words.docked
+            anchors.right: parent.right
+            anchors.rightMargin: 94
+            anchors.verticalCenter: parent.verticalCenter
+            theme: words.theme
+            readonly property bool locked: words.app.options.lockPageWhilePracticing !== false
+            iconName: locked ? "lock" : "unlock"
+            text: locked ? qsTr("Page Locked While Practicing: Tap to Let It Turn") : qsTr("Lock the Page While Practicing")
+            iconColor: locked ? words.theme.accent : words.theme.fg
+            onClicked: words.app.setOption("lockPageWhilePracticing", !locked)
+        }
         ColumnLayout {
             anchors.fill: parent
             spacing: 0
@@ -848,7 +879,7 @@ Page {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 44
                 Layout.leftMargin: 12
-                Layout.rightMargin: words.docked ? 96 : 12   // docked: room for Move and Close
+                Layout.rightMargin: words.docked ? 142 : 12   // docked: room for the lock, Move and Close
                 Layout.topMargin: words.docked ? 4 : 0
                 Layout.bottomMargin: 6
                 radius: height / 2   // a pill, as the buttons (the mock-ups of 2026-12-16)
@@ -913,7 +944,12 @@ Page {
                                     }
                                 }
                             }
-                            onClicked: words.tab = index
+                            onClicked: {
+                                // Word List tapped while it shows: back to the top of the words, where the search and
+                                // the filters are (they scroll away with the list).
+                                if (index === 1 && words.tab === 1) list.positionViewAtBeginning()
+                                words.tab = index
+                            }
                         }
                     }
                 }
@@ -1325,8 +1361,29 @@ Page {
                     Layout.fillWidth: true
                     Layout.leftMargin: 20
                     Layout.rightMargin: 20
-                    Label { text: words.p.direction || ""; color: words.theme.muted; font.pixelSize: words.theme.small; Layout.fillWidth: true }
-                    Label { text: words.p.progress || ""; color: words.theme.muted; font.pixelSize: words.theme.small }
+                    // The direction and, under it, how far the session is: two short lines (the owner's report and choice,
+                    // 2026-12-20: on one line beside the four buttons, "Spanish → English" ran into "6 of 633" on a
+                    // phone's width). Each is cut with … before it would leave its place.
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 2
+                        Label {
+                            objectName: "cardDirection"
+                            Layout.fillWidth: true
+                            text: words.p.direction || ""
+                            elide: Text.ElideRight
+                            color: words.theme.muted
+                            font.pixelSize: words.theme.small
+                        }
+                        Label {
+                            objectName: "cardProgress"
+                            Layout.fillWidth: true
+                            text: words.p.progress || ""
+                            elide: Text.ElideRight
+                            color: words.theme.muted
+                            font.pixelSize: words.theme.small
+                        }
+                    }
                     // Hear the card's word (the owner's request, 2026-12-15: "add text so speech").
                     IconButton {
                         objectName: "cardHear"
@@ -1335,37 +1392,31 @@ Page {
                         text: qsTr("Hear Pronunciation")
                         onClicked: words.app.hearWord(words.p.wordId || 0)
                     }
-                    // Beside it, the read-aloud settings, as in the translation sheet (the owner's request, 2026-12-16:
-                    // "make it the same UI settings as while reading for the voice stuff"): the speed, the volume, the
-                    // voice, and Read Words Aloud on the Cards.
-                    IconButton {
-                        objectName: "cardVoiceOptions"
-                        theme: words.theme
-                        iconName: "tune"
-                        text: qsTr("Read Aloud Settings")
-                        iconColor: cardVoiceDialog.visible ? words.theme.accent : words.theme.fg
-                        onClicked: cardVoiceDialog.open()
-                        Dialog {
-                            id: cardVoiceDialog
-                            objectName: "cardVoiceDialog"
-                            parent: Overlay.overlay
-                            anchors.centerIn: parent
-                            width: Math.min(words.width - 32, 420)
-                            modal: true
-                            title: qsTr("Read Aloud Settings")
-                            standardButtons: Dialog.Close
-                            VoiceSettings {
-                                objectName: "cardVoiceSettings"
-                                width: parent.width
-                                app: words.app
-                                theme: words.theme
-                                open: cardVoiceDialog.visible
-                                language: words.p.language || ""
-                                prefix: "cardVoice"
-                                autoKey: "readCardsAloud"
-                                autoText: qsTr("Read Words Aloud on the Cards")
-                                autoName: "cardReadAloud"
-                            }
+                    // The read-aloud settings, as in the translation sheet (the owner's request, 2026-12-16: "make it the
+                    // same UI settings as while reading for the voice stuff"): the speed, the volume, the voice, and Read
+                    // Words Aloud on the Cards. Opened from the session's menu, the one menu here (the owner's request,
+                    // 2026-12-20: "it's a bit weird ... to have the speech settings with the 2 horizontal bars as well as
+                    // the 3 vertical dots. We have 2 different settings menu. I think we should just have one").
+                    Dialog {
+                        id: cardVoiceDialog
+                        objectName: "cardVoiceDialog"
+                        parent: Overlay.overlay
+                        anchors.centerIn: parent
+                        width: Math.min(words.width - 32, 420)
+                        modal: true
+                        title: qsTr("Read Aloud Settings")
+                        standardButtons: Dialog.Close
+                        VoiceSettings {
+                            objectName: "cardVoiceSettings"
+                            width: parent.width
+                            app: words.app
+                            theme: words.theme
+                            open: cardVoiceDialog.visible
+                            language: words.p.language || ""
+                            prefix: "cardVoice"
+                            autoKey: "readCardsAloud"
+                            autoText: qsTr("Read Words Aloud on the Cards")
+                            autoName: "cardReadAloud"
                         }
                     }
                     // Marks the card's word (Starred Words Only, the Word List); a card is never marked by itself.
@@ -1415,6 +1466,11 @@ Page {
                                 onTriggered: words.app.endPractice()
                             }
                             MenuSeparator {}
+                            MenuItem {
+                                objectName: "cardVoiceOptions"
+                                text: qsTr("Read Aloud Settings…")
+                                onTriggered: cardVoiceDialog.open()
+                            }
                             MenuItem {
                                 objectName: "cardsHelp"
                                 text: qsTr("How the Cards Work")
@@ -1713,14 +1769,20 @@ Page {
 
         // ---- Word List: search, book and order on top (as on the desktop), then the words. A tap on a word: Show
         // in Book, Change Meaning, Start Over.
-        ColumnLayout {
-            spacing: 0
-            // Search, book and order: in front of the list, on the page's own color, so no row shows through above
-            // them while the list scrolls (the owner's screenshot, 2026-11-29). One drop-down a row: "Recently Looked
+        Item {
+            // Search, book and order, and the lines under them: they scroll away with the words (the owner's request,
+            // 2026-12-20: "like half the screen is taken up by the search words and meaning, all books, and date added
+            // options. That should move out of the way when I scroll down ... it shouldn't be pinned to the top"). The
+            // list fills the page; its header is an empty space as tall as this block, and the block follows that
+            // space as the list moves (in front of the list, so it takes its own touches). A tap on Word List while it
+            // shows brings the list, and with it the search, back to the top. One drop-down a row: "Recently Looked
             // Up" fits a phone's width.
             Rectangle {
-                Layout.fillWidth: true
-                Layout.preferredHeight: filters.implicitHeight + 24
+                id: filterBlock
+                objectName: "wordFilters"
+                width: parent.width
+                height: filters.implicitHeight + 24
+                y: list.originY - list.contentY
                 z: 2
                 color: words.theme.bg
             ColumnLayout {
@@ -1918,6 +1980,18 @@ Page {
                     id: missingRow
                     objectName: "missingHighlightsRow"
                     Layout.fillWidth: true
+                    // Counted a moment after the Word List shows, and again when the words change while it shows: never
+                    // as the Words screen opens (the count is slow on a phone; the owner's report of lag, 2026-12-20).
+                    Timer {
+                        id: missingCountTimer
+                        interval: 500
+                        running: words.tab === 1 && words.visible
+                        onTriggered: words.app.countMissingHighlights()
+                    }
+                    Connections {
+                        target: words.app
+                        function onWordsChanged() { if (words.tab === 1 && words.visible) missingCountTimer.restart() }
+                    }
                     readonly property var m: words.app ? words.app.missingHighlights : ({})
                     readonly property int count: m.count || 0
                     visible: count > 0 || (m.result || "") !== ""
@@ -1996,13 +2070,17 @@ Page {
                 }
             }
             }
-            Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; z: 2; color: words.theme.line }
+            Rectangle { width: parent.width; height: 1; y: filterBlock.y + filterBlock.height; z: 2; color: words.theme.line }
         ListView {
             id: list
             objectName: "wordList"
-            Layout.fillWidth: true
-            Layout.fillHeight: true
+            anchors.fill: parent
             clip: true
+            // The room the search, book and order take at the top of the words (they lie over it: above).
+            header: Item {
+                width: list.width
+                height: filterBlock.height + 1
+            }
             model: words.app ? words.app.words : []
             delegate: Item {
                 id: entry
@@ -2078,12 +2156,26 @@ Page {
                             radius: 6
                             color: "transparent"
                             border.color: words.theme.line
-                            Label {
+                            // The count and a drawn arrow (the phone's fonts lack ▾ and ▴: the owner's report, 2026-12-20:
+                            // "an icon is not displaying next to where it says +1").
+                            Row {
                                 id: chipText
                                 anchors.centerIn: parent
-                                text: "+" + entry.modelData.alternatives.length + (entry.open ? " ▴" : " ▾")
-                                font.pixelSize: 13
-                                color: words.theme.muted
+                                spacing: 3
+                                Label {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: "+" + entry.modelData.alternatives.length
+                                    font.pixelSize: 13
+                                    color: words.theme.muted
+                                }
+                                Icon {
+                                    objectName: "meaningsArrow"
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 14
+                                    height: 14
+                                    name: entry.open ? "chevronUp" : "chevronDown"
+                                    color: words.theme.muted
+                                }
                             }
                             MouseArea {
                                 anchors.fill: parent
@@ -2162,12 +2254,24 @@ Page {
                                 radius: 6
                                 color: "transparent"
                                 border.color: words.theme.line
-                                Label {
+                                Row {
                                     id: placesChip
                                     anchors.centerIn: parent
-                                    text: "+" + entry.modelData.otherPlaces + (entry.placesOpen ? " ▴" : " ▾")
-                                    font.pixelSize: 13
-                                    color: words.theme.muted
+                                    spacing: 3
+                                    Label {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: "+" + entry.modelData.otherPlaces
+                                        font.pixelSize: 13
+                                        color: words.theme.muted
+                                    }
+                                    Icon {
+                                        objectName: "placesArrow"
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: 14
+                                        height: 14
+                                        name: entry.placesOpen ? "chevronUp" : "chevronDown"
+                                        color: words.theme.muted
+                                    }
                                 }
                                 MouseArea {
                                     anchors.fill: parent

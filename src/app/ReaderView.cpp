@@ -2641,6 +2641,9 @@ bool ReaderView::bilingualVisible() const { return m_bilingual->isVisible(); }
 
 void ReaderView::setBilingualVisible(bool on)
 {
+    // A work in progress for now (alongsideReady): never shown, also when it was left open before (the setting goes
+    // off below). The command says so (MainWindow).
+    if (on && !s_alongsideReady) on = false;
     if (on && m_notebook->isVisible()) setNotebookVisible(false);
     if (on && m_practicePanel->isVisible()) setPracticeVisible(false);
     if (on) emit rightPanelOpened();

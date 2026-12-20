@@ -19,6 +19,16 @@ Drawer {
     width: Math.min(360, (parent ? parent.width : 400) * 0.88)
     height: parent ? parent.height : 800
     background: Rectangle { color: nav.theme.surface }
+    // Dragged to the left, it closes: the bar on that edge says it can be dragged.
+    GrabBar {
+        objectName: "navigatorBar"
+        vertical: true
+        tone: nav.theme.muted
+        z: 5
+        anchors.right: parent.right
+        anchors.rightMargin: 5
+        anchors.verticalCenter: parent.verticalCenter
+    }
 
     ColumnLayout {
         anchors.fill: parent

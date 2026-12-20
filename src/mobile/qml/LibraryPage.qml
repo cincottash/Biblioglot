@@ -245,6 +245,25 @@ Page {
         // which opens Flashcards, the Word List or Translate without a book (the owner's choice, 2026-12-16: option B
         // of the mock-ups, "the practice button should still say practice except open all the practice menus to pick
         // from").
+        //
+        // The card and the Library line scroll away with the books (the owner's request, 2026-12-20: "the continue
+        // reading ... stays there as if it's pinned to the top, and it only lets me see like a few books at a time ...
+        // It should move out of the way as I scroll down. That should be a general rule"). The covers (or the list)
+        // fill this area; their header is an empty space as tall as the card and the line, which lie over it and follow
+        // it as the books move (as the Word List's search and filters: WordsPage).
+        Item {
+            id: bookArea
+            objectName: "bookArea"
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+        ColumnLayout {
+            id: libraryTop
+            objectName: "libraryTop"
+            width: parent.width
+            z: 2
+            spacing: 0
+            readonly property Flickable view: page.app.libraryList ? list : grid
+            y: page.app.shownBookCount > 0 ? view.originY - view.contentY : 0
         Rectangle {
             id: continueCard
             objectName: "continueBar"
@@ -527,17 +546,25 @@ Page {
             }
         }
 
+            Item { Layout.fillWidth: true; Layout.preferredHeight: 12 }   // the room above the first books
+        }
+
         // The covers.
         GridView {
             id: grid
             objectName: "libraryGrid"
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            Layout.margins: 12
+            anchors.fill: parent
+            anchors.leftMargin: 12
+            anchors.rightMargin: 12
+            anchors.bottomMargin: 12
+            header: Item {
+                width: grid.width
+                height: libraryTop.height
+            }
             clip: true
             visible: !page.app.libraryList && page.app.shownBookCount > 0
             model: page.app.books
-            cacheBuffer: Math.round(height)   // a screen of rows made ahead, above and below: none built mid-flick
+            cacheBuffer: Math.max(0, Math.round(height))   // a screen of rows made ahead, above and below: none built mid-flick
             readonly property int columns: Math.max(2, Math.floor(width / 150))
             cellWidth: Math.floor(width / columns)
             cellHeight: cellWidth * 1.5 + 64
@@ -622,8 +649,11 @@ Page {
         ListView {
             id: list
             objectName: "libraryList"
-            Layout.fillWidth: true
-            Layout.fillHeight: true
+            anchors.fill: parent
+            header: Item {
+                width: list.width
+                height: libraryTop.height
+            }
             clip: true
             visible: page.app.libraryList && page.app.shownBookCount > 0
             model: page.app.books
@@ -690,9 +720,9 @@ Page {
 
         Label {
             objectName: "noBooksMatch"
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            Layout.margins: 32
+            anchors.fill: parent
+            anchors.margins: 32
+            anchors.topMargin: libraryTop.height + 32
             visible: page.app.shownBookCount === 0
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignTop
@@ -700,6 +730,7 @@ Page {
             text: qsTr("No Books Match")
             font.pixelSize: page.theme.body
             color: page.theme.muted
+        }
         }
     }
 
@@ -917,6 +948,16 @@ Page {
         width: Math.min(320, page.width * 0.85)
         height: page.height
         background: Rectangle { color: page.theme.surface }
+        // Dragged to the left, it closes: the bar on that edge says it can be dragged.
+        GrabBar {
+            objectName: "filterDrawerBar"
+            vertical: true
+            tone: page.theme.muted
+            z: 5
+            anchors.right: parent.right
+            anchors.rightMargin: 5
+            anchors.verticalCenter: parent.verticalCenter
+        }
         ListView {
             id: filterList
             anchors.fill: parent

@@ -20,13 +20,18 @@ Drawer {
     // As tall as its entry (at most 70% of the screen), or the height it was dragged to at its top edge (the owner's
     // request, 2026-12-10, as the translation sheet's), kept for the next card; while dragging, the finger's height.
     readonly property real screenHeight: parent ? parent.height : 800
-    // The tallest it gets: its top edge under the status bar (SheetResizer).
-    readonly property real maxHeight: screenHeight - (app ? app.safeTop : 0) - bottomPadding - 8
+    // The tallest it gets (the full height): its top edge a thumb's width under the status bar; `full`: at that height
+    // now, for this card only (as the translation sheet's; the owner's choices, 2026-12-20; SheetResizer).
+    readonly property real maxHeight: screenHeight - (app ? app.safeTop : 0) - bottomPadding - 56
+    property bool full: false
     property real dragHeight: -1
     readonly property int chosenPct: app ? (app.options.cardSheetPct || 0) : 0
+    // A height kept that is the full one (kept by the build before, which remembered it) counts as none.
+    readonly property real keptHeight: chosenPct > 0 && screenHeight * chosenPct / 100 < maxHeight - 8 ? screenHeight * chosenPct / 100 : 0
     height: Math.min(maxHeight, dragHeight > 0 ? dragHeight
-                                : chosenPct > 0 ? screenHeight * chosenPct / 100
-                                : Math.min(content.implicitHeight + 48, screenHeight * 0.7)) + bottomPadding
+                                : full ? maxHeight
+                                : keptHeight > 0 ? keptHeight
+                                : Math.min(content.implicitHeight + 68, screenHeight * 0.7)) + bottomPadding
     // Only its top edge resizes or closes it: a drag on the entry scrolls it (as the translation sheet's, 2026-12-19).
     // Not interactive, so a tap outside doesn't close it by itself: the page under it gets the tap and closes it.
     interactive: false
@@ -35,7 +40,10 @@ Drawer {
     enter: Transition { NumberAnimation { property: "position"; to: 1.0; duration: 180; easing.type: Easing.OutCubic } }
     exit: Transition { NumberAnimation { property: "position"; to: 0.0; duration: 150; easing.type: Easing.InCubic } }
     onOpened: cardHighlight.refresh()
-    onClosed: if (app) app.closeCard()
+    onClosed: {
+        full = false
+        if (app) app.closeCard()
+    }
     background: Rectangle {
         color: sheet.theme.bg
         radius: 14
@@ -46,7 +54,7 @@ Drawer {
             objectName: "sheetHandle"
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.top: parent.top
-            anchors.topMargin: 8
+            anchors.topMargin: 18   // in the middle of the top strip (SheetResizer), level with its arrow
             width: 40
             height: 4
             radius: 2
@@ -55,7 +63,8 @@ Drawer {
         }
     }
 
-    // The top edge (the handle): any height, a flick up for the full height, a flick down closes it.
+    // The top strip (the bar and the arrow): any height, a flick up or the arrow for the full height, a flick down
+    // closes it.
     SheetResizer {
         objectName: "cardResizer"
         sheet: sheet
@@ -67,6 +76,7 @@ Drawer {
         id: flick
         anchors.fill: parent
         anchors.margins: 20
+        anchors.topMargin: 40   // under the top strip: its touches are the strip's
         contentWidth: width   // long lines wrap instead of running off the screen
         contentHeight: content.implicitHeight
         flickableDirection: Flickable.VerticalFlick

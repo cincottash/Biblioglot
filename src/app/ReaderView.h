@@ -227,6 +227,17 @@ public:
 
     // The bilingual view: the English of the paragraphs on the screen, in a panel on the right.
     bool bilingualVisible() const;
+    // Show English Alongside is a work in progress for now (the owner's decision, 2026-12-20: it asks Gemini once for
+    // every page shown, too much for the free plan, "but I would like to do it in the future"): its panel never shows,
+    // nothing is asked for it, and its command only says so. Its code stays, and the tests switch it on to keep it
+    // working for the day it comes back.
+    static bool alongsideReady() { return s_alongsideReady; }
+    static void setAlongsideReadyForTests(bool on) { s_alongsideReady = on; }
+
+private:
+    static inline bool s_alongsideReady = false;
+
+public:
     void setBilingualVisible(bool on);
     void refreshBilingual();
     BilingualPanel* bilingualPanel() const { return m_bilingual; }

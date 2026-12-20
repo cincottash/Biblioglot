@@ -103,8 +103,9 @@ Each section below has a short summary; click **More…** under it for the detai
   grip at its bottom right) to make it bigger or smaller. It keeps that width, and takes at most that height (a short
   answer stays small, a long one scrolls); double-click the grip for the automatic size again. On the phone, drag the
   top edge of the translation sheet or the Dictionary card.
-- **Show English Alongside** (View menu, Ctrl+Shift+B; for a Spanish speaker, Spanish): your language for every
-  paragraph on the page in a panel beside it, a page at a time; pages you've seen stay translated.
+- **Show English Alongside** (View menu, Ctrl+Shift+B; for a Spanish speaker, Spanish) is a work in progress for
+  now: the command is there and says so. It will show your language for every paragraph on the page in a panel
+  beside it, a page at a time.
 - Prefer the pop-up as soon as you select? Turn on **Tools ▸ Translation ▸ Translate When Text Is Selected**.
 - **The order of the engines:** answers come from one engine at a time, in the order of **Settings ▸ Translation ▸
   Translation Order** (on the phone, **Settings › Translation Order**): at first **Google's Gemini** (free tier, no
@@ -373,9 +374,10 @@ in closed testing on Google Play.
 - **Swipe** to turn the page (a tap never turns it). **Tap a word** to select it and see what to do with it, right
   above the word: highlight, Translate, Explain, Dictionary, Listen, note, bookmark, Copy. Press and hold, then drag,
   for several words.
-- **The translation sheet** slides up from the bottom; drag its top edge to any height (it remembers), flick it up
-  for the full height or down to close it, double-tap the edge to fit the answer again. A swipe never turns the page
-  under it.
+- **The translation sheet** slides up from the bottom; drag its top strip to any height (it remembers), flick it
+  down to close it, double-tap the strip to fit the answer again. The arrow at the strip's right, or a flick up,
+  makes that sheet full height (the next one opens at its usual height again); at full height the arrow closes it.
+  A swipe never turns the page under it.
 - **Pinch** for the text size: fingers apart, larger; together, smaller. The text changes as your fingers move.
 - **The library** shows the book you're reading in a card with **Continue** and **Practice**; Practice opens
   Flashcards, the Word List or Translate without opening a book. The search is behind the magnifying glass; the
@@ -385,7 +387,7 @@ in closed testing on Google Play.
 - **Practice under the book:** flashcards, the Word List and Translate share the screen with the page; drag the edge
   between them to give either one more room, drag or flick it all the way up for the whole screen (and down again for
   the page), or move them above the book (on its left when the phone is on its side). While any of the three is open
-  there, a swipe doesn't turn the book's page (a tap still selects a word); the lock at the top, or **Lock the Page
+  there, a swipe doesn't turn the book's page (a tap still selects a word); the lock in the panel's header, or **Lock the Page
   While Practicing** in Settings, turns that off.
 - **Statistics:** the same cards as on the computer; hold one to move it, tap it to open it.
 - **Back** goes back a screen; pull down in the library to refresh and sync.

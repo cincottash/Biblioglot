@@ -46,6 +46,7 @@ qt_add_qml_module(freereader_mobile
         qml/SelectionBar.qml
         qml/DictionarySheet.qml
         qml/SheetResizer.qml
+        qml/GrabBar.qml
         qml/NoteEditor.qml
         qml/Navigator.qml
         qml/SearchSheet.qml

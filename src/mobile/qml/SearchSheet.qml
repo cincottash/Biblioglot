@@ -23,6 +23,15 @@ Drawer {
     // back button").
     height: parent ? parent.height : 800
     background: Rectangle { color: sheet.theme.bg }
+    // Swiped up, it closes: the bar at its bottom edge says it can be dragged.
+    GrabBar {
+        objectName: "searchSheetBar"
+        tone: sheet.theme.muted
+        z: 5
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: (sheet.app ? sheet.app.safeBottom : 0) + 8
+        anchors.horizontalCenter: parent.horizontalCenter
+    }
 
     // An option as a chip: tap to switch it on (filled) or off (outlined).
     component Chip: Button {

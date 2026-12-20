@@ -14,18 +14,80 @@ Page {
     signal recentlyDeletedRequested()
 
     background: Rectangle { color: settings.theme.bg }
+    // The groups, in the order they come down the page: {key, name, the group's title on the page}.
+    readonly property var groups: [
+        // "Reading" as the desktop's Settings menu has it ("Reading…" without the dots): "Reading" alone is the library's
+        // filter for the books being read, which reads differently in other languages.
+        {"key": "general", "name": qsTr("General"), "item": groupGeneral}, {"key": "reading", "name": qsTr("Reading…").replace("…", ""), "item": groupReading},
+        {"key": "translation", "name": qsTr("Translation"), "item": groupTranslation}, {"key": "audio", "name": qsTr("Audio"), "item": groupAudio},
+        {"key": "sync", "name": qsTr("Sync"), "item": groupSync}, {"key": "about", "name": qsTr("About"), "item": groupAbout}]
+    // The group the page shows now: the last one whose title has reached the top (the last of all at the page's end).
+    readonly property int currentGroup: {
+        if (flick.contentHeight > flick.height && flick.contentY >= flick.contentHeight - flick.height - 1) return groups.length - 1
+        let at = 0
+        for (let i = 0; i < groups.length; ++i)
+            if (groups[i].item.y - 16 <= flick.contentY) at = i
+        return at
+    }
+
     header: Rectangle {
-        height: 56
+        height: 56 + 52
         color: settings.theme.surface
         RowLayout {
-            anchors.fill: parent
-            anchors.leftMargin: 4
+            x: 4
+            width: parent.width - 4
+            height: 56
             BarButton {
                 text: qsTr("‹ Back")
                 theme: settings.theme
                 onClicked: settings.closeRequested()
             }
             Label { text: qsTr("Settings"); font.pixelSize: settings.theme.title; font.weight: Font.DemiBold; color: settings.theme.fg; Layout.fillWidth: true }
+        }
+        // The groups in one row of pills, as the app's other choices (Practice / Word List / Translate): the one the
+        // page shows filled in the accent color; the row is swiped sideways for the ones that don't fit, and a tap goes
+        // to a group (the owner's request and choice, 2026-12-20: they were plain words on two lines, not in columns;
+        // "they need boxes or something ... make it have the same or similar UI as the rest of the app").
+        ListView {
+            id: groupsRow
+            objectName: "settingsGroups"
+            y: 56
+            width: parent.width
+            height: 40
+            orientation: ListView.Horizontal
+            spacing: 8
+            leftMargin: 12
+            rightMargin: 12
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            cacheBuffer: 2000   // all six made, also the ones still outside the row
+            model: settings.groups
+            currentIndex: settings.currentGroup
+            onCurrentIndexChanged: positionViewAtIndex(currentIndex, ListView.Contain)
+            delegate: AbstractButton {
+                id: pill
+                required property var modelData
+                required property int index
+                readonly property bool current: settings.currentGroup === index
+                objectName: "settingsJump-" + modelData.key
+                text: modelData.name
+                height: 36
+                leftPadding: 16
+                rightPadding: 16
+                contentItem: Label {
+                    text: pill.text
+                    font.pixelSize: settings.theme.small + 1
+                    font.weight: Font.DemiBold
+                    verticalAlignment: Text.AlignVCenter
+                    color: pill.current ? settings.theme.accentText : settings.theme.fg
+                }
+                background: Rectangle {
+                    radius: height / 2
+                    color: pill.current ? settings.theme.accent : pill.pressed ? Qt.rgba(0.5, 0.5, 0.5, 0.15) : settings.theme.pop
+                    border.color: pill.current ? settings.theme.accent : settings.theme.line
+                }
+                onClicked: settings.jumpTo(modelData.item)
+            }
         }
         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: settings.theme.line }
     }
@@ -84,33 +146,8 @@ Page {
             width: parent.width - 40
             spacing: 10
 
-            Flow {
-                objectName: "settingsGroups"
-                Layout.fillWidth: true
-                Layout.topMargin: 14
-                spacing: 8
-                Repeater {
-                    // "Reading" as the desktop's Settings menu has it ("Reading…" without the dots): "Reading" alone is the
-                    // library's filter for the books being read, which reads differently in other languages.
-                    model: [{"key": "general", "name": qsTr("General")}, {"key": "reading", "name": qsTr("Reading…").replace("…", "")},
-                            {"key": "translation", "name": qsTr("Translation")}, {"key": "audio", "name": qsTr("Audio")},
-                            {"key": "sync", "name": qsTr("Sync")}, {"key": "about", "name": qsTr("About")}]
-                    delegate: Button {
-                        required property var modelData
-                        objectName: "settingsJump-" + modelData.key
-                        text: modelData.name
-                        flat: true
-                        onClicked: settings.jumpTo(modelData.key === "general" ? groupGeneral
-                                                   : modelData.key === "reading" ? groupReading
-                                                   : modelData.key === "translation" ? groupTranslation
-                                                   : modelData.key === "audio" ? groupAudio
-                                                   : modelData.key === "sync" ? groupSync : groupAbout)
-                    }
-                }
-            }
-
             // ---- General
-            Group { id: groupGeneral; objectName: "settingsGeneral"; text: qsTr("General"); Layout.topMargin: 8 }
+            Group { id: groupGeneral; objectName: "settingsGeneral"; text: qsTr("General"); Layout.topMargin: 16 }
             // Your language: the app's text and every answer in it (as on the desktop, Settings › General).
             Section { text: qsTr("LANGUAGE") }
             Card {

@@ -461,6 +461,10 @@ public:
     Q_INVOKABLE void goToFootnote();   // the footnote's own place in the book
     bool alongside() const { return m_settings.showBilingual; }
     void setAlongside(bool on);
+    // Show English Alongside is a work in progress for now (the owner's decision, 2026-12-20; as on the desktop,
+    // ReaderView::alongsideReady): it never shows and asks nothing, and its button only says so. The tests switch it
+    // on (before the app is made) to keep it working for the day it comes back.
+    static void setAlongsideReadyForTests(bool on) { s_alongsideReady = on; }
     QVariantMap alongsideText() const;
     void showImage(const QString& path);
     Q_INVOKABLE void closeImage();
@@ -586,6 +590,8 @@ public:
     QVariantMap limitQuestion() const { return m_limitQuestion; }
     Q_INVOKABLE void answerLimitQuestion(bool anyway);
     QVariantMap missingHighlights();
+    // The Word List asks for the count once it shows (never as the Words screen opens: it is slow on a phone).
+    Q_INVOKABLE void countMissingHighlights();
     // The words to add ({index, text, date, book}), by book and the latest highlight first, kept for
     // addMissingHighlights().
     Q_INVOKABLE QVariantList missingHighlightList();
@@ -698,6 +704,12 @@ public:
     QStringList bookFilters() const;
     bool rightToLeft() const;
     void setRightToLeft(bool on);
+    // Tests: a phone with a status bar and a navigation bar this tall.
+    void setInsetsForTests(const QMargins& m)
+    {
+        m_insets = m;
+        emit insetsChanged();
+    }
     int safeTop() const { return m_insets.top(); }
     int safeBottom() const { return m_insets.bottom(); }
     int safeLeft() const { return m_insets.left(); }
@@ -843,6 +855,9 @@ private:
     // Add Missing Highlights: the count (-1: not counted yet) and when it was counted, the list shown, the last run.
     struct MissingHighlights;
     std::shared_ptr<MissingHighlights> m_missing;
+    // The voice set on the speech engine now (sayNow): found among the phone's voices once, not at every word.
+    struct VoiceSet;
+    std::shared_ptr<VoiceSet> m_voiceSet;
     int m_missingCount = -1;
     QElapsedTimer m_missingCounted;
     QString m_highlightsText;
@@ -900,6 +915,7 @@ private:
     core::SyncController* m_sync = nullptr;
     QTimer* m_syncTimer = nullptr;
     QVariantMap m_limitQuestion;
+    static inline bool s_alongsideReady = false;
     core::BookFiles* m_bookFiles = nullptr;
     QElapsedTimer m_backArmed;              // the first Back on the library (a second within 2 s closes)
     std::function<void()> m_exitForTests;
@@ -967,6 +983,7 @@ private:
     QString m_lastSpoken, m_lastOpened;
     mutable QString m_practiceLanguageName;   // the words' commonest language, by name (practice().languageName)
     mutable int m_practiceLanguageFor = -1;   // the word count it was worked out for
+    mutable int m_practiceCards = -1;         // how many cards the start screen says (not counted during a session)
     QString m_readAloudKey;   // the flashcard whose word was read aloud by itself (once a card)
     void readCardAloud();
     QPair<QString, QString> m_pendingSpeech;   // text and language waiting for the engine to be ready
