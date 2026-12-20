@@ -38,7 +38,7 @@ Page {
             qsTr("Aa: the font, text size, line spacing, margins, page width, two pages side by side on a wide screen, the page-turn animation and the theme, for all books, the book's language or this book only.") ] },
         { title: qsTr("Words and Sentences"), lines: [
             qsTr("Press and hold a word to select it; keep holding and drag to take in more words. Lift your finger to see what to do with them, right above the words."),
-            qsTr("The translation sheet and the Dictionary card: drag the top edge to any height (it's kept), flick it up for the full height or down to close it, and double-tap it to fit the answer again."),
+            qsTr("The translation sheet and the Dictionary card: drag the top strip to any height (it's kept), flick it down to close it, and double-tap it to fit the answer again. The arrow at its right, or a flick up, makes this sheet full height; at full height the arrow closes it."),
             qsTr("Dictionary: the word's card from the offline dictionaries (Flip for the other language). Translate: the meaning in this sentence. Explain: the whole sentence, with notes on its grammar and idioms."),
             qsTr("Listen reads the words aloud; the speaker on a card says the word."),
             qsTr("Highlight in a color, add a note, or bookmark the word. Everything is in the Notebook (Contents and Notebook > Notebook).") ] },
@@ -46,12 +46,12 @@ Page {
             qsTr("Gemini (Google, online) answers in context; add a free key in Settings. The offline dictionaries work without the internet. Your Word List is asked last."),
             qsTr("At Gemini's daily limit (the free plan's), a lookup that would ask Gemini asks first: Ask Gemini Anyway, or go on with the next engine. The question says when the limit renews."),
             qsTr("In Settings: use Gemini only for Explain This Sentence, how long to wait for it, and Keep This Book Offline."),
-            qsTr("Show %1 Alongside (the menu's bottom bar) shows each paragraph of the page in your language, under the page or beside it on a tablet.").arg(guide.app.alongsideText.title || "") ] },
+            qsTr("Show %1 Alongside (the menu's bottom bar) is a work in progress for now: the button says so. It will show each paragraph of the page in your language, under the page or beside it on a tablet.").arg(guide.app.alongsideText.title || "") ] },
         { title: qsTr("Practice"), lines: [
             qsTr("Every word you translate or highlight joins the Word List. Practice shows them as flashcards, with the same schedule as the desktop. In the library, the Practice button opens Flashcards, the Word List or Translate; while reading, the menu's Practice opens them under the book."),
             qsTr("On a card: tap it to turn it over and back; tap left of it for the card before, right of it for the next, or swipe it. The ⋮ beside the star: Practice Menu, Restart, End Session."),
             qsTr("Under the book, drag the bar at the top of the cards for more cards or more page; drag or flick it all the way up for the whole screen. While Practice, the Word List or Translate is open there, a swipe doesn't turn the book's page."),
-            qsTr("The lock at the top, there while Practice is open, keeps the page from turning; tap it to let the page turn, and again to lock it."),
+            qsTr("The lock in the practice panel's header keeps the page from turning; tap it to let the page turn, and again to lock it."),
             qsTr("Newest First starts with the word you highlighted or looked up last, also one in the Word List for long; Oldest First the other way round."),
             qsTr("Highlighted words that never joined the Word List (Add Highlighted Words to the Word List was off) are counted in the Word List: Add Them… lists them by book to tick, and Undo takes them away again."),
             qsTr("On the start screen, choose which words (from a book, starred), which language shows first, whether to type the answer, and the order. A section folds when its title is tapped; hold a title and drag to move it. A card's word is read aloud by itself: the button beside the card's speaker has the voice and the switch."),

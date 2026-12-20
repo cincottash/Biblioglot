@@ -13,6 +13,12 @@ ApplicationWindow {
     visible: true
     title: "Biblioglot"
     color: appTheme.bg
+    // The phone's status bar and navigation bar, for the app's controls (style/ComboBox.qml, Menu.qml, Dialog.qml):
+    // no list, menu or dialog opens under them, where its first entry couldn't be tapped (the owner's report,
+    // 2026-12-20: the voice list's "The Phone's Choice" lay under the status bar; "the top status bar ... should just
+    // never really be covered by any option that's clickable").
+    readonly property int safeTop: app.safeTop
+    readonly property int safeBottom: app.safeBottom
 
     Theme { id: appTheme; colors: win.app.colors }
 

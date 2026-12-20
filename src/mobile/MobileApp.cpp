@@ -275,6 +275,7 @@ MobileApp::MobileApp(const QString& dataFolder, QObject* parent) : QObject(paren
     m_settings.look.lineSpacingPct = 150;
     m_settings.theme = QStringLiteral("paper");
     m_settings.load(QDir(m_folder).filePath(QStringLiteral("settings.json")));
+    if (!s_alongsideReady) m_settings.showBilingual = false;   // a work in progress for now: never left on from before
     // The first touch app had three themes of its own; "night" is Midnight now.
     if (m_settings.theme == QLatin1String("night")) m_settings.theme = QStringLiteral("midnight");
     if (!isThemeKey(m_settings.theme)) m_settings.theme = QStringLiteral("paper");
@@ -3117,14 +3118,22 @@ struct MobileApp::MissingHighlights {
 
 QVariantMap MobileApp::missingHighlights()
 {
-    // Counted again now and then, not at every change of the list (it reads every highlight).
-    if (m_words && (m_missingCount < 0 || !m_missingCounted.isValid() || m_missingCounted.elapsed() > 30000)) {
-        m_missingCount = int(m_words->missingHighlights().size());
-        m_missingCounted.start();
-    }
+    // Never counted here (it reads every highlight and asks the dictionary for each word's form: seconds on a phone,
+    // and this is read as the Words screen opens; the owner's report of lag in Practice, 2026-12-20): the Word List
+    // asks for the count once it shows (countMissingHighlights), and this says the last one.
     return {{QStringLiteral("count"), qMax(0, m_missingCount)},
             {QStringLiteral("result"), m_highlightsText},
             {QStringLiteral("canUndo"), !m_highlightsUndo.isEmpty()}};
+}
+
+void MobileApp::countMissingHighlights()
+{
+    // The Word List is showing: counted now, at most every 30 seconds (not at every change of the list).
+    if (!m_words || (m_missingCount >= 0 && m_missingCounted.isValid() && m_missingCounted.elapsed() <= 30000)) return;
+    const int before = m_missingCount;
+    m_missingCount = int(m_words->missingHighlights().size());
+    m_missingCounted.start();
+    if (m_missingCount != before) emit missingHighlightsChanged();
 }
 
 QVariantList MobileApp::missingHighlightList()
@@ -3254,8 +3263,12 @@ QVariantMap MobileApp::practice() const
     QVariantMap m;
     if (!m_words) return m;
     const QDateTime now = QDateTime::currentDateTimeUtc();
-    // Every card is practiced, in the order chosen (no "due" or "new today", as on the desktop).
-    m[QStringLiteral("cards")] = m_words->practisableCount(practiceFilterNow());
+    // Every card is practiced, in the order chosen (no "due" or "new today", as on the desktop). How many: counted for
+    // the start screen only (it reads every word and card: a fifth of a second on a phone, at every card of a session
+    // before; the owner's report of lag in Practice, 2026-12-20). During a session the last count stands.
+    if (!(m_session && m_session->isActive() && !m_practiceAtMenu) || m_practiceCards < 0)
+        m_practiceCards = m_words->practisableCount(practiceFilterNow());
+    m[QStringLiteral("cards")] = m_practiceCards;
     {
         const core::WordLog::Filter f = practiceFilterNow();
         m[QStringLiteral("tooFew")] = f.onlyWords && f.words.size() < 2;   // a deck of one word: not practised
@@ -3667,21 +3680,49 @@ void MobileApp::startSpeechEngine()
 #endif
 }
 
+struct MobileApp::VoiceSet {
+    QString language, name;   // the chosen voice the engine is set to; empty: the phone's own choice, or none yet
+#ifdef HAVE_TEXT_TO_SPEECH
+    QVoice voice;
+#endif
+};
+
 void MobileApp::sayNow(const QString& said, const QString& language)
 {
 #ifdef HAVE_TEXT_TO_SPEECH
     const QLocale want(language.isEmpty() ? QStringLiteral("en") : language);
-    // Settings > Audio: the voice chosen for this language, when the phone still has it.
-    if (const QString chosen = chosenVoice(want.name().section(QLatin1Char('_'), 0, 0)); !chosen.isEmpty())
-        for (const QVoice& v : m_speech->findVoices())
-            if (v.name() == chosen && v.locale().language() == want.language()) {
-                m_speech->setLocale(v.locale());
-                m_speech->setVoice(v);
-                m_speech->setRate(m_settings.speechRatePct / 100.0);
-                m_speech->setVolume(m_settings.speechVolumePct / 100.0);
-                m_speech->say(said);
-                return;
-            }
+    if (!m_voiceSet) m_voiceSet = std::make_shared<VoiceSet>();
+    VoiceSet& set = *m_voiceSet;
+    // Settings > Audio: the voice chosen for this language, when the phone still has it. Found and set once, then kept:
+    // asking the phone for all its voices (hundreds) and setting the language and the voice again at every word took
+    // one to three seconds before each was said (the owner's report, 2026-12-20: "whenever I click a voice option
+    // other than phone's choice, it lags a lot anytime it reads the word out loud"; the phone's own choice asks for
+    // none of that, and didn't lag).
+    const QString code = want.name().section(QLatin1Char('_'), 0, 0);
+    if (const QString chosen = chosenVoice(code); !chosen.isEmpty()) {
+        if (set.language != code || set.name != chosen) {
+            set.language.clear();
+            set.name.clear();
+            for (const QVoice& v : m_speech->findVoices())
+                if (v.name() == chosen && v.locale().language() == want.language()) {
+                    m_speech->setLocale(v.locale());
+                    m_speech->setVoice(v);
+                    set.language = code;
+                    set.name = chosen;
+                    set.voice = v;
+                    break;
+                }
+        }
+        if (set.language == code && set.name == chosen) {
+            m_speech->setRate(m_settings.speechRatePct / 100.0);
+            m_speech->setVolume(m_settings.speechVolumePct / 100.0);
+            m_speech->say(said);
+            return;
+        }
+    }
+    // The phone's own choice for the language (the engine's voice changes with it).
+    set.language.clear();
+    set.name.clear();
     QLocale best;
     for (const QLocale& l : m_speech->availableLocales())
         if (l.language() == want.language() && (best.language() != want.language() || l.territory() == want.territory())) best = l;
@@ -3823,9 +3864,14 @@ QVariantList MobileApp::voicesFor(const QString& language)
     }
     const QLocale want(language);
     for (const VoiceInfo& v : std::as_const(m_voiceList))
-        if (v.language == want.language())
+        if (v.language == want.language()) {
+            // A voice spoken by Google's servers ("…-network") says so: each word waits for the internet (the owner's
+            // report of voices that lag, 2026-12-20); one on the phone ("…-local") doesn't.
+            const bool online = v.name.contains(QLatin1String("network"), Qt::CaseInsensitive);
             out << QVariantMap{{QStringLiteral("name"), v.name},
-                               {QStringLiteral("detail"), QStringLiteral("%1 (%2)").arg(v.name, QLocale::territoryToString(v.territory))}};
+                               {QStringLiteral("detail"), (online ? tr("%1 (%2, Online)") : QStringLiteral("%1 (%2)"))
+                                                              .arg(v.name, QLocale::territoryToString(v.territory))}};
+        }
     const QString chosen = chosenVoice(language);
     bool listed = chosen.isEmpty();
     for (const QVariant& v : out) listed = listed || v.toMap().value(QStringLiteral("name")).toString() == chosen;
@@ -5063,6 +5109,14 @@ void MobileApp::goToFootnote()
 
 void MobileApp::setAlongside(bool on)
 {
+    // A work in progress for now (the owner's decision, 2026-12-20, as on the desktop: it asks Gemini once for every
+    // page shown, too much for the free plan; "leave it in the app but when you click the button ... put a pop-up
+    // message saying this is a work in progress and doesn't work yet"): the button stays, and only says so.
+    if (on && !s_alongsideReady) {
+        setMessage(tr("Show %1 Alongside is a work in progress and doesn't work yet.")
+                       .arg(core::languages::displayName(core::languages::readerLanguage())));
+        return;
+    }
     if (m_settings.showBilingual == on) return;
     m_settings.showBilingual = on;
     saveSettings();

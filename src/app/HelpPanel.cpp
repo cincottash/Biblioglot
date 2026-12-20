@@ -203,7 +203,8 @@ QString HelpPanel::html() const
           tr("On the card: <b>Hear Pronunciation</b> and <b>Highlight</b>, which highlights the word without another "
              "right-click. A passage's pop-up also has <b>Copy</b>."),
           tr("<b>Explain This Sentence</b> (Ctrl+Shift+E): the sentence translated, with notes on its grammar and idioms."),
-          tr("<b>Your language alongside:</b> %1 (Ctrl+Shift+B) translates every paragraph on the page in a panel beside it.")
+          tr("<b>Your language alongside:</b> %1 (Ctrl+Shift+B) is a work in progress for now: the command says so. It "
+             "will translate every paragraph on the page in a panel beside it.")
               .arg(link(QStringLiteral("bilingual"), tr("Show %1 Alongside").arg(core::languages::displayName(core::languages::readerLanguage())))),
           tr("<b>Where answers come from,</b> in this order: Google's Gemini (online, free), LM Studio on your computer, "
              "the offline dictionaries, the offline translator, then last of all your Word List. Each can be switched off in "
