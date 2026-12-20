@@ -2015,6 +2015,12 @@ void MobileApp::setAppActive(bool active)
         }
     }
     if (active) m_awaySince = 0;
+    // Away, the app keeps running a little (the manifest's background_running, so the sync below can finish): no syncs
+    // every 5 minutes then, only the one as it leaves.
+    if (m_syncTimer) {
+        if (active && !m_syncTimer->isActive()) m_syncTimer->start();
+        else if (!active) m_syncTimer->stop();
+    }
     // Sync: what was read elsewhere arrives when the app comes back; what was read here leaves when it goes.
     syncIfAutomatic();
 }

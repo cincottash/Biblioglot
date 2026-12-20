@@ -70,6 +70,10 @@ public:
     bool isSigningIn() const { return m_server != nullptr; }
     // Signs out: the access is revoked at Google and the refresh token is forgotten here.
     void signOut();
+    // How long a token renewal may wait for Google (30 s): a renewal that never got an answer (a line that stalled
+    // after the PC slept) held every sync and book upload after it, "Syncing…" for good (the owner's report,
+    // 2026-12-19).
+    static void setRenewTimeoutForTests(int ms) { s_renewTimeoutMs = ms; }
 
 signals:
     void signInFinished(bool ok, const QString& error);
@@ -89,6 +93,7 @@ private:
     QString m_verifier, m_state, m_redirect;
     QList<Done> m_waiting;
     bool m_refreshing = false;
+    static inline int s_renewTimeoutMs = 30000;
 };
 
 }  // namespace core::google

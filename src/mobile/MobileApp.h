@@ -306,6 +306,8 @@ public:
     // place arriving from another device: gone to, not only offered.
     static constexpr qint64 kAwayMs = 60 * 1000;
     void setAwayMsForTests(qint64 ms) { m_awayMs = ms; }
+    // The sync every 5 minutes: running while the app is in front, stopped while it is away.
+    bool periodicSyncOn() const { return m_syncTimer && m_syncTimer->isActive(); }
     int turnsHere() const { return m_turnsHere; }
     core::SyncController* syncController() const { return m_sync; }
     core::BookFiles* bookFiles() const { return m_bookFiles; }
