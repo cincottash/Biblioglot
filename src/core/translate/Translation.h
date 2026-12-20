@@ -32,6 +32,8 @@ struct TranslationRequest {
     QString onlyProvider;
     // The lookup it belongs to (TranslationService sets it): an engine stops this lookup's question with stop(ticket).
     int ticket = 0;
+    // Asked of an engine at its daily limit all the same (the owner's answer to TranslationService::limitQuestion).
+    bool overLimit = false;
 
     bool isWord() const;     // one word (no spaces), so a dictionary entry fits
     QString cacheKey() const;

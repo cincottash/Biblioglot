@@ -115,6 +115,9 @@ Each section below has a short summary; click **More…** under it for the detai
   is switched off (**Settings ▸ Translation**), or when Gemini or LM Studio takes longer than its **Wait** time there
   over a word or passage (2.5 seconds at first): its late answer doesn't replace the one showing, and is kept for
   next time.
+- When Gemini's free limit for the day is used up, a lookup that would ask Gemini asks you first: **Ask Gemini
+  Anyway**, or go on with the next engine (**Use the Offline Dictionary**, say). The question says when the limit
+  renews. A word Gemini answered before shows its kept answer without asking.
 - Every Gemini and LM Studio answer is kept, so looking up the same words again costs nothing and works offline; a
   kept answer follows the same order (Gemini's is used while Gemini is on).
 - The offline dictionaries look past an article: "el mango" finds **mango**, "las lanzas" finds **lanza** (unless

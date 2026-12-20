@@ -8,6 +8,8 @@
 
 #include "core/position/Position.h"
 
+#include <QDateTime>
+#include <QDialog>
 #include <QElapsedTimer>
 #include <QMainWindow>
 #include <QMenu>
@@ -218,6 +220,9 @@ private:
     void notesCameBack();
     QString bookTitle(int id, const QString& fallback) const;
     void askAboutHeldDeletions();
+    // At an engine's daily limit, before a lookup that would ask it (core::TranslationService::limitQuestion).
+    void askAtLimit(int id, const QString& provider, const QDateTime& renews, const QString& instead);
+    QPointer<QDialog> m_limitDialog;
     QPointer<class RecentlyDeletedDialog> m_recentlyDeleted;
     QPointer<class QMessageBox> m_heldBox;
     core::google::DesktopSignIn* m_googleAccount = nullptr;

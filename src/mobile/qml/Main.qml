@@ -2,6 +2,7 @@
 // goes back a screen (and closes the book when leaving the reader).
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Layouts
 import FreeReaderMobile
 
 ApplicationWindow {
@@ -100,6 +101,63 @@ ApplicationWindow {
     Component {
         id: deletedScreen
         RecentlyDeletedPage { app: win.app; theme: appTheme; onCloseRequested: stack.pop() }
+    }
+
+    // At Gemini's daily limit, before a lookup that would ask it (the owner's request, 2026-12-20: "give me a warning and
+    // ask me if I want to continue"; chosen: before each lookup; as on the desktop). Ask Anyway sends the question all
+    // the same; the other button (and Back) goes on with the engine that answers instead, or gives the lookup up.
+    Dialog {
+        id: limitDialog
+        objectName: "limitDialog"
+        anchors.centerIn: parent
+        width: Math.min(parent.width - 32, 420)
+        modal: true
+        closePolicy: Popup.CloseOnEscape   // answered by a button, not by a tap beside it
+        title: qsTr("Daily Limit Reached")
+        // The question's texts, kept while the dialog closes (the app's question is empty by then).
+        property string text: ""
+        property string anyway: ""
+        property string other: ""
+        property bool answered: false
+        contentItem: ColumnLayout {
+            spacing: 10
+            Label {
+                objectName: "limitText"
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                color: appTheme.fg
+                text: limitDialog.text
+            }
+            Button {
+                objectName: "limitUseOther"
+                Layout.fillWidth: true
+                highlighted: true
+                text: limitDialog.other
+                onClicked: { limitDialog.answered = true; win.app.answerLimitQuestion(false) }
+            }
+            Button {
+                objectName: "limitAskAnyway"
+                Layout.fillWidth: true
+                text: limitDialog.anyway
+                onClicked: { limitDialog.answered = true; win.app.answerLimitQuestion(true) }
+            }
+        }
+        onClosed: if (!answered) win.app.answerLimitQuestion(false)
+    }
+    Connections {
+        target: win.app
+        function onLimitQuestionChanged() {
+            const q = win.app.limitQuestion
+            if ((q.id || 0) > 0) {
+                limitDialog.text = q.text
+                limitDialog.anyway = q.anyway
+                limitDialog.other = q.other
+                limitDialog.answered = false
+                limitDialog.open()
+            } else {
+                limitDialog.close()
+            }
+        }
     }
 
     // A sync held back a big deletion from another device (Sync.h): asked, once for each new one. Decide Later leaves it
