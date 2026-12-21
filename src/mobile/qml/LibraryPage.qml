@@ -256,6 +256,7 @@ Page {
             objectName: "bookArea"
             Layout.fillWidth: true
             Layout.fillHeight: true
+            clip: true   // the card scrolls away under the header, not over it (2026-12-21)
         ColumnLayout {
             id: libraryTop
             objectName: "libraryTop"

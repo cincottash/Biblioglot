@@ -56,6 +56,10 @@ ApplicationWindow {
     StackView {
         id: stack
         anchors.fill: parent
+        // Nothing of a screen is drawn under the status bar or the navigation bar, a block that scrolls away
+        // included (the owner's report, 2026-12-21: the Word List's search and the library's Continue Reading card
+        // showed over the status bar). Pop-ups, menus and sheets are drawn above it and keep their own margins.
+        clip: true
         anchors.topMargin: win.app.safeTop
         anchors.bottomMargin: win.app.safeBottom
         anchors.leftMargin: win.app.safeLeft
