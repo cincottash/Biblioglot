@@ -49,6 +49,9 @@ QToolButton#Icon:checked { background: @hl; }
 QPushButton#Primary { background: @accent; color: @accentFg; border: 0; border-radius: 10px; padding: 10px 18px; font-weight: 600; }
 QPushButton#Primary:hover { background: @accentHover; }
 QPushButton#Primary:disabled { background: @line; color: @muted; }
+QPushButton#Outlined { background: transparent; color: @accent; border: 1px solid @accent; border-radius: 10px; padding: 9px 17px; font-weight: 600; }
+QPushButton#Outlined:hover { background: @hover; }
+QPushButton#Outlined:disabled { border-color: @line; color: @muted; }
 QFrame#Segmented { background: @input; border: 1px solid @line; border-radius: 13px; }
 #SegmentPill { background: @accent; border-radius: 9px; }
 QPushButton#Segment { background: transparent; color: @muted; border: 0; border-radius: 9px; padding: 7px 16px; font-weight: 600; }

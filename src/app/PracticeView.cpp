@@ -1127,10 +1127,11 @@ QWidget* PracticeView::buildCard()
     lay->addWidget(m_backBox);
 
     // The card before or the next one, nothing rated (the owner's request, 2026-12-07: no Again / Hard / Good / Easy),
-    // on both sides of the card, beside Show Answer; all three alike, as Show Answer looks (the owner's requests,
-    // 2026-12-08: "next to the show answer button ... a next and previous card button", and Next Card was "so
-    // stretched and the previous card is so small"). In the full window one row; beside the book Show Answer above
-    // the other two (setCompact), so the narrow panel isn't made wider.
+    // on both sides of the card, beside Show Answer; all three one size (the owner's requests, 2026-12-08: "next to
+    // the show answer button ... a next and previous card button", and Next Card was "so stretched and the previous
+    // card is so small"). The two are outlined, so the filled Show Answer is the main button (the owner's request,
+    // 2026-12-20: "give them an outlined look"). In the full window one row; beside the book Show Answer above the
+    // other two (setCompact), so the narrow panel isn't made wider.
     m_rateRow = new QWidget;
     auto* nav = new QGridLayout(m_rateRow);
     nav->setContentsMargins(0, 8, 0, 0);
@@ -1143,7 +1144,7 @@ QWidget* PracticeView::buildCard()
     m_nextCard->setToolTip(tr("Right arrow (after the answer: also Enter or Space)"));
     m_nextCard->setProperty("testId", "nextCard");
     for (QPushButton* b : {m_previousCard, m_nextCard}) {
-        b->setObjectName(QStringLiteral("Primary"));
+        b->setObjectName(QStringLiteral("Outlined"));
         b->setCursor(Qt::PointingHandCursor);
     }
     connect(m_previousCard, &QPushButton::clicked, this, &PracticeView::previousCard);
