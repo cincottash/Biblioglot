@@ -79,6 +79,7 @@ Page {
     // under it (laid out for the height above, not for none); dragged down, the height it is let go at.
     readonly property bool dockFull: !wide && app ? app.options.practiceDockFull === true : false
     readonly property real fullDockHeight: alongsidePanel.visible ? alongsidePanel.y : footer.y
+    readonly property int fullStrip: 40   // the dock's drag strip over the whole page
 
     // Practice on the other side (the owner's request, 2026-12-07, as on the desktop): on a wide screen on the book's
     // left, upright above it.
@@ -257,9 +258,10 @@ Page {
             anchors.left: parent.left
             anchors.right: parent.right
             // Inside the dock when it covers the page (nothing of the book left to reach into), in a strip of its own
-            // above the sections (over them, it took the taps on their upper half).
-            y: reader.dockFirst ? parent.height - (reader.dockFull ? 18 : 16) : (reader.dockFull ? 0 : -12)
-            height: reader.dockFull ? 18 : 28
+            // above the sections (over them, it took the taps on their upper half), as tall as the sheets' strip
+            // (SheetResizer.qml) so a thumb finds it (the owner's choice, 2026-12-21: "Taller strip only").
+            y: reader.dockFirst ? parent.height - (reader.dockFull ? reader.fullStrip : 16) : (reader.dockFull ? 0 : -12)
+            height: reader.dockFull ? reader.fullStrip : 28
             preventStealing: true
             property real startY: 0
             property real startHeight: 0
@@ -287,15 +289,12 @@ Page {
                 // Under the book its top edge is dragged (up: taller); above the book its bottom edge (down: taller).
                 dragHeight = Math.max(reader.height * 0.2, Math.min(reader.fullDockHeight, startHeight + g))
             }
-            onReleased: {
+            // The dock stays at the height the finger left it at: a flick (none when the touch was taken away) or the
+            // whole page.
+            function settle(flick) {
                 const h = dragHeight
                 dragHeight = -1
                 if (h < 0) return   // a tap
-                // A flick lasts only while the finger moves: one stopped a moment ago is no flick. A short, quick
-                // drag counts too (its moves can come too close together to time).
-                const now = Date.now()
-                const quick = now - pressAt < 180 && Math.abs(lastGrow) >= 48 ? (lastGrow > 0 ? 1 : -1) : 0
-                const flick = quick !== 0 ? quick : (now - lastAt < 120 ? speed : 0)
                 if (flick > 0.8 || h >= reader.fullDockHeight * 0.92) {
                     reader.app.setOption("practiceDockFull", true)
                     return
@@ -307,7 +306,18 @@ Page {
                 reader.app.setOption("practiceDockPct", Math.round(h * 100 / reader.height))
                 reader.app.setOption("practiceDockFull", false)
             }
-            onCanceled: dragHeight = -1
+            onReleased: {
+                // A flick lasts only while the finger moves: one stopped a moment ago is no flick. A short, quick
+                // drag counts too (its moves can come too close together to time).
+                const now = Date.now()
+                const quick = now - pressAt < 180 && Math.abs(lastGrow) >= 48 ? (lastGrow > 0 ? 1 : -1) : 0
+                settle(quick !== 0 ? quick : (now - lastAt < 120 ? speed : 0))
+            }
+            // Android took the touch (its own gesture near the status bar): the dock stays where the finger had it.
+            // Before, it went back to its height before the drag, the whole page after a flick up, so a drag down
+            // from there snapped back up (the owner's report, 2026-12-21: "I start dragging it down and it snaps it
+            // back up again"; the sheets had the same fault: SheetResizer.qml).
+            onCanceled: settle(0)
             onDoubleClicked: reader.app.setOption("practiceDockFull", !reader.dockFull)
             // The grip, in the middle of the edge.
             Rectangle {
@@ -322,8 +332,8 @@ Page {
         Loader {
             id: dockLoader
             anchors.fill: parent
-            anchors.topMargin: reader.wide || reader.dockFirst ? 0 : reader.dockFull ? 18 : 1
-            anchors.bottomMargin: !reader.wide && reader.dockFirst ? (reader.dockFull ? 18 : 1) : 0
+            anchors.topMargin: reader.wide || reader.dockFirst ? 0 : reader.dockFull ? reader.fullStrip : 1
+            anchors.bottomMargin: !reader.wide && reader.dockFirst ? (reader.dockFull ? reader.fullStrip : 1) : 0
             anchors.leftMargin: reader.wide && !reader.dockFirst ? 1 : 0
             anchors.rightMargin: reader.wide && reader.dockFirst ? 1 : 0
             active: reader.practiceShown

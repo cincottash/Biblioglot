@@ -1770,6 +1770,7 @@ Page {
         // ---- Word List: search, book and order on top (as on the desktop), then the words. A tap on a word: Show
         // in Book, Change Meaning, Start Over.
         Item {
+            clip: true   // the search scrolls away under the tabs, not over them and the status bar (2026-12-21)
             // Search, book and order, and the lines under them: they scroll away with the words (the owner's request,
             // 2026-12-20: "like half the screen is taken up by the search words and meaning, all books, and date added
             // options. That should move out of the way when I scroll down ... it shouldn't be pinned to the top"). The
