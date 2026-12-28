@@ -8,7 +8,7 @@ highlight becomes a flashcard, and your place, highlights and words follow you b
 Android: in testing on Google Play ·
 [Website](https://cincottash.github.io/Biblioglot/)
 
-![Don Quijote with a word's dictionary card open: its meanings, Highlight and Flip to Spanish](.github/screenshot.png)
+![Don Quijote with a word's dictionary card open: its meanings, Highlight, Translate With and Flip to Spanish](.github/screenshot.png)
 
 ## A quick look
 
@@ -16,7 +16,7 @@ Android: in testing on Google Play ·
 
 <table>
 <tr>
-<td width="50%"><img src=".github/readme/practice-workspace.png" alt="Flashcards beside the book, with the page's highlights"><br><b>Practice beside the book:</b> flashcards, the Word List and Translate next to the page.</td>
+<td width="50%"><img src=".github/readme/practice-workspace.png" alt="Flashcards beside the book, with the page's highlights"><br><b>Practice beside the book:</b> flashcards, the Word List, Translate and Speak next to the page.</td>
 <td width="50%"><img src=".github/readme/settings-sync.png" alt="Settings, Sync: signed in with Google, Sync Automatically on"><br><b>Sync with your Google Drive:</b> places, highlights, notes, words, flashcards and books on every device.</td>
 </tr>
 <tr>
