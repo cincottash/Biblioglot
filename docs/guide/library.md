@@ -60,6 +60,8 @@ under **Audiobooks** on the left, apart from the books, and stay on this compute
   files when they have them. A folder with the same book in several formats plays the one that works everywhere. (On Windows a
   FLAC file always plays at normal speed.)
 
+On the phone they are under **Audiobooks**, at the top of the library: see [the phone app](sync-and-phone.md#audiobooks-on-the-phone).
+
 ## Finding and arranging them
 
 - **Continue Reading** at the bottom reopens the last book where you left off.

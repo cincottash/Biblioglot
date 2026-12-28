@@ -2146,12 +2146,21 @@ void ReaderView::searchWeb(bool wikipedia)
     if (m_interactive) QDesktopServices::openUrl(url);
 }
 
+void ReaderView::startSpeech()
+{
+#ifdef HAVE_TEXT_TO_SPEECH
+    if (m_speech) return;
+    m_speech = new QTextToSpeech(this);
+    connect(m_speech, &QTextToSpeech::stateChanged, this, [this](QTextToSpeech::State s) { emit speakingChanged(s == QTextToSpeech::Speaking); });
+#endif
+}
+
 QList<QLocale> ReaderView::speechLocales()
 {
     if (m_speechLocalesForTests) return *m_speechLocalesForTests;
 #ifdef HAVE_TEXT_TO_SPEECH
     if (!m_interactive) return {};   // tests and screenshots never start the system's speech engine
-    if (!m_speech) m_speech = new QTextToSpeech(this);
+    startSpeech();
     if (m_speech->state() == QTextToSpeech::Error) return {};
     return m_speech->availableLocales();
 #else
@@ -2245,7 +2254,7 @@ void ReaderView::speak(const QString& text, const QString& language)
     m_lastSpoken = SpokenWith{text, language, chosenVoice(language), m_settings.speechRatePct / 100.0, m_settings.speechVolumePct / 100.0};
 #ifdef HAVE_TEXT_TO_SPEECH
     if (!m_interactive || text.isEmpty()) return;
-    if (!m_speech) m_speech = new QTextToSpeech(this);
+    startSpeech();
     const QLocale want(language.isEmpty() ? QStringLiteral("en") : language);
     bool voiceSet = false;
     if (!m_lastSpoken.voice.isEmpty()) {
@@ -2285,7 +2294,7 @@ QList<ReaderView::SpeechVoice> ReaderView::speechVoices()
     if (m_speechVoicesForTests) return *m_speechVoicesForTests;
 #ifdef HAVE_TEXT_TO_SPEECH
     if (!m_interactive) return {};   // tests and screenshots never start the system's speech engine
-    if (!m_speech) m_speech = new QTextToSpeech(this);
+    startSpeech();
     if (m_speech->state() == QTextToSpeech::Error) return {};
     QList<SpeechVoice> out;
     for (const QVoice& v : m_speech->findVoices()) out << SpeechVoice{v.name(), v.locale()};

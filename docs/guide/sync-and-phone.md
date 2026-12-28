@@ -74,3 +74,17 @@ closed testing on Google Play.
   turns that off.
 - **Statistics:** the same cards as on the computer; hold one to move it, tap it to open it.
 - **Back** goes back a screen; pull down in the library to refresh and sync.
+
+### Audiobooks on the phone
+
+**Books** and **Audiobooks** at the top of the library switch between the two. The phone plays audiobooks that are on the phone:
+copy a folder over, then **+** (**Add Audiobook**) and choose it. It can be one audiobook, or a folder with one folder for each.
+Nothing is copied, uploaded or synced; the place in each is kept on the phone.
+
+- **Its page:** play, 15 seconds back, 30 seconds on, the previous and the next chapter; drag the time line to any place in the
+  chapter. The list at the top right has the chapters. **Speed** goes from 0.75 to 3. **Sleep Timer** stops after some minutes or
+  at the end of the chapter.
+- **Leave the page**, turn the screen off or open another app, and the sound goes on. The bar at the bottom of the app pauses it;
+  tap it for the page again. Android's own controls, on the lock screen and in the notifications, do the same.
+- A phone call, or headphones pulled out, pause it.
+- **Hold one** ▸ **Remove from Library…** takes it off the list. Its files stay on the phone.

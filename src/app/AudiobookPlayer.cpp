@@ -1,6 +1,5 @@
 #include "AudiobookPlayer.h"
 
-#include <QDir>
 #include <QFileInfo>
 #include <QtConcurrent>
 
@@ -72,12 +71,6 @@ private:
 
 }  // namespace
 
-// A part's file as its place is kept by: from the book's folder, for each CD has a "01.mp3".
-static QString inBook(const QString& path, const QString& file)
-{
-    return file == path ? QFileInfo(file).fileName() : QDir(path).relativeFilePath(file);
-}
-
 AudiobookPlayer::Engine* AudiobookPlayer::systemEngine(QObject* parent)
 {
 #ifdef HAVE_MULTIMEDIA
@@ -102,6 +95,9 @@ AudiobookPlayer::AudiobookPlayer(Engine* engine, QObject* parent) : QObject(pare
     };
     m_tick.setInterval(kTickMs);
     connect(&m_tick, &QTimer::timeout, this, &AudiobookPlayer::onTick);
+    m_goOn.setSingleShot(true);
+    m_goOn.setInterval(500);   // several words one after the other: not a syllable of the audiobook between them
+    connect(&m_goOn, &QTimer::timeout, this, &AudiobookPlayer::play);
 }
 
 AudiobookPlayer::~AudiobookPlayer()
@@ -122,17 +118,19 @@ void AudiobookPlayer::open(const QString& folderOrFile, const Saved& saved, bool
     m_speed = qBound(kSlowest, saved.speed, kFastest);
     m_stopOpening = std::make_shared<std::atomic<bool>>(false);
     emit changed();
-    QtConcurrent::run([folderOrFile, stop = m_stopOpening] { return core::audio::openAudiobook(folderOrFile, stop.get()); })
+    QtConcurrent::run([folderOrFile, opener = m_opener, stop = m_stopOpening] {
+        return opener ? opener(folderOrFile, stop.get()) : core::audio::openAudiobook(folderOrFile, stop.get());
+    })
         .then(this, [this, saved, playAtOnce, stop = m_stopOpening](const Audiobook& b) {
             if (*stop) return;   // closed, or another book opened meanwhile
             m_opening = false;
-            if (b.isEmpty()) return fail(QFileInfo::exists(m_path) ? tr("There is nothing to play here.") : tr("The audiobook's folder isn't there."));
+            if (b.isEmpty()) return fail(b.missing ? tr("The audiobook's folder isn't there.") : tr("There is nothing to play here."));
             m_book = b;
             // The place by the file's name; one heard to its end starts again.
             m_at = {};
             if (!saved.finished)
                 for (int i = 0; i < m_book.parts.size(); ++i)
-                    if (inBook(m_path, m_book.parts[i].file) == saved.file) m_at = {i, qMax<qint64>(0, saved.ms)};
+                    if (m_book.parts[i].name == saved.file) m_at = {i, qMax<qint64>(0, saved.ms)};
             m_engine->setSpeed(m_speed / 100.0);
             m_engine->setVolume(m_volume);
             load(playAtOnce);
@@ -149,6 +147,8 @@ void AudiobookPlayer::close()
         keepPlace();
     }
     m_tick.stop();
+    m_goOn.stop();
+    m_waits = false;
     m_book = {};
     m_path.clear();
     m_at = {};
@@ -188,6 +188,8 @@ void AudiobookPlayer::setPlaying(bool on)
 
 void AudiobookPlayer::play()
 {
+    m_waits = false;
+    m_goOn.stop();
     if (!isOpen() || m_playing) return;
     m_problem.clear();
     if (m_finished) {   // heard to the end: from the beginning
@@ -198,8 +200,24 @@ void AudiobookPlayer::play()
     load(true);
 }
 
+void AudiobookPlayer::giveWay(bool speaking)
+{
+    if (speaking) {
+        const bool goingOn = m_goOn.isActive();
+        m_goOn.stop();
+        if (m_playing) pause();
+        else if (!goingOn) return;   // paused already, not by this
+        m_waits = true;
+    } else if (m_waits) {
+        m_waits = false;
+        m_goOn.start();
+    }
+}
+
 void AudiobookPlayer::pause()
 {
+    m_waits = false;   // paused by the listener: it stays so
+    m_goOn.stop();
     if (!m_playing) return;
     m_engine->pause();
     setPlaying(false);
@@ -313,7 +331,7 @@ void AudiobookPlayer::keepPlace()
 {
     m_sinceKept.start();
     if (!keep || !isOpen() || m_at.part >= m_book.parts.size()) return;
-    keep(m_path, {inBook(m_path, m_book.parts[m_at.part].file), m_at.ms, m_finished ? 1.0 : m_book.progressAt(m_at), m_speed, m_finished});
+    keep(m_path, {m_book.parts[m_at.part].name, m_at.ms, m_finished ? 1.0 : m_book.progressAt(m_at), m_speed, m_finished});
 }
 
 void AudiobookPlayer::sleepAfter(int minutes)

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What Android itself shows for the audiobook that plays (the app's own texts are in resources/languages). -->
+<resources>
+    <string name="audiobook_channel">Audiobook</string>
+    <string name="audiobook_back">15 Seconds Back</string>
+    <string name="audiobook_on">30 Seconds On</string>
+    <string name="audiobook_play">Play</string>
+    <string name="audiobook_pause">Pause</string>
+</resources>

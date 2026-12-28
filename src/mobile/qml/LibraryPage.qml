@@ -1,7 +1,8 @@
 // The library (as on the desktop): the books on this phone, as covers or a list; Search Title or Author; filters
 // (Reading, Finished, Not Started, a language, a collection); the order; Continue Reading. Add Book picks a book
 // (EPUB, Kindle, FB2, comics and more); tap a book to read it; press and hold for its menu (collections, Mark as
-// Finished, Move Book for the Custom order, Locate File for one that is gone, Remove).
+// Finished, Move Book for the Custom order, Locate File for one that is gone, Remove). Its other part, Audiobooks
+// (AudiobookList), has the audiobooks on this phone.
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Dialogs
@@ -17,8 +18,23 @@ Page {
     signal speakRequested()
     signal statisticsRequested()
     signal guideRequested()
+    signal audioRequested()   // the audiobook's page
 
     background: Rectangle { color: page.theme.bg }
+    // The library's two parts, Books and Audiobooks (the owner's request, 2026-12-28: "I kind of want the audiobooks
+    // separated from the non-audiobooks").
+    property bool audioSide: false
+    function showSide(audio) {
+        page.movingBookId = 0
+        page.closeSearch()
+        page.audioSide = audio
+    }
+    function closeSearch() {
+        page.app.librarySearch = ""
+        page.app.audio.search = ""
+        page.searching = false
+        libSearch.focus = false
+    }
     // Search Title or Author open (the header's search button).
     property bool searching: false
 
@@ -28,10 +44,12 @@ Page {
             page.movingBookId = 0
             return true
         }
-        if ((page.app.librarySearch || "").length > 0 || page.searching) {
-            page.app.librarySearch = ""
-            page.searching = false
-            libSearch.focus = false
+        if ((page.app.librarySearch || "").length > 0 || page.app.audio.search.length > 0 || page.searching) {
+            page.closeSearch()
+            return true
+        }
+        if (page.audioSide) {   // the books are the library's first page
+            page.showSide(false)
             return true
         }
         return false
@@ -90,12 +108,15 @@ Page {
                 theme: page.theme
                 iconName: "search"
                 text: qsTr("Search Title or Author")
-                visible: page.app.bookCount > 0
+                visible: page.audioSide ? page.app.audio.count > 0 : page.app.bookCount > 0
                 iconColor: page.searching ? page.theme.accent : page.theme.fg
                 onClicked: {
-                    page.searching = !page.searching
-                    if (page.searching) libSearch.forceActiveFocus()
-                    else page.app.librarySearch = ""
+                    if (page.searching) {
+                        page.closeSearch()
+                    } else {
+                        page.searching = true
+                        libSearch.forceActiveFocus()
+                    }
                 }
             }
             // With books, Practice, the Word List and Translate are behind Practice in the Continue Reading card; with
@@ -142,7 +163,7 @@ Page {
                 MenuItem {
                     objectName: "libraryViewButton"
                     text: page.app.libraryList ? qsTr("Show Covers") : qsTr("Show List")
-                    visible: page.app.bookCount > 0
+                    visible: page.app.bookCount > 0 && !page.audioSide
                     height: visible ? implicitHeight : 0
                     onTriggered: page.app.libraryList = !page.app.libraryList
                 }
@@ -159,7 +180,7 @@ Page {
     ColumnLayout {
         anchors.fill: parent
         spacing: 0
-        visible: page.app.bookCount > 0
+        visible: page.app.bookCount > 0 || page.audioSide
 
         // Search Title or Author: opened by the search button (or while a search is typed).
         RowLayout {
@@ -168,7 +189,7 @@ Page {
             Layout.leftMargin: 16
             Layout.rightMargin: 8
             Layout.topMargin: 8
-            visible: page.searching || page.app.librarySearch.length > 0
+            visible: page.searching || libSearch.text.length > 0
             spacing: 4
             TextField {
                 id: libSearch
@@ -177,8 +198,11 @@ Page {
                 placeholderText: qsTr("Search Title or Author")
                 inputMethodHints: Qt.ImhNoPredictiveText
                 color: page.theme.fg
-                text: page.app.librarySearch
-                onTextEdited: page.app.librarySearch = text
+                text: page.audioSide ? page.app.audio.search : page.app.librarySearch
+                onTextEdited: {
+                    if (page.audioSide) page.app.audio.search = text
+                    else page.app.librarySearch = text
+                }
                 background: Rectangle {
                     implicitHeight: 44
                     radius: 12
@@ -191,11 +215,7 @@ Page {
                 theme: page.theme
                 iconName: "close"
                 text: qsTr("Close Search")
-                onClicked: {
-                    page.app.librarySearch = ""
-                    page.searching = false
-                    libSearch.focus = false
-                }
+                onClicked: page.closeSearch()
             }
         }
 
@@ -242,6 +262,17 @@ Page {
             }
         }
 
+        AudiobookList {
+            objectName: "audiobookPane"
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            visible: page.audioSide
+            app: page.app
+            theme: page.theme
+            onBooksRequested: page.showSide(false)
+            onOpenRequested: (id) => { if (page.app.audio.open(id)) page.audioRequested() }
+        }
+
         // Continue Reading (the book read last that isn't finished: its cover, title, how far, Continue) and Practice,
         // which opens Flashcards, the Word List or Translate without a book (the owner's choice, 2026-12-16: option B
         // of the mock-ups, "the practice button should still say practice except open all the practice menus to pick
@@ -257,6 +288,7 @@ Page {
             objectName: "bookArea"
             Layout.fillWidth: true
             Layout.fillHeight: true
+            visible: !page.audioSide
             clip: true   // the card scrolls away under the header, not over it (2026-12-21)
         ColumnLayout {
             id: libraryTop
@@ -266,6 +298,16 @@ Page {
             spacing: 0
             readonly property Flickable view: page.app.libraryList ? list : grid
             y: page.app.shownBookCount > 0 ? view.originY - view.contentY : 0
+        LibrarySwitch {
+            objectName: "librarySwitch"
+            Layout.fillWidth: true
+            Layout.leftMargin: 16
+            Layout.rightMargin: 16
+            Layout.topMargin: 14
+            visible: page.movingBookId <= 0
+            theme: page.theme
+            onChosen: (audio) => { if (audio) page.showSide(true) }
+        }
         Rectangle {
             id: continueCard
             objectName: "continueBar"
@@ -767,10 +809,19 @@ Page {
         }
     }
 
+    LibrarySwitch {
+        objectName: "emptySwitch"
+        x: 16
+        y: 14
+        width: parent.width - 32
+        visible: page.app.bookCount === 0 && !page.audioSide
+        theme: page.theme
+        onChosen: (audio) => { if (audio) page.showSide(true) }
+    }
     Label {
         anchors.centerIn: parent
         width: parent.width - 64
-        visible: page.app.bookCount === 0
+        visible: page.app.bookCount === 0 && !page.audioSide
         horizontalAlignment: Text.AlignHCenter
         wrapMode: Text.Wrap
         text: qsTr("No Books Yet") + "\n" + qsTr("Tap Add Book to choose a book on this phone (EPUB, MOBI, AZW3, FB2, comics, text and more). Books with DRM can't be opened.")
@@ -1107,6 +1158,12 @@ Page {
         nameFilters: page.app ? page.app.bookFilters : [qsTr("All Files (*)")]
         onAccepted: page.app.locateBook(page.menuBookId, selectedFile)
     }
+    // An audiobook is a folder of sound files; a folder of audiobooks adds them all.
+    FolderDialog {
+        id: audioPicker
+        title: qsTr("Add Audiobook")
+        onAccepted: page.app.audio.addFolder(selectedFolder)
+    }
 
     // Add Book: a "+" (option B of the mock-ups, 2026-12-16); its name with no books yet, where it is the way in.
     Button {
@@ -1115,10 +1172,10 @@ Page {
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         anchors.margins: 20
-        text: qsTr("Add Book")
+        text: page.audioSide ? qsTr("Add Audiobook") : qsTr("Add Book")
         Accessible.name: text
-        enabled: !page.app.busy
-        readonly property bool named: page.app.bookCount === 0
+        enabled: page.audioSide ? !page.app.audio.looking : !page.app.busy
+        readonly property bool named: page.audioSide ? page.app.audio.count === 0 : page.app.bookCount === 0
         font.pixelSize: page.theme.body
         font.weight: Font.DemiBold
         implicitHeight: 56
@@ -1132,7 +1189,7 @@ Page {
             Label { id: addLabel; anchors.centerIn: parent; visible: addButton.named; text: addButton.text; font: addButton.font; color: page.theme.accentText }
         }
         background: Rectangle { radius: addButton.named ? 28 : 18; color: page.theme.accent; opacity: addButton.enabled ? 1 : 0.5 }
-        onClicked: picker.open()
+        onClicked: page.audioSide ? audioPicker.open() : picker.open()
     }
 
     // Messages ("Added …", why a book couldn't be added) for a few seconds.

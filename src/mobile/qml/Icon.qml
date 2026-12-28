@@ -54,6 +54,15 @@ Item {
         "chevronRight": "M9.5 6l6 6-6 6",
         // A padlock, shut or open: the statistics cards locked in place, or free to move.
         "lock": "M7 11h10a2 2 0 0 1 2 2v5.5a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V13a2 2 0 0 1 2-2zM8 11V8a4 4 0 0 1 8 0v3",
+        // Audiobooks: the desktop's shapes.
+        "headphones": "M4.5 17v-4a7.5 7.5 0 0 1 15 0v4M5.1 14h.8a1.6 1.6 0 0 1 1.6 1.6v2.8a1.6 1.6 0 0 1-1.6 1.6h-.8a1.6 1.6 0 0 1-1.6-1.6v-2.8a1.6 1.6 0 0 1 1.6-1.6zM18.1 14h.8a1.6 1.6 0 0 1 1.6 1.6v2.8a1.6 1.6 0 0 1-1.6 1.6h-.8a1.6 1.6 0 0 1-1.6-1.6v-2.8a1.6 1.6 0 0 1 1.6-1.6z",
+        "play": "M8 5.5l10.5 6.5L8 18.5z",
+        "pause": "M9 5.5v13M15 5.5v13",
+        "previousChapter": "M6 5.5v13M18.5 6v12l-9-6z",
+        "nextChapter": "M18 5.5v13M5.5 6v12l9-6z",
+        "skipBack": "M4.5 4.5v5h5M5.2 9.5A7.6 7.6 0 1 1 12 19.6A7.6 7.6 0 0 1 4.7 14.4",
+        "skipOn": "M19.5 4.5v5h-5M18.8 9.5A7.6 7.6 0 1 0 12 19.6A7.6 7.6 0 0 0 19.3 14.4",
+        "moon": "M19.5 14.2A8 8 0 0 1 9.8 4.5a8 8 0 1 0 9.7 9.7z",
         "unlock": "M7 11h10a2 2 0 0 1 2 2v5.5a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V13a2 2 0 0 1 2-2zM8 11V8a4 4 0 0 1 7.6-1.7"
     })
 

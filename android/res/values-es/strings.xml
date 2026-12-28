@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- In Spanish. -->
+<resources>
+    <string name="audiobook_channel">Audiolibro</string>
+    <string name="audiobook_back">15 segundos atrás</string>
+    <string name="audiobook_on">30 segundos adelante</string>
+    <string name="audiobook_play">Reproducir</string>
+    <string name="audiobook_pause">Pausar</string>
+</resources>

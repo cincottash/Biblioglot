@@ -28,9 +28,15 @@ Details readDetails(const QString& file);
 // The sound files of an audiobook in the order they are played: the numbers in their names by their size ("Part 2" before
 // "Part 10"). A book kept in more than one format ("mp3" and "ogg" folders) once, in the one that plays everywhere.
 QStringList audioFiles(const QString& folderOrFile);
+struct SoundFile {
+    QString name;              // inside the folder: "mp3/01.mp3"
+    QString file;              // what opens it: a path, or an address (Android's content://…)
+};
+QList<SoundFile> audioFiles(const QList<SoundFile>& inFolder);   // the same, from all the sound files there are
 
 struct Part {
     QString file;
+    QString name;              // inside the book's folder ("CD 1/01.mp3"): its place is kept by it
     QString title;             // empty when neither the file nor its name says ("9551-01.mp3")
     qint64 ms = 0;             // its length; corrected by the player once it is known exactly
 };
@@ -52,6 +58,7 @@ struct Audiobook {
     QByteArray cover;
     QList<Part> parts;
     QList<Chapter> chapters;   // each file, or the marks inside it
+    bool missing = false;      // the folder isn't there
 
     bool isEmpty() const { return parts.isEmpty(); }
     qint64 totalMs() const;
@@ -64,6 +71,7 @@ struct Audiobook {
 // Reads every file's header: a moment for a whole book on a fast disk, seconds on a slow one, so on a thread of its own.
 // Ends early when `stop` is set.
 Audiobook openAudiobook(const QString& folderOrFile, const std::atomic<bool>* stop = nullptr);
+Audiobook openAudiobook(const QString& path, const QList<SoundFile>& inFolder, const std::atomic<bool>* stop = nullptr);
 
 // "1:02:03", "4:05": a time as the player shows it.
 QString clock(qint64 ms);

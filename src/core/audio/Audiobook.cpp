@@ -336,21 +336,32 @@ QStringList audioFiles(const QString& folderOrFile)
 {
     const QFileInfo fi(folderOrFile);
     if (fi.isFile()) return {fi.filePath()};
-    static const QRegularExpression format(QStringLiteral("^(?:mp3|m4b|m4a|aac|ogg|oga|opus|spx|speex|flac|wav|audio|\\d+ ?kb(?:ps)?(?: ?mp3)?)$"),
-                                           QRegularExpression::CaseInsensitiveOption);
-    const QStringList suffixes = LocalCatalog::audioSuffixes();
     QStringList patterns;
-    for (const QString& s : suffixes) patterns << QStringLiteral("*.") + s;
-    // The files of each format, told apart by their type and by the folders named after one.
-    QHash<QString, QStringList> byFormat;
+    for (const QString& s : LocalCatalog::audioSuffixes()) patterns << QStringLiteral("*.") + s;
+    QList<SoundFile> all;
     const QDir root(folderOrFile);
     QDirIterator it(folderOrFile, patterns, QDir::Files | QDir::NoSymLinks, QDirIterator::Subdirectories);
     while (it.hasNext()) {
-        const QString path = root.relativeFilePath(it.next());
-        QStringList key{QFileInfo(path).suffix().toLower()};
-        for (const QString& folder : path.section(QLatin1Char('/'), 0, -2).split(QLatin1Char('/'), Qt::SkipEmptyParts))
+        const QString path = it.next();
+        all << SoundFile{root.relativeFilePath(path), path};
+    }
+    QStringList out;
+    for (const SoundFile& f : audioFiles(all)) out << root.filePath(f.name);
+    return out;
+}
+
+QList<SoundFile> audioFiles(const QList<SoundFile>& inFolder)
+{
+    static const QRegularExpression format(QStringLiteral("^(?:mp3|m4b|m4a|aac|ogg|oga|opus|spx|speex|flac|wav|audio|\\d+ ?kb(?:ps)?(?: ?mp3)?)$"),
+                                           QRegularExpression::CaseInsensitiveOption);
+    const QStringList suffixes = LocalCatalog::audioSuffixes();
+    // The files of each format, told apart by their type and by the folders named after one.
+    QHash<QString, QList<SoundFile>> byFormat;
+    for (const SoundFile& f : inFolder) {
+        QStringList key{QFileInfo(f.name).suffix().toLower()};
+        for (const QString& folder : f.name.section(QLatin1Char('/'), 0, -2).split(QLatin1Char('/'), Qt::SkipEmptyParts))
             if (format.match(folder).hasMatch()) key << folder.toLower();
-        byFormat[key.join(QLatin1Char('|'))] << path;
+        byFormat[key.join(QLatin1Char('|'))] << f;
     }
     // The one with the most of the book (a single .m4b beside its MP3 files is the whole book too); between equals the
     // format that plays everywhere.
@@ -364,28 +375,51 @@ QStringList audioFiles(const QString& folderOrFile)
         const qsizetype n = i->size(), m = byFormat.value(best).size();
         if (n > m || (n == m && (rank(i.key()) < rank(best) || (rank(i.key()) == rank(best) && i.key() > best)))) best = i.key();
     }
-    QStringList out = byFormat.value(best);
+    QList<SoundFile> out = byFormat.value(best);
     QCollator order;
     order.setNumericMode(true);
     order.setCaseSensitivity(Qt::CaseInsensitive);
-    std::sort(out.begin(), out.end(), [&](const QString& a, const QString& b) {
-        const int c = order.compare(a, b);
-        return c != 0 ? c < 0 : a < b;
+    std::sort(out.begin(), out.end(), [&](const SoundFile& a, const SoundFile& b) {
+        const int c = order.compare(a.name, b.name);
+        return c != 0 ? c < 0 : a.name < b.name;
     });
-    for (QString& f : out) f = root.filePath(f);
     return out;
+}
+
+namespace {
+Audiobook openFiles(const QString& path, const QList<SoundFile>& files, const std::atomic<bool>* stop);
 }
 
 Audiobook openAudiobook(const QString& folderOrFile, const std::atomic<bool>* stop)
 {
+    if (!QFileInfo::exists(folderOrFile)) {
+        Audiobook gone;
+        gone.path = folderOrFile;
+        gone.missing = true;
+        return gone;
+    }
+    QList<SoundFile> files;
+    const QDir root(folderOrFile);
+    for (const QString& f : audioFiles(folderOrFile)) files << SoundFile{f == QFileInfo(folderOrFile).filePath() ? QFileInfo(f).fileName() : root.relativeFilePath(f), f};
+    return openFiles(folderOrFile, files, stop);
+}
+
+Audiobook openAudiobook(const QString& path, const QList<SoundFile>& inFolder, const std::atomic<bool>* stop)
+{
+    return openFiles(path, audioFiles(inFolder), stop);
+}
+
+namespace {
+Audiobook openFiles(const QString& path, const QList<SoundFile>& files, const std::atomic<bool>* stop)
+{
     Audiobook b;
-    b.path = folderOrFile;
+    b.path = path;
     QHash<QString, int> albums, authors;
-    for (const QString& file : audioFiles(folderOrFile)) {
+    for (const SoundFile& f : files) {
         if (stop && *stop) return {};
-        const Details d = readDetails(file);
-        Part p{file, d.title, d.ms};
-        const QString name = QFileInfo(file).completeBaseName();
+        const Details d = readDetails(f.file);
+        Part p{f.file, f.name, d.title, d.ms};
+        const QString name = QFileInfo(f.name).completeBaseName();
         if (p.title.isEmpty() && !onlyNumbers(name)) p.title = QString(name).replace(QLatin1Char('_'), QLatin1Char(' ')).simplified();
         const int at = int(b.parts.size());
         b.parts << p;
@@ -423,6 +457,7 @@ Audiobook openAudiobook(const QString& folderOrFile, const std::atomic<bool>* st
         for (int i = 0; i < b.parts.size(); ++i) b.chapters[i].title = b.parts[i].title.remove(count);
     return b;
 }
+}  // namespace
 
 // ---------------------------------------------------------------- places
 

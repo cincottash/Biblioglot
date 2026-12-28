@@ -57,6 +57,8 @@ ApplicationWindow {
         else if (name === "welcome") welcome.open()
         else if (name === "guide") stack.push(guideScreen)
         else if (name === "deleted") stack.push(deletedScreen)
+        else if (name === "audiobooks") stack.currentItem.showSide(true)
+        else if (name === "audiobook") win.showAudio()
         else if (name === "speak" || name === "conversation") { stack.push(speakScreen); if (name === "conversation") win.app.setSpeakMode("talk") }
         else if (name === "words" || name === "practice") { stack.push(wordsScreen); if (name === "practice") stack.currentItem.startPractice() }
         else if (name === "menu" && stack.currentItem && stack.currentItem.showChrome) stack.currentItem.showChrome(true)
@@ -71,7 +73,7 @@ ApplicationWindow {
         // showed over the status bar). Pop-ups, menus and sheets are drawn above it and keep their own margins.
         clip: true
         anchors.topMargin: win.app.safeTop
-        anchors.bottomMargin: win.app.safeBottom
+        anchors.bottomMargin: win.app.safeBottom + (audioBar.visible ? audioBar.height : 0)
         anchors.leftMargin: win.app.safeLeft
         anchors.rightMargin: win.app.safeRight
         initialItem: LibraryPage {
@@ -82,7 +84,29 @@ ApplicationWindow {
             onSpeakRequested: stack.push(speakScreen)
             onStatisticsRequested: stack.push(statsScreen)
             onGuideRequested: stack.push(guideScreen)
+            onAudioRequested: win.showAudio()
         }
+    }
+    // The audiobook that plays, or was paused, under every page but its own; not over the keyboard's.
+    AudioBar {
+        id: audioBar
+        objectName: "audioBar"
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.leftMargin: win.app.safeLeft
+        anchors.rightMargin: win.app.safeRight
+        anchors.bottomMargin: win.app.safeBottom
+        visible: win.app.audio.chosen && !win.onAudioPage && !Qt.inputMethod.visible
+        app: win.app
+        theme: appTheme
+        onPageRequested: win.showAudio()
+    }
+    readonly property bool onAudioPage: stack.currentItem !== null && stack.currentItem.objectName === "audioPage"
+    function showAudio() { if (win.app.audio.chosen && !win.onAudioPage) stack.push(audioScreen) }
+    Component {
+        id: audioScreen
+        AudioPage { app: win.app; theme: appTheme; onCloseRequested: if (win.onAudioPage) stack.pop() }
     }
     Component {
         id: statsScreen

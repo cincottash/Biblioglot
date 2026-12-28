@@ -142,6 +142,14 @@ QString audiobookFolder(const QString& file)
     return f;
 }
 
+// A folder's own name: "C:/Audiobooks/Emma" or Android's ".../tree/primary%3AAudiobooks%2FEmma" are both "Emma".
+QString folderName(const QString& path)
+{
+    if (!path.contains(QLatin1String("://"))) return QFileInfo(path).fileName();
+    const QString last = QUrl::fromPercentEncoding(path.mid(path.lastIndexOf(QLatin1Char('/')) + 1).toUtf8());
+    return last.mid(qMax(last.lastIndexOf(QLatin1Char('/')), last.lastIndexOf(QLatin1Char(':'))) + 1);
+}
+
 bool listFiles(const QString& folder, const std::function<bool(const LocalCatalog::File&)>& found)
 {
     const QDir root(folder);
@@ -156,6 +164,7 @@ bool listFiles(const QString& folder, const std::function<bool(const LocalCatalo
 
 QString gutenbergList(const QString& folder)
 {
+    if (folder.contains(QLatin1String("://"))) return {};
     QDir d(folder);
     for (int up = 0; up < 3; ++up) {
         const QString f = d.filePath(QStringLiteral("pg_catalog.csv"));
@@ -272,6 +281,13 @@ QList<CatalogFolder> LocalCatalog::folders() const
         out << CatalogFolder{q.value(0).toLongLong(), q.value(1).toString(), q.value(3).toInt(), q.value(4).toInt(),
                              QDateTime::fromString(q.value(2).toString(), Qt::ISODate), q.value(5).toInt(), q.value(6).toBool(), q.value(7).toBool()};
     return out;
+}
+
+QString CatalogFolder::name() const
+{
+    if (gutenberg) return QStringLiteral("Project Gutenberg");
+    const QString n = folderName(path);
+    return n.isEmpty() ? path : n;   // a whole drive
 }
 
 qint64 LocalCatalog::addFolder(const QString& path, int only, bool watched)
@@ -473,7 +489,7 @@ CatalogScan LocalCatalog::look(const QString& databaseFile, qint64 folderId, con
             a.file.path = whole ? f.path : folder;
             a.file.size += f.size;
             a.file.modified = qMax(a.file.modified, f.modified);
-            a.name = whole ? baseName(f.path) : folder.isEmpty() ? QFileInfo(root).fileName() : folder.mid(folder.lastIndexOf(QLatin1Char('/')) + 1);
+            a.name = whole ? baseName(f.path) : folder.isEmpty() ? folderName(root) : folder.mid(folder.lastIndexOf(QLatin1Char('/')) + 1);
             if (a.name.isEmpty()) a.name = root;
         } else if (books.contains(suffix)) {
             Found b;
