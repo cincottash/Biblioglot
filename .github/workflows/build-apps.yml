@@ -340,7 +340,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      ANDROID_NDK_VERSION: "26.1.10909125"   # the NDK Qt 6.8 is built with
+      ANDROID_NDK_VERSION: "27.2.12479018"   # the NDK Qt 6.10 is built with
       ANDROID_ABI: arm64-v8a
     steps:
       - uses: actions/checkout@v4
@@ -359,16 +359,18 @@ jobs:
 
       # The desktop Qt that Qt for Android's build tools run on, then Qt for Android (since Qt 6.7 its packages are
       # published for every host at once, as "all_os"). Installed in that order, so QT_ROOT_DIR is Android's.
+      # Qt 6.10 is the first here whose Android libraries work with memory pages of 16 KB, which Google Play asks of
+      # every update from February 1, 2027.
       - uses: jurplel/install-qt-action@v4
         with:
-          version: "6.8.3"
+          version: "6.10.3"
           host: linux
           target: desktop
           arch: linux_gcc_64
           cache: true
       - uses: jurplel/install-qt-action@v4
         with:
-          version: "6.8.3"
+          version: "6.10.3"
           host: all_os
           target: android
           arch: android_arm64_v8a
@@ -444,8 +446,8 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-qt6.8.3-${{ hashFiles('.github/workflows/build-apps.yml') }}
-          restore-keys: gradle-qt6.8.3-
+          key: gradle-qt6.10.3-${{ hashFiles('.github/workflows/build-apps.yml') }}
+          restore-keys: gradle-qt6.10.3-
 
       - name: Build the APK
         run: |
@@ -474,7 +476,8 @@ jobs:
           keytool -genkeypair -keystore run.keystore -storepass android -keypass android -alias run \
             -dname "CN=Biblioglot test" -keyalg RSA -keysize 2048 -validity 30 > /dev/null
           mkdir -p dist
-          "$bt/zipalign" -f -p 4 "$apk" aligned.apk
+          # -P 16: the libraries are used from inside the APK, so they lie on memory pages, of 16 KB too.
+          "$bt/zipalign" -f -P 16 4 "$apk" aligned.apk
           "$bt/apksigner" sign --ks run.keystore --ks-pass pass:android --key-pass pass:android \
             --out dist/Biblioglot-android-arm64-test.apk aligned.apk
           "$bt/apksigner" verify dist/Biblioglot-android-arm64-test.apk
@@ -484,6 +487,16 @@ jobs:
                    lib/$ANDROID_ABI/libbiblioglot_translator.so; do
             grep -q "$f" contents.txt || { echo "missing from the APK: $f"; grep 'lib/' contents.txt | head -n 40; exit 1; }
           done
+          # Memory pages of 16 KB (Google Play's rule): every library's parts are laid out for them.
+          mkdir unpacked && unzip -q dist/Biblioglot-android-arm64-test.apk 'lib/*' -d unpacked
+          small=0
+          for so in unpacked/lib/"$ANDROID_ABI"/*.so; do
+            for align in $("$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -lW "$so" |
+                           awk '$1 == "LOAD" { print $NF }'); do
+              [ $((align)) -ge 16384 ] || { echo "not made for 16 KB pages: $(basename "$so")"; small=1; break; }
+            done
+          done
+          [ "$small" = 0 ]
           "$bt/aapt2" dump badging dist/Biblioglot-android-arm64-test.apk | head -n 3
           ls -l dist
 
