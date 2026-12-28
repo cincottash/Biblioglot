@@ -866,7 +866,7 @@ Page {
                 anchors.top: parent.top
                 anchors.right: parent.right
                 anchors.topMargin: reader.app.safeTop + 4
-                anchors.rightMargin: 4
+                anchors.rightMargin: reader.app.safeRight + 4
                 theme: reader.theme
                 iconName: "close"
                 iconColor: "#ffffff"

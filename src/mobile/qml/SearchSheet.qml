@@ -18,6 +18,9 @@ Drawer {
     // the reader); once open, a swipe up closes it.
     interactive: opened
     topPadding: app ? app.safeTop : 0
+    bottomPadding: 0
+    leftPadding: app ? app.safeLeft : 0    // clear of the camera and of the buttons beside a phone on its side
+    rightPadding: app ? app.safeRight : 0
     width: parent ? parent.width : 400
     // The whole screen, like a page of its own, with Back at the top (the owner's screenshot, 2026-11-29: "there is no
     // back button").
