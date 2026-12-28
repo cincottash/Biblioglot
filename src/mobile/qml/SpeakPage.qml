@@ -18,7 +18,7 @@ Page {
     readonly property bool recording: p.state === "recording"
     readonly property bool wide: width > height   // sideways: the microphone beside the words, not under them
     // Without a key the microphone does nothing: on a small phone with large text it leaves its room to the sentence.
-    readonly property bool noRoomForMic: !wide && (p.missing || "").length > 0 && height < 600 * theme.fontScale
+    readonly property bool noRoomForMic: (p.missing || "").length > 0 && height < (wide ? 380 : 600) * theme.fontScale
     property var meanings: ({})                   // the other side's words whose meaning is shown, by their number
 
     Component.onCompleted: app.openSpeak()
@@ -297,113 +297,138 @@ Page {
                     text: qsTr("Start Over")
                     onClicked: { page.meanings = ({}); page.app.startSpeakOver() }
                 }
+                // Sideways the microphone's side is too low for it.
+                Label {
+                    objectName: "speakRecordingsBeside"
+                    width: parent.width
+                    visible: page.wide
+                    wrapMode: Text.Wrap
+                    text: qsTr("Your recordings go to Google's Gemini to be checked. Biblioglot doesn't keep them.")
+                    font.pixelSize: page.theme.px(12)
+                    color: page.theme.muted
+                }
             }
         }
 
-        // ---- What went wrong, the microphone, and where the recording goes.
-        ColumnLayout {
+        // ---- What went wrong, the microphone, and (upright) where the recording goes. It scrolls when it is taller than
+        // its room: a small phone held sideways, with large text.
+        Flickable {
+            id: side
+            objectName: "speakSide"
             Layout.fillWidth: !page.wide
-            Layout.preferredWidth: page.wide ? 230 : -1
+            Layout.preferredWidth: page.wide ? 262 : -1
             Layout.fillHeight: page.wide
-            Layout.leftMargin: 16
-            Layout.rightMargin: 16
-            Layout.topMargin: 8
-            Layout.bottomMargin: page.wide ? 8 : 16
-            spacing: 8
-            Item { visible: page.wide; Layout.fillHeight: true }
-            Label {
-                objectName: "speakProblem"
-                Layout.fillWidth: true
-                visible: text.length > 0
-                horizontalAlignment: Text.AlignHCenter
-                wrapMode: Text.Wrap
-                text: page.p.missing || page.p.problem || page.app.message
-                font.pixelSize: page.theme.px(14)
-                color: page.theme.fg
-            }
-            Button {
-                objectName: "speakSettings"
-                Layout.alignment: Qt.AlignHCenter
-                visible: (page.p.missing || "").length > 0
-                implicitHeight: 48
-                text: qsTr("Settings")
-                onClicked: page.settingsRequested()
-            }
-            AbstractButton {
-                id: mic
-                objectName: "speakMic"
-                visible: !page.noRoomForMic
-                Layout.alignment: Qt.AlignHCenter
-                implicitWidth: 100
-                implicitHeight: 100
-                enabled: (page.p.missing || "").length === 0
-                focusPolicy: Qt.NoFocus
-                Accessible.name: page.p.button || ""
-                onClicked: page.app.speakButton()
-                background: Item {
-                    // Around the button while it listens: as loud as the voice.
-                    Rectangle {
-                        anchors.centerIn: parent
-                        visible: page.recording
-                        width: 82 + 18 * Math.min(1, page.app.speakLevel)
-                        height: width
-                        radius: width / 2
-                        color: page.theme.accent
-                        opacity: 0.28
+            Layout.preferredHeight: page.wide ? -1 : sideColumn.implicitHeight + 24
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            contentWidth: width
+            contentHeight: Math.max(height, sideColumn.implicitHeight + 24)
+            interactive: contentHeight > height
+
+            ColumnLayout {
+                id: sideColumn
+                x: 16
+                y: 8
+                width: side.width - 32
+                height: page.wide ? side.contentHeight - 16 : implicitHeight
+                spacing: 8
+                Item { visible: page.wide; Layout.fillHeight: true }
+                Label {
+                    objectName: "speakProblem"
+                    Layout.fillWidth: true
+                    visible: text.length > 0
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.Wrap
+                    text: page.p.missing || page.p.problem || page.app.message
+                    font.pixelSize: page.theme.px(14)
+                    color: page.theme.fg
+                }
+                Button {
+                    objectName: "speakSettings"
+                    Layout.alignment: Qt.AlignHCenter
+                    visible: (page.p.missing || "").length > 0
+                    implicitHeight: 48
+                    text: qsTr("Settings")
+                    onClicked: page.settingsRequested()
+                }
+                AbstractButton {
+                    id: mic
+                    objectName: "speakMic"
+                    visible: !page.noRoomForMic
+                    Layout.alignment: Qt.AlignHCenter
+                    implicitWidth: 100
+                    implicitHeight: 100
+                    enabled: (page.p.missing || "").length === 0
+                    focusPolicy: Qt.NoFocus
+                    Accessible.name: page.p.button || ""
+                    onClicked: page.app.speakButton()
+                    background: Item {
+                        // Around the button while it listens: as loud as the voice.
+                        Rectangle {
+                            anchors.centerIn: parent
+                            visible: page.recording
+                            width: 82 + 18 * Math.min(1, page.app.speakLevel)
+                            height: width
+                            radius: width / 2
+                            color: page.theme.accent
+                            opacity: 0.28
+                        }
+                        Rectangle {
+                            anchors.centerIn: parent
+                            width: 76
+                            height: 76
+                            radius: 38
+                            color: !mic.enabled ? page.theme.line : mic.pressed ? Qt.darker(page.theme.accent, 1.12) : page.theme.accent
+                        }
                     }
-                    Rectangle {
-                        anchors.centerIn: parent
-                        width: 76
-                        height: 76
-                        radius: 38
-                        color: !mic.enabled ? page.theme.line : mic.pressed ? Qt.darker(page.theme.accent, 1.12) : page.theme.accent
+                    contentItem: Item {
+                        Icon {
+                            anchors.centerIn: parent
+                            visible: page.p.state === "ready"
+                            name: "mic"
+                            scale: 1.4
+                            color: mic.enabled ? page.theme.accentText : page.theme.muted
+                        }
+                        Rectangle {
+                            anchors.centerIn: parent
+                            visible: page.recording
+                            width: 24
+                            height: 24
+                            radius: 5
+                            color: page.theme.accentText
+                        }
+                        BusyIndicator {
+                            anchors.centerIn: parent
+                            visible: page.p.state === "asking"
+                            running: visible
+                            width: 44
+                            height: 44
+                            palette.dark: page.theme.accentText
+                        }
                     }
                 }
-                contentItem: Item {
-                    Icon {
-                        anchors.centerIn: parent
-                        visible: page.p.state === "ready"
-                        name: "mic"
-                        scale: 1.4
-                        color: mic.enabled ? page.theme.accentText : page.theme.muted
-                    }
-                    Rectangle {
-                        anchors.centerIn: parent
-                        visible: page.recording
-                        width: 24
-                        height: 24
-                        radius: 5
-                        color: page.theme.accentText
-                    }
-                    BusyIndicator {
-                        anchors.centerIn: parent
-                        visible: page.p.state === "asking"
-                        running: visible
-                        width: 44
-                        height: 44
-                        palette.dark: page.theme.accentText
-                    }
+                Label {
+                    objectName: "speakMicText"
+                    visible: mic.visible
+                    Layout.fillWidth: true
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.Wrap
+                    text: page.p.button || ""
+                    font.pixelSize: page.theme.px(14)
+                    color: page.theme.muted
                 }
+                Label {
+                    objectName: "speakRecordings"
+                    visible: !page.wide
+                    Layout.fillWidth: true
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.Wrap
+                    text: qsTr("Your recordings go to Google's Gemini to be checked. Biblioglot doesn't keep them.")
+                    font.pixelSize: page.theme.px(12)
+                    color: page.theme.muted
+                }
+                Item { visible: page.wide; Layout.fillHeight: true }
             }
-            Label {
-                objectName: "speakMicText"
-                visible: mic.visible
-                Layout.fillWidth: true
-                horizontalAlignment: Text.AlignHCenter
-                wrapMode: Text.Wrap
-                text: page.p.button || ""
-                font.pixelSize: page.theme.px(14)
-                color: page.theme.muted
-            }
-            Label {
-                Layout.fillWidth: true
-                horizontalAlignment: Text.AlignHCenter
-                wrapMode: Text.Wrap
-                text: qsTr("Your recordings go to Google's Gemini to be checked. Biblioglot doesn't keep them.")
-                font.pixelSize: page.theme.px(12)
-                color: page.theme.muted
-            }
-            Item { visible: page.wide; Layout.fillHeight: true }
         }
     }
 }
