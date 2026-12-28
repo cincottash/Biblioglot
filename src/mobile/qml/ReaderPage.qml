@@ -930,9 +930,10 @@ Page {
         z: 10
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.bottom: parent.bottom
+        // Above the Back button and the menu's bottom row, not over them.
+        anchors.bottom: backChip.visible ? backChip.top : reader.chrome ? bottomBar.top : footer.top
         anchors.margins: 16
-        anchors.bottomMargin: footer.height + 16
+        anchors.bottomMargin: backChip.visible || reader.chrome ? 8 : 16
         height: Math.max(toastText.implicitHeight + 24, toastUndo.visible ? toastUndo.height + 8 : 0)
         radius: 8
         color: reader.theme.pop
