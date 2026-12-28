@@ -1,5 +1,6 @@
 // A line icon drawn from an SVG path on a 24×24 grid (the desktop app's icon shapes), in any color and size.
 import QtQuick
+import FreeReaderMobile
 
 Item {
     id: icon
