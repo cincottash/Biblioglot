@@ -2105,6 +2105,10 @@ Page {
                 width: list.width
                 height: filterBlock.height + 1
             }
+            // A header that grows does so upwards: a list at its top goes along (as in the library).
+            property bool atTop: true
+            onContentYChanged: atTop = contentY <= originY + 1
+            onOriginYChanged: if (atTop && !moving) Qt.callLater(list.positionViewAtBeginning)
             model: words.app ? words.app.words : []
             delegate: Item {
                 id: entry
