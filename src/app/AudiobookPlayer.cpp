@@ -40,7 +40,10 @@ public:
             if (m_from < 0 && onMoved) onMoved();
         });
         connect(&m_player, &QMediaPlayer::errorOccurred, this, [this](QMediaPlayer::Error e, const QString& what) {
-            if (e != QMediaPlayer::NoError && onError) onError(what);
+            if (e == QMediaPlayer::NoError || !onError) return;
+            // Windows has no player for Ogg files, for example.
+            const QString kind = QFileInfo(m_player.source().toLocalFile()).suffix().toUpper();
+            onError(e == QMediaPlayer::FormatError && !kind.isEmpty() ? AudiobookPlayer::tr("This computer can't play %1 files.").arg(kind) : what);
         });
     }
     void load(const QString& file, qint64 fromMs) override

@@ -1,5 +1,6 @@
 #include "AppData.h"
 #include "Appearance.h"
+#include "AudiobookPlayer.h"
 #include "InterfaceLanguage.h"
 #include "Commands.h"
 #include "LibraryView.h"
@@ -141,6 +142,35 @@ static int checkSpeech(const QString& out)
     ts << "Speech engines: none (built without Qt TextToSpeech)\n";
     return 3;
 #endif
+}
+
+// --check-sound: plays a moment of a sound file at volume 0, as an audiobook is played, and writes its length and how far
+// it came to a file; for checking (also in CI) that a build can play audiobooks.
+static int checkSound(const QString& sound, const QString& out)
+{
+    QFile f(out);
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Text)) {
+        fprintf(stderr, "Can't write %s\n", qPrintable(out));
+        return 2;
+    }
+    QTextStream ts(&f);
+    ts.setEncoding(QStringConverter::Utf8);
+    std::unique_ptr<AudiobookPlayer::Engine> engine(AudiobookPlayer::systemEngine(nullptr));
+    if (!engine) {
+        ts << "Sound: none (built without Qt Multimedia)\n";
+        return 3;
+    }
+    qint64 length = 0;
+    QString error;
+    engine->onLength = [&](qint64 ms) { length = ms; };
+    engine->onError = [&](const QString& what) { error = what; };
+    engine->setVolume(0);
+    engine->load(QFileInfo(sound).absoluteFilePath(), 0);
+    engine->play();
+    const bool played = waitFor([&] { return (length > 0 && engine->position() >= 500) || !error.isEmpty(); }, 15000) && error.isEmpty();
+    ts << "Sound: " << (played ? "plays" : "does not play") << ", length " << length << " ms, came to " << engine->position() << " ms"
+       << (error.isEmpty() ? QString() : QStringLiteral(" (error: ") + error + QLatin1Char(')')) << "\n";
+    return played ? 0 : 3;
 }
 
 // --screenshot: renders the window off-screen to a PNG and exits. Never shows a dialog or a window: problems are
@@ -292,12 +322,14 @@ int main(int argc, char* argv[])
     cli.addOption({QStringLiteral("practice"), QStringLiteral("With --screenshot: show the practice workspace beside the page (or Practice, in the library).")});
     cli.addOption({QStringLiteral("font"), QStringLiteral("With --screenshot: use this font for the text."), QStringLiteral("family")});
     cli.addOption({QStringLiteral("language"), QStringLiteral("With --screenshot: the app in this language (en or es)."), QStringLiteral("code")});
+    cli.addOption({QStringLiteral("check-sound"), QStringLiteral("Play a moment of the given sound file at volume 0, write the result to this file and exit."), QStringLiteral("file")});
     cli.addOption({QStringLiteral("check-speech"), QStringLiteral("Write the speech engines, languages and voices to this file and exit."), QStringLiteral("file")});
     cli.addOption({QStringLiteral("check-translation"), QStringLiteral("Look up one word with Gemini (the saved key), write the answer to this file and exit."), QStringLiteral("file")});
     cli.process(app);
 
     if (cli.isSet(QStringLiteral("check-translation"))) return checkTranslation(cli.value(QStringLiteral("check-translation")));
     if (cli.isSet(QStringLiteral("check-speech"))) return checkSpeech(cli.value(QStringLiteral("check-speech")));
+    if (cli.isSet(QStringLiteral("check-sound"))) return checkSound(cli.positionalArguments().value(0), cli.value(QStringLiteral("check-sound")));
     if (cli.isSet(QStringLiteral("screenshot"))) return screenshot(cli, cli.value(QStringLiteral("screenshot")));
 
     startupTrace("normal start");

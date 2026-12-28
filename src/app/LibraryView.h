@@ -96,7 +96,9 @@ public:
     void setAudiobookPage(QWidget* page);
     void showAudiobook(bool on);
     bool showsAudiobook() const;
-    void audiobookHeard();                           // its place was kept: the lists say so at the next look
+    // Its place was kept: the audiobooks on the screen show it, and the counts on the left when it `changedList`
+    // (begun: Listening; heard to the end: Finished).
+    void audiobookHeard(bool changedList);
     void newCollection();
     bool isImporting() const;
 

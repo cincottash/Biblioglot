@@ -105,6 +105,12 @@ AudiobookControls::AudiobookControls(AudiobookPlayer* player, QWidget* parent) :
     });
 }
 
+void AudiobookControls::showEvent(QShowEvent* e)
+{
+    QWidget::showEvent(e);
+    showTime();
+}
+
 void AudiobookControls::setBook(const QString& title, const QString& author)
 {
     m_title = title;
@@ -648,6 +654,7 @@ PlayerBar::PlayerBar(AudiobookPlayer* player, QWidget* parent) : AudiobookContro
     middle->addWidget(m_line);
     auto* times = new QHBoxLayout;
     m_at = new QLabel;
+    m_at->setProperty("testId", "playerAt");
     m_length = new QLabel;
     for (QLabel* t : {m_at, m_length}) t->setObjectName(QStringLiteral("Muted"));
     times->addWidget(m_at);

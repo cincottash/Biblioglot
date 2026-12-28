@@ -56,8 +56,9 @@ under **Audiobooks** on the left, apart from the books, and stay on this compute
 - **The place** is kept, so it goes on where it stopped. **Listening** and **Finished** list the ones begun and heard to the end.
 - Keys on the page: <kbd>Space</kbd> plays and pauses, <kbd>←</kbd> and <kbd>→</kbd> skip, <kbd>Page Up</kbd> and
   <kbd>Page Down</kbd> change the chapter. The keyboard's Play/Pause key works everywhere in the app.
-- **Files:** MP3, M4B, M4A, AAC, OGG, OPUS, SPX, FLAC, WAV. Chapter names and the cover come from the files when they have them. A
-  folder with the same book in several formats plays the best one.
+- **Files:** MP3, M4B, M4A, AAC, FLAC and WAV, and on Linux also OGG, OPUS and SPX. Chapter names and the cover come from the
+  files when they have them. A folder with the same book in several formats plays the one that works everywhere. (On Windows a
+  FLAC file always plays at normal speed.)
 
 ## Finding and arranging them
 

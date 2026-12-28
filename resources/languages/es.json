@@ -2169,6 +2169,7 @@
  "This Computer Only": "Solo en este ordenador",
  "This build can't play sound.": "Esta versión no puede reproducir sonido.",
  "This file can't be played.": "Este archivo no se puede reproducir.",
+ "This computer can't play %1 files.": "Este ordenador no puede reproducir archivos %1.",
  "This mark means the book is on this computer only.": "Esta marca indica que el libro está solo en este ordenador.",
  "Uploads %1 to Google Drive. Asks once more before anything is sent.": "Sube %1 a Google Drive. Pregunta otra vez antes de enviar nada.",
  "Uploads them to Google Drive. Asks once more before anything is sent.": "Los sube a Google Drive. Pregunta otra vez antes de enviar nada.",

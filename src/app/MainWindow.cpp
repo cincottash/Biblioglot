@@ -1282,8 +1282,16 @@ void MainWindow::openAudiobook(const QString& path, const QString& title, const 
     }
     if (m_audio->path() != path || !m_audio->isOpen()) {
         m_audio->close();   // the place in the one before is kept
+        AudiobookPlayer::Saved saved;
+        int list = 0;   // on the left: none, Listening, Finished
+        if (m_library)
+            if (const core::AudioPlace a = m_library->audioPlace(path); !a.path.isEmpty()) {
+                saved = {a.file, a.ms, a.progress, a.speed, a.finished};
+                list = a.finished ? 2 : 1;
+            }
         // What is written outlives the window: the library, not this.
-        m_audio->keep = [library = m_library, title, author](const QString& p, const AudiobookPlayer::Saved& s) {
+        m_audio->keep = [library = m_library, view = QPointer<LibraryView>(m_start), player = m_audio, title, author,
+                         list](const QString& p, const AudiobookPlayer::Saved& s) mutable {
             if (!library) return;
             core::AudioPlace a;
             a.path = p;
@@ -1295,10 +1303,10 @@ void MainWindow::openAudiobook(const QString& path, const QString& title, const 
             a.speed = s.speed;
             a.finished = s.finished;
             library->saveAudioPlace(a);
+            const int now = s.finished ? 2 : 1;
+            const bool changed = std::exchange(list, now) != now;
+            if (view && (changed || !player->isPlaying())) view->audiobookHeard(changed);
         };
-        AudiobookPlayer::Saved saved;
-        if (m_library)
-            if (const core::AudioPlace a = m_library->audioPlace(path); !a.path.isEmpty()) saved = {a.file, a.ms, a.progress, a.speed, a.finished};
         m_audioPage->setBook(title, author);
         m_playerBar->setBook(title, author);
         m_audio->open(path, saved, false);

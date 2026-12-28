@@ -58,6 +58,7 @@ public:
 protected:
     virtual void showAll() = 0;                  // the book, the chapter, playing or not
     virtual void showTime() = 0;
+    void showEvent(QShowEvent* e) override;      // the time isn't drawn while hidden
     QToolButton* button(const char* icon, const QString& tip, const char* testId, int iconSize);
     QToolButton* skipButton(bool back, const char* testId);
     QToolButton* playButton(int side);

@@ -2668,7 +2668,7 @@ void LibraryView::showAudiobook(bool on)
     }
 }
 
-void LibraryView::audiobookHeard()
+void LibraryView::audiobookHeard(bool changedList)
 {
-    if (!showsAudiobook() && m_filter.startsWith(QLatin1String("audio:"))) refreshSoon();
+    if (changedList || (!showsAudiobook() && m_filter.startsWith(QLatin1String("audio:")))) refreshSoon();
 }
