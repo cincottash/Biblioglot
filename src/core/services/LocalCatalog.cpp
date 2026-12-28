@@ -220,9 +220,11 @@ bool LocalCatalog::open(const QString& databaseFile, QString* error)
                                 "kind INTEGER NOT NULL, path TEXT NOT NULL, title TEXT NOT NULL, author TEXT NOT NULL, language TEXT NOT NULL, "
                                 "number INTEGER NOT NULL, size INTEGER NOT NULL, modified INTEGER NOT NULL, files INTEGER NOT NULL, "
                                 "search TEXT NOT NULL, title_key TEXT NOT NULL, author_key TEXT NOT NULL, UNIQUE(folder_id, path))",
-                                "CREATE INDEX items_title ON items(title_key)",
-                                "CREATE INDEX items_author ON items(author_key, title_key)",
-                                "CREATE INDEX items_newest ON items(number, modified)",
+                                // Each order holds what find() asks about too, so a search reads only the index: with
+                                // 78,000 books that is quick enough for every letter typed.
+                                "CREATE INDEX items_title ON items(title_key, kind, language, search)",
+                                "CREATE INDEX items_author ON items(author_key, title_key, kind, language, search)",
+                                "CREATE INDEX items_newest ON items(number, modified, kind, language, search)",
                                 "CREATE INDEX items_folder ON items(folder_id, kind)",
                                 "CREATE INDEX items_language ON items(kind, language)"})
             if (!q.exec(QString::fromLatin1(sql))) {
@@ -310,6 +312,11 @@ CatalogScan LocalCatalog::look(const QString& databaseFile, qint64 folderId, con
     };
     if (!c.isOpen()) return fail(db.lastError().text());
     QSqlQuery q(db);
+    // Tens of thousands of new items land all over the indexes: with room for them in memory (64 MB) and the file itself
+    // brought up to date rarely, a page is written once or twice instead of with nearly every batch.
+    q.exec(QStringLiteral("PRAGMA cache_size=-65536"));
+    q.exec(QStringLiteral("PRAGMA wal_autocheckpoint=32768"));
+    q.finish();
     q.prepare(QStringLiteral("SELECT path, list_stamp FROM folders WHERE id=?"));
     q.addBindValue(folderId);
     if (!q.exec() || !q.next()) {
@@ -514,6 +521,10 @@ CatalogScan LocalCatalog::look(const QString& databaseFile, qint64 folderId, con
         d.exec(QStringLiteral("PRAGMA optimize"));
     }
     if (!db.commit()) return fail(db.lastError().text());
+    if (r.added + r.changed + r.removed > 0) {
+        q.exec(QStringLiteral("PRAGMA wal_checkpoint(TRUNCATE)"));   // the file up to date, and its journal small again
+        q.finish();
+    }
     return r;
 }
 
@@ -539,10 +550,14 @@ QList<qint64> LocalCatalog::find(const CatalogQuery& query) const
     const QString order = query.sort == CatalogQuery::Author   ? QStringLiteral("author_key%1, title_key%1").arg(down)
                           : query.sort == CatalogQuery::Newest ? QStringLiteral("number%1, modified%1").arg(up)
                                                                : QStringLiteral("title_key%1").arg(down);
+    // Always along the index in the order asked for: nothing is sorted, and no item's own row is read.
+    const QString index = query.sort == CatalogQuery::Author   ? QStringLiteral("items_author")
+                          : query.sort == CatalogQuery::Newest ? QStringLiteral("items_newest")
+                                                               : QStringLiteral("items_title");
     QSqlQuery q(QSqlDatabase::database(m_connection));
     q.setForwardOnly(true);
-    q.prepare(QStringLiteral("SELECT id FROM items ") + (where.isEmpty() ? QString() : QStringLiteral("WHERE ") + where.join(QStringLiteral(" AND "))) +
-              QStringLiteral(" ORDER BY ") + order);
+    q.prepare(QStringLiteral("SELECT id FROM items INDEXED BY %1 ").arg(index) +
+              (where.isEmpty() ? QString() : QStringLiteral("WHERE ") + where.join(QStringLiteral(" AND "))) + QStringLiteral(" ORDER BY ") + order);
     for (const QVariant& v : std::as_const(values)) q.addBindValue(v);
     if (!q.exec()) return out;
     while (q.next()) out << q.value(0).toLongLong();

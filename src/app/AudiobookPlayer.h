@@ -49,7 +49,8 @@ public:
     // Reads the book's files in the background, then stands at the place it was left at (`saved`), paused, or plays.
     void open(const QString& folderOrFile, const Saved& saved, bool playAtOnce);
     void close();
-    // Asked to keep the place: every ten seconds of listening, at each pause and jump, and at the end.
+    // Asked to keep the place: every ten seconds of listening, at each pause and jump, at the end, when it is closed and
+    // when the player is destroyed (what it writes to has to outlive the player).
     std::function<void(const QString& path, const Saved&)> keep;
 
     bool isOpening() const { return m_opening; }

@@ -288,8 +288,9 @@ void AudiobookPlayer::onTick()
     if (m_sleepLeft > 0) {
         m_sleepLeft -= passed;
         if (m_sleepLeft <= 0) {
-            stayAwake();
-            pause();
+            m_sleepLeft = 0;
+            pause();   // first: the full volume must not be heard
+            m_engine->setVolume(m_volume);
             return;
         }
         if (m_sleepLeft < kFadeMs) m_engine->setVolume(m_volume * double(m_sleepLeft) / kFadeMs);
