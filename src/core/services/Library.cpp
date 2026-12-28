@@ -381,6 +381,11 @@ bool Library::open(const QString& databaseFile, QString* error)
                 if (error) *error = q.lastError().text();
                 return false;
             }
+        // Audiobooks (the owner's request, 2026-12-28): where each was left, by its folder or file. This device only.
+        if (!run("CREATE TABLE IF NOT EXISTS audio_places (path TEXT PRIMARY KEY, title TEXT NOT NULL DEFAULT '', author TEXT NOT NULL DEFAULT '',"
+                 " file TEXT NOT NULL DEFAULT '', ms INTEGER NOT NULL DEFAULT 0, progress REAL NOT NULL DEFAULT 0, speed INTEGER NOT NULL DEFAULT 100,"
+                 " finished INTEGER NOT NULL DEFAULT 0, heard TEXT NOT NULL DEFAULT '')"))
+            return false;
     }
     if (version < kSchemaVersion) {
         q.exec(QStringLiteral("PRAGMA user_version=%1").arg(kSchemaVersion));
@@ -580,6 +585,76 @@ bool Library::setLocalOnly(int bookId, bool on)
                  : QStringLiteral("UPDATE books SET local_only=0, content_hash=local_hash, local_hash='' WHERE id=? AND local_only<>0"));
     q.addBindValue(bookId);
     return q.exec() && q.numRowsAffected() == 1;
+}
+
+namespace {
+AudioPlace readAudioPlace(const QSqlQuery& q)
+{
+    AudioPlace a;
+    a.path = q.value(0).toString();
+    a.title = q.value(1).toString();
+    a.author = q.value(2).toString();
+    a.file = q.value(3).toString();
+    a.ms = q.value(4).toLongLong();
+    a.progress = q.value(5).toDouble();
+    a.speed = q.value(6).toInt();
+    a.finished = q.value(7).toInt() != 0;
+    a.heard = QDateTime::fromString(q.value(8).toString(), Qt::ISODateWithMs);
+    return a;
+}
+constexpr const char* kAudioColumns = "SELECT path, title, author, file, ms, progress, speed, finished, heard FROM audio_places ";
+}  // namespace
+
+AudioPlace Library::audioPlace(const QString& path) const
+{
+    if (!m_open) return {};
+    QSqlQuery q(QSqlDatabase::database(m_connection));
+    q.prepare(QString::fromLatin1(kAudioColumns) + QStringLiteral("WHERE path=?"));
+    q.addBindValue(canonicalPath(path));
+    return q.exec() && q.next() ? readAudioPlace(q) : AudioPlace();
+}
+
+bool Library::saveAudioPlace(const AudioPlace& a)
+{
+    if (!m_open || a.path.isEmpty()) return false;
+    QSqlQuery q(QSqlDatabase::database(m_connection));
+    // Without a title or an author: the ones known stay.
+    q.prepare(QStringLiteral("INSERT INTO audio_places (path, title, author, file, ms, progress, speed, finished, heard) VALUES (?,?,?,?,?,?,?,?,?) "
+                             "ON CONFLICT(path) DO UPDATE SET title=CASE WHEN excluded.title<>'' THEN excluded.title ELSE title END, "
+                             "author=CASE WHEN excluded.author<>'' THEN excluded.author ELSE author END, file=excluded.file, ms=excluded.ms, "
+                             "progress=excluded.progress, speed=excluded.speed, finished=excluded.finished, heard=excluded.heard"));
+    auto text = [](const QString& s) { return s.isNull() ? QStringLiteral("") : s; };   // null would be NULL
+    q.addBindValue(canonicalPath(a.path));
+    q.addBindValue(text(a.title));
+    q.addBindValue(text(a.author));
+    q.addBindValue(text(a.file));
+    q.addBindValue(a.ms);
+    q.addBindValue(a.progress);
+    q.addBindValue(a.speed);
+    q.addBindValue(a.finished ? 1 : 0);
+    q.addBindValue((a.heard.isValid() ? a.heard : QDateTime::currentDateTimeUtc()).toUTC().toString(Qt::ISODateWithMs));
+    return q.exec();
+}
+
+QList<AudioPlace> Library::audioPlaces(int limit) const
+{
+    QList<AudioPlace> out;
+    if (!m_open) return out;
+    QSqlQuery q(QSqlDatabase::database(m_connection));
+    q.prepare(QString::fromLatin1(kAudioColumns) + QStringLiteral("ORDER BY heard DESC, path LIMIT ?"));
+    q.addBindValue(limit);
+    if (q.exec())
+        while (q.next()) out << readAudioPlace(q);
+    return out;
+}
+
+void Library::removeAudioPlace(const QString& path)
+{
+    if (!m_open) return;
+    QSqlQuery q(QSqlDatabase::database(m_connection));
+    q.prepare(QStringLiteral("DELETE FROM audio_places WHERE path=?"));
+    q.addBindValue(canonicalPath(path));
+    q.exec();
 }
 
 QSet<QString> Library::bookPaths() const

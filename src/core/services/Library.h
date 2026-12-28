@@ -60,6 +60,19 @@ struct SavedPosition {
     QString screenCfi;
 };
 
+// Where an audiobook was left (app/AudiobookPlayer), by its folder or file. Audiobooks aren't rows of the books: the folders'
+// list (LocalCatalog) has them, and this is what is remembered of the ones listened to. Kept on this device.
+struct AudioPlace {
+    QString path;
+    QString title, author;
+    QString file;              // the part's file name
+    qint64 ms = 0;             // in it
+    double progress = 0;       // 0..1, of the whole book
+    int speed = 100;           // percent
+    bool finished = false;
+    QDateTime heard;           // invalid: never (saving: now)
+};
+
 class Library {
 public:
     ~Library();
@@ -87,6 +100,12 @@ public:
     bool isInLocalFolder(const QString& path) const;
     bool isLocalOnly(int bookId) const;
     bool setLocalOnly(int bookId, bool on);        // false: no such book, or nothing to change
+
+    // Audiobooks listened to.
+    AudioPlace audioPlace(const QString& path) const;      // never heard: an empty path
+    bool saveAudioPlace(const AudioPlace& a);
+    QList<AudioPlace> audioPlaces(int limit = 20) const;   // the last heard first
+    void removeAudioPlace(const QString& path);
 
     // The books in the library. A book another device has and this one doesn't (Sync: its file isn't here yet,
     // its path "sync:<fingerprint>.<ext>") only with `withElsewhere`.
