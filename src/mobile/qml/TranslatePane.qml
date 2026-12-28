@@ -122,7 +122,7 @@ Item {
                     anchors.margins: 6
                     placeholderText: qsTr("Type or Paste Text")
                     wrapMode: TextEdit.Wrap
-                    font.pixelSize: 18
+                    font.pixelSize: pane.theme.px(18)
                     color: pane.theme.fg
                     placeholderTextColor: pane.theme.muted
                     background: Item {}
@@ -152,7 +152,7 @@ Item {
                     Item { Layout.fillWidth: true }
                     Label {
                         text: input.text.length + " / 4000"
-                        font.pixelSize: 11
+                        font.pixelSize: pane.theme.px(11)
                         color: pane.theme.muted
                     }
                     IconButton {
@@ -184,7 +184,7 @@ Item {
                         objectName: "translateOutput"
                         Layout.fillWidth: true
                         wrapMode: Text.Wrap
-                        font.pixelSize: 18
+                        font.pixelSize: pane.theme.px(18)
                         text: pane.t.loading === true ? qsTr("Translating…")
                               : (pane.t.translation || "").length > 0 ? pane.t.translation
                               : (pane.t.nothing || "").length > 0 ? qsTr("No translation.")
@@ -207,7 +207,7 @@ Item {
                         objectName: "translateSource"
                         visible: (pane.t.source || "").length > 0 && pane.t.loading !== true
                         text: pane.t.source || ""
-                        font.pixelSize: 11
+                        font.pixelSize: pane.theme.px(11)
                         color: pane.theme.muted
                     }
                     // No answer, and the offline translator's model for these two languages isn't here yet: a download

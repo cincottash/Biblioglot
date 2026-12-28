@@ -59,7 +59,7 @@ void StatChartItem::paint(QPainter* p)
 {
     const core::stats::ChartColors colors{m_fg, m_muted, m_line, m_accent, m_behind, m_dark};
     m_marks = core::stats::paintCard(*p, QRectF(0, 0, width(), height()).adjusted(0, 0, -1, -1), m_card, m_style, colors, QGuiApplication::font(),
-                                     m_large, m_hover);
+                                     m_large, m_hover, m_textScale);
     m_marksStale = false;
 }
 

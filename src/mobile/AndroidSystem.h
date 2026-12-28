@@ -15,6 +15,8 @@ namespace android_system {
 void requestSystemBarInsets(QObject* context, std::function<void(QMargins)> done);
 // Dark icons on a light theme (`light`), light icons on a dark one.
 void setLightSystemBars(bool light);
+// The font size chosen in Android's settings: 1 is the usual one, 1.3 is 30 percent larger. 1 off Android.
+double fontScale();
 // Android's share sheet with this text (email, Drive, Keep, messages…); false off Android (nothing is shown).
 bool shareText(const QString& chooserTitle, const QString& subject, const QString& text, const QString& mimeType);
 

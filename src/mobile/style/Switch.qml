@@ -4,6 +4,18 @@ import QtQuick.Controls.Basic as B
 
 B.Switch {
     id: control
+    // Long words wrap (Qt's own end in "…": a large font size, a small phone).
+    contentItem: Text {
+        leftPadding: control.indicator && !control.mirrored ? control.indicator.width + control.spacing : 0
+        rightPadding: control.indicator && control.mirrored ? control.indicator.width + control.spacing : 0
+        text: control.text
+        textFormat: Text.PlainText
+        font: control.font
+        color: control.palette.windowText
+        opacity: control.enabled ? 1 : 0.5
+        wrapMode: Text.Wrap
+        verticalAlignment: Text.AlignVCenter
+    }
     indicator: Rectangle {
         implicitWidth: 46
         implicitHeight: 28

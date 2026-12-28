@@ -215,7 +215,7 @@ Drawer {
                                 text: (entry.modelData.page ? qsTr("Page %1").arg(entry.modelData.page) : "") + (entry.modelData.chapter ? " · " + entry.modelData.chapter : "")
                                 wrapMode: Text.Wrap
                                 maximumLineCount: 2
-                                font.pixelSize: 12
+                                font.pixelSize: nav.theme.px(12)
                                 color: nav.theme.muted
                             }
                         }

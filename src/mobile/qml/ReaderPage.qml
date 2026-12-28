@@ -389,7 +389,7 @@ Page {
                 Label {
                     Layout.fillWidth: true
                     text: (alongsidePanel.data_.title || "").toUpperCase()
-                    font.pixelSize: 12
+                    font.pixelSize: reader.theme.px(12)
                     font.weight: Font.DemiBold
                     font.letterSpacing: 1
                     color: reader.theme.muted
@@ -446,11 +446,14 @@ Page {
         }
         // "Page 7 of 1,180 · 6 min left in chapter": a tap on it switches to the pages left (and back).
         Label {
+            id: footerText
             objectName: "footerText"
             anchors.centerIn: parent
             anchors.horizontalCenterOffset: -reader.panelRoom / 2   // under the page, beside a word's panel
             text: reader.app.pageText + (reader.app.chapterLeft.length > 0 ? "   ·   " + reader.app.chapterLeft : "")
-            font.pixelSize: 12
+            readonly property real room: footer.width - reader.panelRoom - 16
+            TextMetrics { id: footerWords; font.family: footerText.font.family; font.pixelSize: reader.theme.px(12); text: footerText.text }
+            font.pixelSize: Math.max(9, Math.floor(reader.theme.px(12) * Math.min(1, room / Math.max(1, footerWords.advanceWidth))))
             color: reader.theme.muted
             MouseArea {
                 anchors.fill: parent
@@ -506,7 +509,7 @@ Page {
                 text: "Aa"
                 theme: reader.theme
                 textColor: reader.theme.fg
-                font.pixelSize: 18
+                font.pixelSize: reader.theme.px(18)
                 font.family: reader.theme.serif
                 onClicked: look.opened ? look.close() : look.open()
             }

@@ -760,7 +760,13 @@ bool MobileApp::backAtStart()
     }
     m_backArmed.start();
     haptic(QStringLiteral("light"));
-    setMessage(tr("Press Back again to close"));
+    const QString said = tr("Press Back again to close");
+    setMessage(said);
+    // Gone when a second press no longer closes: Settings, opened later, showed it among its own messages (found on the
+    // emulator, 2026-12-28).
+    QTimer::singleShot(2000, this, [this, said] {
+        if (m_message == said && (!m_backArmed.isValid() || m_backArmed.elapsed() >= 1900)) setMessage({});
+    });
     return false;
 }
 
@@ -967,6 +973,15 @@ void MobileApp::updateInsets()
         m_insets = m;
         emit insetsChanged();
     });
+}
+
+void MobileApp::setFontScale(double scale)
+{
+    // Android goes up to 2: at that size the screens' rows of buttons have no room left on a small phone.
+    scale = scale > 0 ? qBound(0.85, scale, 1.6) : 1;
+    if (qFuzzyCompare(scale, m_fontScale)) return;
+    m_fontScale = scale;
+    emit fontScaleChanged();
 }
 
 QString MobileApp::dictionaryFile(const QString& key) const
@@ -2061,6 +2076,7 @@ void MobileApp::flushReading()
 
 void MobileApp::setAppActive(bool active)
 {
+    if (active) setFontScale(android_system::fontScale());   // changed in Android's settings meanwhile
     m_speak->setAway(!active);   // the microphone doesn't go on listening, nor Speak go on talking, behind another app
     // The phone shows another app, or its screen goes off: the time so far counts, then nothing until it is back.
     if (!active) {

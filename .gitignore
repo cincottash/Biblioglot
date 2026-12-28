@@ -19,7 +19,8 @@ android/build/
 CLAUDE.md
 docs/*
 HANDOFF.md
-# ...except the website (GitHub Pages serves the docs folder)
+# ...except the README's guide, and the website (GitHub Pages serves the docs folder)
+!docs/guide/
 !docs/index.html
 !docs/privacy.html
 !docs/terms.html

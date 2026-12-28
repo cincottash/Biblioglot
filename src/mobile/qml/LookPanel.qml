@@ -18,6 +18,8 @@ Popup {
 
     component Caption: Label {
         Layout.topMargin: 6
+        Layout.fillWidth: true
+        wrapMode: Text.Wrap
         font.pixelSize: panel.theme.small
         color: panel.theme.muted
     }
@@ -43,7 +45,7 @@ Popup {
             width: flick.width - 32
             spacing: 8
 
-            Label { text: qsTr("TEXT & LAYOUT"); font.pixelSize: 12; font.weight: Font.DemiBold; font.letterSpacing: 1; color: panel.theme.muted }
+            Label { Layout.fillWidth: true; wrapMode: Text.Wrap; text: qsTr("TEXT & LAYOUT"); font.pixelSize: panel.theme.px(12); font.weight: Font.DemiBold; font.letterSpacing: 1; color: panel.theme.muted }
             // Apply To: all books, the book's language, this book.
             Caption { text: qsTr("Apply To") }
             RowLayout {
@@ -64,7 +66,7 @@ Popup {
                 objectName: "scopeNote"
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
-                font.pixelSize: 12
+                font.pixelSize: panel.theme.px(12)
                 color: panel.theme.muted
                 text: panel.look.scope === "book" ? qsTr("Changes apply to this book only.")
                       : panel.look.scope === "language" ? qsTr("Changes apply to %1 only.").arg(qsTr("%1 Books").arg(panel.look.languageName))
@@ -104,9 +106,9 @@ Popup {
             Caption { text: qsTr("Margins") }
             RowLayout {
                 Layout.fillWidth: true
-                Button { text: qsTr("Narrower"); onClicked: panel.app.margins = panel.app.margins - 8 }
+                Button { Layout.fillWidth: true; Layout.maximumWidth: implicitWidth; text: qsTr("Narrower"); onClicked: panel.app.margins = panel.app.margins - 8 }
                 Label { Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter; text: panel.app.margins + " px"; color: panel.theme.fg }
-                Button { text: qsTr("Wider"); onClicked: panel.app.margins = panel.app.margins + 8 }
+                Button { Layout.fillWidth: true; Layout.maximumWidth: implicitWidth; text: qsTr("Wider"); onClicked: panel.app.margins = panel.app.margins + 8 }
             }
 
             // The longest a line may be: on a tablet the text stays a readable width.
@@ -132,7 +134,7 @@ Popup {
             Label {
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
-                font.pixelSize: 12
+                font.pixelSize: panel.theme.px(12)
                 color: panel.theme.muted
                 text: qsTr("Automatic: two pages when the screen is wide enough for both.")
             }
@@ -169,7 +171,7 @@ Popup {
                 onClicked: panel.app.resetLook("language")
             }
 
-            Label { Layout.topMargin: 14; text: qsTr("PAGE TURNS (ALL BOOKS)"); font.pixelSize: 12; font.weight: Font.DemiBold; font.letterSpacing: 1; color: panel.theme.muted }
+            Label { Layout.topMargin: 14; Layout.fillWidth: true; wrapMode: Text.Wrap; text: qsTr("PAGE TURNS (ALL BOOKS)"); font.pixelSize: panel.theme.px(12); font.weight: Font.DemiBold; font.letterSpacing: 1; color: panel.theme.muted }
             Caption { text: qsTr("Animation") }
             ComboBox {
                 id: turnBox
@@ -184,7 +186,7 @@ Popup {
             Label {
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
-                font.pixelSize: 12
+                font.pixelSize: panel.theme.px(12)
                 color: panel.theme.muted
                 text: turnBox.currentIndex >= 0 && turnBox.model.length > turnBox.currentIndex ? turnBox.model[turnBox.currentIndex].about : ""
             }
@@ -213,7 +215,7 @@ Popup {
                 onActivated: (i) => panel.app.setPageTurn(panel.look.pageTurn, panel.look.pageTurnMs, model[i].key)
             }
 
-            Label { Layout.topMargin: 14; text: qsTr("THEME"); font.pixelSize: 12; font.weight: Font.DemiBold; font.letterSpacing: 1; color: panel.theme.muted }
+            Label { Layout.topMargin: 14; text: qsTr("THEME"); font.pixelSize: panel.theme.px(12); font.weight: Font.DemiBold; font.letterSpacing: 1; color: panel.theme.muted }
             ThemeList {
                 objectName: "themeList"
                 Layout.fillWidth: true

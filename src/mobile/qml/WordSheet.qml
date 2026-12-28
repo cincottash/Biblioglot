@@ -12,6 +12,7 @@ Drawer {
     property Theme theme
     property BookPage page
     default property alias body: content.data
+    property alias foot: footer.data   // stays at the bottom, under what scrolls
     property color paper: theme ? theme.pop : "white"
     property string option          // the setting keeping its height, in percent of the screen
     property string resizerName     // the tests' name for its top strip
@@ -45,7 +46,7 @@ Drawer {
                  : Math.min(maxHeight, dragHeight > 0 ? dragHeight
                                        : full ? maxHeight
                                        : keptHeight > 0 ? keptHeight
-                                       : Math.min(content.implicitHeight + 64, screenHeight * maxShare)) + bottomPadding
+                                       : Math.min(content.implicitHeight + 64 + footer.room, screenHeight * maxShare)) + bottomPadding
     // Only its top edge resizes or closes it: a drag on the text scrolls it (the Drawer's own drag closed the sheet,
     // the owner's report, 2026-12-19). A Drawer that isn't interactive doesn't close on a tap outside, so the page
     // under it gets the tap and closes it (ReaderPage; a swipe there doesn't turn the page while a sheet is up).
@@ -122,7 +123,7 @@ Drawer {
         anchors.fill: parent
         anchors.margins: sheet.side ? 16 : 20
         anchors.topMargin: 40   // under the top strip: its touches are the strip's, never the word's buttons'
-        anchors.bottomMargin: sheet.side ? 8 : 20
+        anchors.bottomMargin: footer.room > 0 ? footer.room : sheet.side ? 8 : 20
         // The sheet's width, whatever the lines: a long definition wraps instead of running off the screen.
         contentWidth: width
         contentHeight: content.implicitHeight
@@ -133,5 +134,26 @@ Drawer {
             width: flick.width
             spacing: 8
         }
+    }
+    // What stays in reach under a long entry, with a line over it.
+    Column {
+        id: footer
+        objectName: "sheetFoot"
+        readonly property real room: implicitHeight > 0 ? implicitHeight + 16 : 0
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.leftMargin: flick.anchors.margins
+        anchors.rightMargin: flick.anchors.margins
+        anchors.bottomMargin: 8
+    }
+    Rectangle {
+        visible: footer.room > 0
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: footer.room - 1
+        height: 1
+        color: sheet.theme.line
     }
 }

@@ -50,7 +50,8 @@ Popup {
                 Layout.fillWidth: true
                 horizontalAlignment: Text.AlignHCenter
                 text: welcome.language === "es" ? "Bienvenido a Biblioglot" : "Welcome to Biblioglot"
-                font.pixelSize: 24
+                font.pixelSize: welcome.theme.px(24)
+                wrapMode: Text.Wrap
                 font.weight: Font.DemiBold
                 color: welcome.theme.fg
             }
@@ -66,8 +67,10 @@ Popup {
             // The language: each named in itself, so anyone can find theirs.
             Label {
                 Layout.topMargin: 12
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
                 text: welcome.language === "es" ? "TU IDIOMA" : "YOUR LANGUAGE"
-                font.pixelSize: 12
+                font.pixelSize: welcome.theme.px(12)
                 font.weight: Font.DemiBold
                 font.letterSpacing: 1
                 color: welcome.theme.muted
@@ -97,8 +100,10 @@ Popup {
             }
             Label {
                 Layout.topMargin: 12
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
                 text: welcome.language === "es" ? "DICCIONARIOS SIN CONEXIÓN (OPCIONAL)" : "OFFLINE DICTIONARIES (OPTIONAL)"
-                font.pixelSize: 12
+                font.pixelSize: welcome.theme.px(12)
                 font.weight: Font.DemiBold
                 font.letterSpacing: 1
                 color: welcome.theme.muted

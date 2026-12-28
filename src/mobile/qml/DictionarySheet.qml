@@ -68,9 +68,9 @@ WordSheet {
         missing: sheet.c.missing === true
         onLookUpRequested: (word) => sheet.app.lookUpInCard(word, sheet.c.side || 0)
     }
-    EnginePills {
+    foot: EnginePills {
         id: engines
-        Layout.fillWidth: true
+        width: parent ? parent.width : 0
         theme: sheet.theme
         prefix: "card"
         engines: sheet.c.engines || []
@@ -109,7 +109,7 @@ WordSheet {
     Label {
         Layout.fillWidth: true
         text: sheet.c.source || ""
-        font.pixelSize: 11
+        font.pixelSize: sheet.theme.px(11)
         color: sheet.theme.muted
         wrapMode: Text.Wrap
     }

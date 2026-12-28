@@ -222,6 +222,9 @@ class MobileApp : public QObject {
     Q_PROPERTY(int safeBottom READ safeBottom NOTIFY insetsChanged)
     Q_PROPERTY(int safeLeft READ safeLeft NOTIFY insetsChanged)
     Q_PROPERTY(int safeRight READ safeRight NOTIFY insetsChanged)
+    // The font size chosen in Android's settings (1 is the usual one), for the app's own text (Theme.qml; the owner's
+    // request, 2026-12-28). The book's text has its own Text Size.
+    Q_PROPERTY(double fontScale READ fontScale NOTIFY fontScaleChanged)
     // The settings the screens show and change, by name (setOption): useGemini, geminiExplainOnly, geminiModel,
     // geminiWaitSec, useDictionary, bookOffline (the open book), practiceHighlights, practiceLookups, practiceTyped,
     // practiceSentenceFront, practicePassages, practiceDirections.
@@ -752,6 +755,8 @@ public:
     int safeLeft() const { return m_insets.left(); }
     int safeRight() const { return m_insets.right(); }
     Q_INVOKABLE void updateInsets();   // after the window is shown and when it turns
+    double fontScale() const { return m_fontScale; }
+    void setFontScale(double scale);   // within what the screens have room for
 
     // For the reading surface.
     struct Colors {
@@ -790,6 +795,7 @@ signals:
     void downloadChanged();
     void bookOpened();
     void insetsChanged();
+    void fontScaleChanged();
     void cardChanged();
     void annotationsChanged();
     void highlightColorsChanged();
@@ -910,6 +916,7 @@ private:
     core::WordLog::Unhighlighted m_unhighlighted;   // what the highlight removed last took from the Word List
     void unhighlighted(const core::Annotation& highlight, const QString& uid);
     QMargins m_insets;
+    double m_fontScale = 1;
     bool m_busy = false;
     QString m_openingPath;
     int m_openingId = 0;
