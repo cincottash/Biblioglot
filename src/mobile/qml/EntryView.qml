@@ -31,6 +31,7 @@ ColumnLayout {
         color: view.theme.fg
         selectionColor: view.theme.accent
         selectedTextColor: view.theme.bg
+        font.pixelSize: view.theme.px(14)   // words outside the entry (a TextEdit takes no size from the window)
         onTextChanged: deselect()
         // The word at a point: its start and end in the entry's text ({start: -1} when no word is there).
         function wordRangeAt(x, y) {
