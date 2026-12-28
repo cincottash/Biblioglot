@@ -65,7 +65,7 @@ struct SavedPosition {
 struct AudioPlace {
     QString path;
     QString title, author;
-    QString file;              // the part's file name
+    QString file;              // the part, from the audiobook's folder
     qint64 ms = 0;             // in it
     double progress = 0;       // 0..1, of the whole book
     int speed = 100;           // percent

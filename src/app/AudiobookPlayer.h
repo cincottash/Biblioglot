@@ -36,7 +36,7 @@ public:
     static Engine* systemEngine(QObject* parent);   // null in a build without Qt Multimedia
 
     struct Saved {                                   // what is kept of a book between two openings
-        QString file;                                // the part's file name: the place holds when the folder is moved
+        QString file;                                // the part, from the book's folder ("CD 1/02.mp3"): holds when it is moved
         qint64 ms = 0;
         double progress = 0;                         // 0..1
         int speed = 100;                             // percent

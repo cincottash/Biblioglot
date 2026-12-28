@@ -1,5 +1,6 @@
 #include "AudiobookPlayer.h"
 
+#include <QDir>
 #include <QFileInfo>
 #include <QtConcurrent>
 
@@ -71,6 +72,12 @@ private:
 
 }  // namespace
 
+// A part's file as its place is kept by: from the book's folder, for each CD has a "01.mp3".
+static QString inBook(const QString& path, const QString& file)
+{
+    return file == path ? QFileInfo(file).fileName() : QDir(path).relativeFilePath(file);
+}
+
 AudiobookPlayer::Engine* AudiobookPlayer::systemEngine(QObject* parent)
 {
 #ifdef HAVE_MULTIMEDIA
@@ -125,7 +132,7 @@ void AudiobookPlayer::open(const QString& folderOrFile, const Saved& saved, bool
             m_at = {};
             if (!saved.finished)
                 for (int i = 0; i < m_book.parts.size(); ++i)
-                    if (QFileInfo(m_book.parts[i].file).fileName() == saved.file) m_at = {i, qMax<qint64>(0, saved.ms)};
+                    if (inBook(m_path, m_book.parts[i].file) == saved.file) m_at = {i, qMax<qint64>(0, saved.ms)};
             m_engine->setSpeed(m_speed / 100.0);
             m_engine->setVolume(m_volume);
             load(playAtOnce);
@@ -306,7 +313,7 @@ void AudiobookPlayer::keepPlace()
 {
     m_sinceKept.start();
     if (!keep || !isOpen() || m_at.part >= m_book.parts.size()) return;
-    keep(m_path, {QFileInfo(m_book.parts[m_at.part].file).fileName(), m_at.ms, m_finished ? 1.0 : m_book.progressAt(m_at), m_speed, m_finished});
+    keep(m_path, {inBook(m_path, m_book.parts[m_at.part].file), m_at.ms, m_finished ? 1.0 : m_book.progressAt(m_at), m_speed, m_finished});
 }
 
 void AudiobookPlayer::sleepAfter(int minutes)
