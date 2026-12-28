@@ -44,6 +44,9 @@ struct InlineImage {
     QString path;
 };
 
+// The space between a list's number (or bullet) and its text, in average characters.
+inline constexpr double kMarkerGap = 0.8;
+
 struct Block {
     enum Kind : quint8 { Text, Image, Rule, Table };
     Kind kind = Text;

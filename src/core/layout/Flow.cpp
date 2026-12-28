@@ -12,6 +12,7 @@
 #include <QImageReader>
 
 #include <algorithm>
+#include <memory>
 
 namespace layout {
 
@@ -360,6 +361,32 @@ private:
         m_offset = p.start + int(p.text.size()) + 1;
     }
 
+    // How far in a list's text has to start for its widest number ("LXXXVIII.") to stay on the page: with narrow
+    // margins (a phone) a number wider than the list's own indent was cut off at the page's edge.
+    float markerRoom(const dom::Node* list, const css::ComputedStyle& s, int counter)
+    {
+        float room = 0;
+        QFont font;
+        std::unique_ptr<QFontMetricsF> fm;
+        for (const auto& c : list->children) {
+            if (!c->is("li")) continue;
+            const css::ComputedStyle item = m_resolver->compute(c.get(), s);
+            if (item.display != css::Display::ListItem) continue;
+            bool ok = false;
+            const int v = c->attr("value").toInt(&ok);
+            counter = ok ? v : counter + 1;
+            const QString marker = markerText(item.listStyle, counter);
+            if (marker.isEmpty()) continue;
+            if (const QFont f = fontFor(item, item.fontSize); !fm || f != font) {
+                font = f;
+                fm = std::make_unique<QFontMetricsF>(font);
+            }
+            const float own = px(item.marginLeft.unit == css::Len::Percent ? css::Len() : item.marginLeft) + px(item.paddingLeft);
+            room = qMax(room, float(fm->horizontalAdvance(marker) + fm->averageCharWidth() * kMarkerGap) - own);
+        }
+        return room;
+    }
+
     void enterBlock(const css::ComputedStyle& s, const dom::Node* e)
     {
         flushPara();
@@ -379,6 +406,7 @@ private:
             bool ok = false;
             const int start = e->attr("start").toInt(&ok);
             m_ctx.listCounters.push_back(ok ? start - 1 : 0);
+            m_ctx.indent.l = qMax(m_ctx.indent.l, markerRoom(e, s, m_ctx.listCounters.back()));
         }
         if (s.display == css::Display::ListItem) {
             if (m_ctx.listCounters.empty()) m_ctx.listCounters.push_back(0);
