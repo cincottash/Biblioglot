@@ -213,7 +213,7 @@ void paintPage(QPainter& p, const ChapterLayout& cl, int page, const QPointF& or
             const QFontMetricsF fm(r.block->font);
             const qreal w = fm.horizontalAdvance(r.block->marker);
             p.setFont(r.block->font);
-            p.drawText(QPointF(r.off.x() + r.lines->left - w - fm.averageCharWidth() * 0.8, r.off.y() + line.y() + line.ascent()), r.block->marker);
+            p.drawText(QPointF(r.off.x() + r.lines->left - w - fm.averageCharWidth() * kMarkerGap,r.off.y() + line.y() + line.ascent()), r.block->marker);
         }
         for (const LinkSpan& l : r.block->links) {
             qreal x1, x2;
