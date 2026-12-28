@@ -200,7 +200,13 @@ int main(int argc, char** argv)
                          [&mobile](Qt::ApplicationState s) { mobile.setAppActive(s == Qt::ApplicationActive); });
         // The system bars' size is known once the window is on screen; again when the phone turns.
         for (int ms : {200, 800, 2000}) QTimer::singleShot(ms, &mobile, &MobileApp::updateInsets);
-        QObject::connect(window, &QWindow::widthChanged, &mobile, [&mobile] { QTimer::singleShot(300, &mobile, &MobileApp::updateInsets); });
+        // (More than once: a slow phone tells its new sizes later than it turns.)
+        QObject::connect(window, &QWindow::widthChanged, &mobile, [&mobile] {
+            for (int ms : {300, 1000, 2500}) QTimer::singleShot(ms, &mobile, &MobileApp::updateInsets);
+        });
+#if QT_VERSION >= QT_VERSION_CHECK(6, 9, 0)
+        QObject::connect(window, &QWindow::safeAreaMarginsChanged, &mobile, [&mobile](const QMargins&) { mobile.updateInsets(); });
+#endif
         // Android's Back button (13 and later): a sheet closes, else a screen back; the library closes on a second press.
         installAndroidBackHandler([&mobile] { mobile.handleBack(); });
         return app.exec();
