@@ -562,6 +562,11 @@ Page {
                 width: grid.width
                 height: libraryTop.height
             }
+            // The header grows after the start (the Continue Reading card fills in), upwards: a list at its top goes
+            // along, else the app would open below the card.
+            property bool atTop: true
+            onContentYChanged: atTop = contentY <= originY + 1
+            onOriginYChanged: if (atTop && !moving) Qt.callLater(grid.positionViewAtBeginning)
             clip: true
             visible: !page.app.libraryList && page.app.shownBookCount > 0
             model: page.app.books
@@ -655,6 +660,9 @@ Page {
                 width: list.width
                 height: libraryTop.height
             }
+            property bool atTop: true   // as the covers do
+            onContentYChanged: atTop = contentY <= originY + 1
+            onOriginYChanged: if (atTop && !moving) Qt.callLater(list.positionViewAtBeginning)
             clip: true
             visible: page.app.libraryList && page.app.shownBookCount > 0
             model: page.app.books
