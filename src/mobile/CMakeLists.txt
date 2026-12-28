@@ -1,6 +1,6 @@
 # Biblioglot for phones and tablets: a Qt Quick touch interface over the same core as the desktop app (books,
 # layout, library, word log, translation). Android builds this; desktops can build it for testing.
-find_package(Qt6 6.5 REQUIRED COMPONENTS Quick QuickControls2)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Quick QuickControls2 Svg)
 # Qt's GUI internals (Qt 6.9 and later ask for them by name; earlier ones bring them with Gui).
 find_package(Qt6 QUIET COMPONENTS GuiPrivate)
 
@@ -10,6 +10,7 @@ qt_add_executable(freereader_mobile
     BookPage.cpp
     StatChartItem.cpp
     CardTurnItem.cpp
+    IconShape.cpp
     AndroidSystem.cpp
     AndroidSignIn.cpp
     AndroidBack.cpp
@@ -75,10 +76,11 @@ qt_add_qml_module(freereader_mobile
         MobileApp.h
         StatChartItem.h
         CardTurnItem.h
+        IconShape.h
 )
 
 target_include_directories(freereader_mobile PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(freereader_mobile PRIVATE freereader_core Qt6::Quick Qt6::QuickControls2)
+target_link_libraries(freereader_mobile PRIVATE freereader_core Qt6::Quick Qt6::QuickControls2 Qt6::Svg)
 
 # The app's controls style (the owner's report, 2026-12-16: square boxes beside rounded ones): Qt's Basic controls with
 # rounded shapes; Basic for every control it doesn't name.

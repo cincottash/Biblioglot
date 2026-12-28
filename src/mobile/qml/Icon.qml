@@ -1,6 +1,6 @@
 // A line icon drawn from an SVG path on a 24×24 grid (the desktop app's icon shapes), in any color and size.
 import QtQuick
-import QtQuick.Shapes
+import FreeReaderMobile
 
 Item {
     id: icon
@@ -57,19 +57,10 @@ Item {
         "unlock": "M7 11h10a2 2 0 0 1 2 2v5.5a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V13a2 2 0 0 1 2-2zM8 11V8a4 4 0 0 1 7.6-1.7"
     })
 
-    Shape {
-        anchors.centerIn: parent
-        width: 24
-        height: 24
-        scale: Math.min(icon.width, icon.height) / 24
-        preferredRendererType: Shape.CurveRenderer
-        ShapePath {
-            strokeColor: icon.color
-            strokeWidth: 1.8
-            fillColor: icon.filled ? icon.color : "transparent"
-            capStyle: ShapePath.RoundCap
-            joinStyle: ShapePath.RoundJoin
-            PathSvg { path: icon.paths[icon.name] || "" }
-        }
+    IconShape {
+        anchors.fill: parent
+        path: icon.paths[icon.name] || ""
+        color: icon.color
+        filled: icon.filled
     }
 }
