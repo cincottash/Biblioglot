@@ -4,6 +4,7 @@
 // each recording. What it shows is SpeakSession's, one for the whole app.
 #pragma once
 
+#include "SpeakSession.h"
 #include "Theme.h"
 
 #include <QPointer>
@@ -18,7 +19,6 @@ class QStackedWidget;
 class QToolButton;
 class QVBoxLayout;
 class SegmentedTabs;
-class SpeakSession;
 
 class SpeakTool : public QWidget {
     Q_OBJECT
