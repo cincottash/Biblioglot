@@ -19,6 +19,12 @@ ApplicationWindow {
     // never really be covered by any option that's clickable").
     readonly property int safeTop: app.safeTop
     readonly property int safeBottom: app.safeBottom
+    // Since Qt 6.9 a window keeps clear of the bars by itself: the screens here do that already, and together it was a
+    // gap of twice the bar's height.
+    topPadding: 0
+    bottomPadding: 0
+    leftPadding: 0
+    rightPadding: 0
 
     Theme { id: appTheme; colors: win.app.colors; fontScale: win.app.fontScale }
 

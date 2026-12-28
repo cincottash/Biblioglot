@@ -564,6 +564,8 @@ Page {
         visible: stats.customizing
         onClosed: stats.customizing = false
         padding: 0
+        leftPadding: stats.app ? stats.app.safeLeft : 0
+        rightPadding: stats.app ? stats.app.safeRight : 0
         background: Rectangle { color: stats.theme.surface; radius: 16 }
         contentItem: Flickable {
             contentHeight: sheet.implicitHeight + 32

@@ -6,6 +6,8 @@
 #include "core/layout/PageTurn.h"
 #include "core/services/BookEngine.h"
 
+#include <QOpenGLContext>
+#include <QOpenGLExtraFunctions>
 #include <QPainter>
 #include <QPainterPath>
 #include <QQuickWindow>
@@ -557,9 +559,34 @@ void BookPage::render()
     if (cl && !cl->pages.empty()) QTimer::singleShot(kAheadDelayMs, this, &BookPage::prepareNeighbours);
 }
 
+#if QT_CONFIG(opengl)
+// Qt Quick's own drawing leaves vertex arrays switched on that the painter on the GPU doesn't know of: with Qt 6.10 the
+// page was a black triangle instead of its text (on the emulator, 2026-12-28). They are switched off here, and the painter
+// told that OpenGL's state has changed.
+static void cleanOpenGL(QPainter* painter)
+{
+    QOpenGLContext* context = QOpenGLContext::currentContext();
+    if (!context) return;
+    painter->beginNativePainting();
+    QOpenGLExtraFunctions* gl = context->extraFunctions();
+    GLint count = 0;
+    gl->glGetIntegerv(GL_MAX_VERTEX_ATTRIBS, &count);
+    for (GLint i = 0; i < count; ++i) {
+        gl->glDisableVertexAttribArray(GLuint(i));
+        if (context->format().majorVersion() >= 3) gl->glVertexAttribDivisor(GLuint(i), 0);
+    }
+    gl->glBindBuffer(GL_ARRAY_BUFFER, 0);
+    gl->glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+    painter->endNativePainting();
+}
+#endif
+
 void BookPage::paint(QPainter* painter)
 {
     if (m_image.isNull()) return;
+#if QT_CONFIG(opengl)
+    if (renderTarget() == QQuickPaintedItem::FramebufferObject) cleanOpenGL(painter);
+#endif
     if (!m_toImage.isNull() && !m_fromImage.isNull()) {
         // A page turn: the shared styles (core/layout/PageTurn.h), the selection left out until it ends.
         const MobileApp::Colors c = m_app ? m_app->pageColors() : MobileApp::Colors{};

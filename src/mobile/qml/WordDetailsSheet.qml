@@ -28,6 +28,8 @@ Popup {
     modal: true
     padding: 0
     topPadding: app ? app.safeTop : 0
+    leftPadding: app ? app.safeLeft : 0
+    rightPadding: app ? app.safeRight : 0
     closePolicy: Popup.CloseOnEscape
 
     function openFor(id) {

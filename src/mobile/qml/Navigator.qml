@@ -16,13 +16,17 @@ Drawer {
     edge: Qt.LeftEdge
     topPadding: app ? app.safeTop : 0
     bottomPadding: app ? app.safeBottom : 0
+    // Beside the camera, on a phone on its side: the words start after that strip, the panel's color goes on under it.
+    // (Said here: since Qt 6.9 a drawer moves its words over by itself, past this panel's edge.)
+    leftPadding: app ? app.safeLeft : 0
+    rightPadding: 0
     // As wide as the screen: the panel, and beside it a strip that closes it. A touch there closes it at once, also one
     // that slips a little: Qt took that for a drag of the drawer and left it open, and the next swipe turned the page (the
     // owner's report, 2026-12-28: "I cannot close it without accidentally swiping the page").
-    readonly property real panelWidth: Math.min(360, (parent ? parent.width : 400) * 0.88)
+    readonly property real panelWidth: Math.min(360, ((parent ? parent.width : 400) - leftPadding) * 0.88)
     width: parent ? parent.width : 400
     height: parent ? parent.height : 800
-    background: Item { Rectangle { width: nav.panelWidth; height: parent.height; color: nav.theme.surface } }
+    background: Item { Rectangle { width: nav.leftPadding + nav.panelWidth; height: parent.height; color: nav.theme.surface } }
     MouseArea {
         objectName: "navigatorBeside"
         anchors.right: parent.right

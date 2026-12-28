@@ -22,6 +22,8 @@ Popup {
     padding: 0
     topPadding: app ? app.safeTop : 0
     bottomPadding: app ? app.safeBottom : 0
+    leftPadding: app ? app.safeLeft : 0
+    rightPadding: app ? app.safeRight : 0
     background: Rectangle { color: welcome.theme.bg }
     onAboutToShow: { language = app.suggestedLanguage(); fill() }
     function fill() {

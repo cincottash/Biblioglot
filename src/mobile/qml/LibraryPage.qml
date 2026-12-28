@@ -978,7 +978,10 @@ Page {
         edge: Qt.LeftEdge
         interactive: opened
         topPadding: page.app ? page.app.safeTop : 0
-        width: Math.min(320, page.width * 0.85)
+        bottomPadding: 0
+        leftPadding: page.app ? page.app.safeLeft : 0
+        rightPadding: 0
+        width: leftPadding + Math.min(320, page.width * 0.85)
         height: page.height
         background: Rectangle { color: page.theme.surface }
         // Dragged to the left, it closes: the bar on that edge says it can be dragged.
