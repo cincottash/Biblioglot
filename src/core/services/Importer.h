@@ -32,6 +32,9 @@ public:
     // `skip`: files (canonical paths) not to read again, the books already in the library (a folder check).
     void add(const QStringList& filesOrFolders, const QSet<QString>& skip);
     bool isBusy() const { return m_running > 0; }
+    // Folders whose books aren't read when one above them is added or checked: those kept on this computer only, inside a
+    // folder that is synced (their books are listed by LocalCatalog). A file or folder named itself is always read.
+    void setFoldersLeftOut(const QStringList& folders) { m_leftOut = folders; }
 
     static QByteArray thumbnail(const Book& book, int height = 360);
 
@@ -43,6 +46,7 @@ signals:
 
 private:
     QThreadPool m_pool;
+    QStringList m_leftOut;
     std::atomic<bool> m_stop{false};
     int m_running = 0;
 };

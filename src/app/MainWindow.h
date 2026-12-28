@@ -15,6 +15,7 @@
 #include <QMenu>
 #include <QPointer>
 
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -38,6 +39,7 @@ class BookEngine;
 class BookFiles;
 class ContextMeanings;
 class Library;
+class LocalCatalog;
 class GeminiProvider;
 class LmStudioProvider;
 class TranslationService;
@@ -76,6 +78,15 @@ public:
     PracticeView* practiceSide() const { return m_practiceSide; }
     // Help > Getting Started: the guide in a panel on the window's right, in the library and while reading.
     HelpPanel* helpPanel() const { return m_help; }
+    // An audiobook (of a folder kept on this computer only): its page in the library, at the place it was left. It goes on
+    // when the page is left, with a bar at the window's bottom.
+    void openAudiobook(const QString& path, const QString& title, const QString& author);
+    void closeAudiobook();
+    class AudiobookPlayer* audiobookPlayer() const { return m_audio; }
+    class AudiobookPage* audiobookPage() const { return m_audioPage; }
+    class PlayerBar* playerBar() const { return m_playerBar; }
+    // Tests: what plays instead of the speakers (an AudiobookPlayer::Engine).
+    void setAudioEngineForTests(std::function<QObject*(QObject* parent)> make) { m_audioEngine = std::move(make); }
     // The welcome on the first start: the reader's language and the language packs to download.
     void showWelcome();
     class WelcomeDialog* welcome() const;
@@ -256,7 +267,7 @@ private:
     PracticeView* m_practiceSide = nullptr;   // the practice workspace beside the page (in the reader)
     class SpeakSession* m_speak = nullptr;    // Speak, shown by both
     HelpPanel* m_help = nullptr;
-    QWidget* m_body = nullptr;            // the central widget: the screens and the guide
+    QWidget* m_body = nullptr;            // the screens and the guide; below them the audiobook's bar
     class QHBoxLayout* m_bodyLay = nullptr;
     void placeHelp();
     QPointer<class WelcomeDialog> m_welcome;
@@ -291,6 +302,14 @@ private:
     core::SavedWords* m_savedWords = nullptr;
     core::OfflineTranslator* m_offline = nullptr;
     std::vector<std::unique_ptr<Command>> m_commands;
+    core::LocalCatalog* openCatalog();           // the list of the folders kept on this computer only, made at the first
+    core::LocalCatalog* m_catalog = nullptr;
+    class QVBoxLayout* m_centralLay = nullptr;
+    class AudiobookPlayer* m_audio = nullptr;    // made with the first audiobook opened
+    class AudiobookPage* m_audioPage = nullptr;
+    class PlayerBar* m_playerBar = nullptr;
+    std::function<QObject*(QObject*)> m_audioEngine;
+    void showPlayerBar();
     QString m_openingPath;
     QString m_lastError;
     QTimer* m_settingsTimer;

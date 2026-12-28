@@ -1443,10 +1443,12 @@ void WordLog::addPlace(int wordId, const WordPlace& place, const QDateTime& now)
     if (wordId <= 0 || place.bookId <= 0 || place.spine < 0) return;
     QSqlDatabase db = QSqlDatabase::database(m_connection);
     QSqlQuery q(db);
-    q.prepare(QStringLiteral("SELECT content_hash, title, path FROM books WHERE id=?"));
+    // A book kept on this computer only has its fingerprint beside it (Library::addLocalFolder).
+    q.prepare(QStringLiteral("SELECT CASE WHEN local_only<>0 THEN local_hash ELSE content_hash END, title, path, local_only FROM books WHERE id=?"));
     q.addBindValue(place.bookId);
     if (!q.exec() || !q.next()) return;
     QString hash = q.value(0).toString();
+    const bool localOnly = q.value(3).toInt() != 0;
     const QString title = place.bookTitle.isEmpty() ? q.value(1).toString() : place.bookTitle;
     if (hash.isEmpty()) {
         // A book opened from its file, or added before books had fingerprints: its fingerprint now (as sync gets it,
@@ -1455,7 +1457,8 @@ void WordLog::addPlace(int wordId, const WordPlace& place, const QDateTime& now)
         if (path.startsWith(QLatin1String("sync:"))) return;
         hash = QString::fromLatin1(fileHash(path));
         if (hash.isEmpty()) return;
-        q.prepare(QStringLiteral("UPDATE books SET content_hash=? WHERE id=? AND content_hash=''"));
+        q.prepare(localOnly ? QStringLiteral("UPDATE books SET local_hash=? WHERE id=? AND local_only<>0")
+                            : QStringLiteral("UPDATE books SET content_hash=? WHERE id=? AND content_hash=''"));
         q.addBindValue(hash);
         q.addBindValue(place.bookId);
         q.exec();
@@ -1514,7 +1517,8 @@ QList<WordSeenAt> WordLog::places(int wordId) const
     const QJsonArray list = placesFrom(q.value(0).toString());
     QHash<QString, int> ids;   // this library's book for each hash
     QSqlQuery b(db);
-    b.prepare(QStringLiteral("SELECT id FROM books WHERE content_hash=? LIMIT 1"));
+    // The copy that syncs before one kept on this computer only.
+    b.prepare(QStringLiteral("SELECT id FROM books WHERE CASE WHEN local_only<>0 THEN local_hash ELSE content_hash END=? ORDER BY local_only LIMIT 1"));
     for (const QJsonValue& v : list) {
         const QJsonObject p = v.toObject();
         WordSeenAt s;
@@ -1757,7 +1761,7 @@ int WordLog::fillPlacesOnce()
     // sync gets them (SyncEngine::fillMissingHashes), so their places can be kept.
     {
         QList<QPair<int, QString>> todo;
-        if (q.exec(QStringLiteral("SELECT id, path FROM books WHERE content_hash='' AND path NOT LIKE 'sync:%' AND (id IN (SELECT book_id FROM words) "
+        if (q.exec(QStringLiteral("SELECT id, path FROM books WHERE content_hash='' AND local_only=0 AND path NOT LIKE 'sync:%' AND (id IN (SELECT book_id FROM words) "
                                   "OR id IN (SELECT book_id FROM annotations))")))
             while (q.next()) todo.append({q.value(0).toInt(), q.value(1).toString()});
         for (const auto& [bookId, path] : todo) {

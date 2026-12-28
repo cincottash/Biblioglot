@@ -190,7 +190,8 @@ QList<ContextMeanings::Word> ContextMeanings::collect(int limit, const QSet<int>
     QHash<QString, QString> paths;
     if (m_library) {
         QSqlQuery q(QSqlDatabase::database(m_library->connectionName()));
-        if (q.exec(QStringLiteral("SELECT content_hash, path FROM books WHERE content_hash<>'' AND path NOT LIKE 'sync:%' ORDER BY id")))
+        if (q.exec(QStringLiteral("SELECT CASE WHEN local_only<>0 THEN local_hash ELSE content_hash END AS hash, path FROM books "
+                                  "WHERE hash<>'' AND path NOT LIKE 'sync:%' ORDER BY id")))
             while (q.next())
                 if (!paths.contains(q.value(0).toString())) paths.insert(q.value(0).toString(), q.value(1).toString());
     }

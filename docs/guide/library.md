@@ -8,12 +8,57 @@
 
 - **Add Books** takes files or a whole folder, or drop them on the window. The files stay where they are.
 - A folder added with **Add Folder…** is kept: each time Biblioglot starts, the books put there since are added (Settings ▸
-  General lists the folders).
+  General lists the folders). It asks where the books stay: [on this computer only](#folders-that-stay-on-this-computer), or
+  synced with your other devices.
 - A book already in the library isn't added twice, even under another name or in another format (an EPUB and a MOBI of it: the
   same title and author). An edition in another language is a book of its own.
 - A book whose file moved is found again. When it isn't, it shows **File Not Found**; right-click it to **Locate File…**.
 - Signed in to [Sync](sync-and-phone.md#sync), the books on your other devices show too, marked **On Google Drive**: opening one
   downloads it.
+
+## Folders that stay on this computer
+
+![A folder of Project Gutenberg's books among the others, each marked with a small computer](../../.github/readme/library-local.png)
+
+For a folder of thousands of books, such as all of Project Gutenberg. **Add Folder…** counts what is in the folder first and asks
+**Where These Books Stay**:
+
+- **This Computer Only:** never uploaded to Google Drive and never listed on other devices. The books are listed by their names,
+  without being opened one by one, so 78,000 of them are there in about half a minute and scroll and search at once. A folder of
+  more than 500 books starts on this choice.
+- **Sync With Other Devices:** as every book added by hand. For more than 500 books it asks once more.
+
+When Project Gutenberg's own list (`pg_catalog.csv`) is in the folder, titles, authors and languages come from it.
+
+Once there is such a folder:
+
+- Its books are among all the others, marked with a small computer. **Show**, above the books, lists **All Books**, those **Only on
+  This Computer**, or those **Synced With Other Devices**.
+- **Own Section for Local Folders**, in the same menu, takes them out of All Books and gives each folder its own line on the left.
+- Opening one of its books keeps your place, highlights and words on this computer, like any book; they aren't synced. Right-click
+  it ▸ **Sync This Book** to have it on your other devices too.
+- Settings ▸ General lists every folder with what is in it, and can change one from **This Computer Only** to **Synced** or back, or
+  remove it. No file is ever deleted.
+
+## Audiobooks
+
+![An audiobook's page: its cover, the chapter's time line, the buttons, and the list of chapters](../../.github/readme/audiobook.png)
+
+**File ▸ Add Audiobooks Folder…** (or **Add Books ▸ Add Audiobooks Folder…**) takes a folder with one folder per audiobook, or a
+single `.m4b` file for each. Audiobooks in a folder of books are found too, unless **Skip Audio Files** is ticked. They are listed
+under **Audiobooks** on the left, apart from the books, and stay on this computer only.
+
+- **Its page** shows the chapters and how long each is. Play, 15 seconds back, 30 seconds on, the previous and the next chapter;
+  drag the time line to any place. **Speed** goes from 0.75 to 3, kept for each audiobook. **Sleep Timer** stops after some minutes
+  or at the end of the chapter.
+- **Leave the page** and the sound goes on, while you read too. The bar at the bottom of the window has the same buttons; click the
+  title there to go back to the page, and × to close the audiobook.
+- **The place** is kept, so it goes on where it stopped. **Listening** and **Finished** list the ones begun and heard to the end.
+- Keys on the page: <kbd>Space</kbd> plays and pauses, <kbd>←</kbd> and <kbd>→</kbd> skip, <kbd>Page Up</kbd> and
+  <kbd>Page Down</kbd> change the chapter. The keyboard's Play/Pause key works everywhere in the app.
+- **Files:** MP3, M4B, M4A, AAC, FLAC and WAV, and on Linux also OGG, OPUS and SPX. Chapter names and the cover come from the
+  files when they have them. A folder with the same book in several formats plays the one that works everywhere. (On Windows a
+  FLAC file always plays at normal speed.)
 
 ## Finding and arranging them
 

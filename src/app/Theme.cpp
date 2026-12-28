@@ -94,6 +94,9 @@ QComboBox { background: @input; border: 1px solid @line; border-radius: 8px; pad
 QComboBox:hover { border-color: @accent; }
 QComboBox::drop-down { subcontrol-origin: padding; subcontrol-position: center right; width: 26px; border: 0; background: transparent; }
 QComboBox::down-arrow { image: url(@chevron); width: 14px; height: 14px; }
+QPushButton#DropDown { background: @input; color: @fg; border: 1px solid @line; border-radius: 8px; padding: 7px 28px 7px 10px; }
+QPushButton#DropDown:hover { border-color: @accent; }
+QPushButton#DropDown::menu-indicator { image: url(@chevron); width: 14px; height: 14px; subcontrol-origin: padding; subcontrol-position: center right; right: 6px; }
 QComboBox QAbstractItemView { background: @pop; border: 1px solid @line; selection-background-color: @hl; selection-color: @fg; }
 QSlider::groove:horizontal { height: 4px; background: @line; border-radius: 2px; }
 QSlider::sub-page:horizontal { background: @accent; border-radius: 2px; }
@@ -107,6 +110,9 @@ QCheckBox::indicator:hover { border-color: @accent; }
 QCheckBox::indicator:checked { background: @accent; border-color: @accent; image: url(@check); }
 QCheckBox::indicator:disabled { border-color: @line; background: transparent; }
 QFrame#Rule { background: @line; border: 0; }
+QFrame#ChoiceCard { background: @pop; border: 2px solid @line; border-radius: 10px; }
+QFrame#ChoiceCard:hover, QFrame#ChoiceCard:focus { border-color: @muted; }
+QFrame#ChoiceCard[chosen="true"] { border-color: @accent; }
 QFrame#SettingsCard { background: @pop; border: 1px solid @line; border-radius: 10px; }
 QPushButton#Suggested { border: 2px solid @accent; font-weight: 600; padding: 5px 13px; }
 QTabWidget::pane { border: 1px solid @line; border-radius: 8px; top: -1px; background: @surface; }

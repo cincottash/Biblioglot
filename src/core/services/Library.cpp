@@ -18,7 +18,7 @@ namespace core {
 
 namespace {
 
-constexpr int kSchemaVersion = 23;
+constexpr int kSchemaVersion = 24;
 
 QString nowIso() { return QDateTime::currentDateTimeUtc().toString(Qt::ISODate); }
 
@@ -52,10 +52,19 @@ QStringList authorWords(const QString& s)
 
 QString primaryLanguage(const QString& tag) { return tag.section(QLatin1Char('-'), 0, 0).section(QLatin1Char('_'), 0, 0).toLower(); }
 
+// Whether a book's file (%1.path) is in the folder f of local_folders; Windows' names have no case.
+const char* kInFolder =
+#ifdef Q_OS_WIN
+    "substr(%1.path, 1, length(f.path))=f.path COLLATE NOCASE";
+#else
+    "substr(%1.path, 1, length(f.path))=f.path";
+#endif
+
 const char* kBookColumns =
     "SELECT b.id, b.path, b.title, b.author, b.language, b.added, b.last_opened, b.finished, "
     // Where this device was last (a page jumped to included, as loadPosition says).
-    "COALESCE(j.progress, p.progress, 0), COALESCE(j.page_label, p.page_label, ''), COALESCE(j.page_count, p.page_count, ''), (c.book_id IS NOT NULL) "
+    "COALESCE(j.progress, p.progress, 0), COALESCE(j.page_label, p.page_label, ''), COALESCE(j.page_count, p.page_count, ''), (c.book_id IS NOT NULL), "
+    "b.local_only "
     "FROM books b LEFT JOIN positions p ON p.book_id = b.id LEFT JOIN positions_jump j ON j.book_id = b.id "
     "LEFT JOIN covers c ON c.book_id = b.id ";
 
@@ -74,6 +83,7 @@ LibraryBook readBook(const QSqlQuery& q)
     b.pageLabel = q.value(9).toString();
     b.pageCount = q.value(10).toString();
     b.hasCover = q.value(11).toBool();
+    b.localOnly = q.value(12).toInt() != 0;
     return b;
 }
 
@@ -347,6 +357,36 @@ bool Library::open(const QString& databaseFile, QString* error)
             while (q.next()) has = has || q.value(1).toString() == QLatin1String("place_set_at");
         if (!has && !run("ALTER TABLE books ADD COLUMN place_set_at TEXT DEFAULT ''")) return false;
     }
+    if (version < 24) {
+        // Books kept on this computer only (the owner's request, 2026-12-28: "make sure that I don't sync them and try to
+        // upload them to my Google Drive by accident"). Sync sends and uploads a book by its fingerprint, and one without
+        // never leaves this device: such a book's fingerprint is kept beside it (local_hash, for the words' places), and
+        // the triggers put it there whatever sets it, also for a file opened from a folder kept here (local_folders, each
+        // path with a slash at its end).
+        QSet<QString> has;
+        if (q.exec(QStringLiteral("PRAGMA table_info(books)")))
+            while (q.next()) has.insert(q.value(1).toString());
+        if (!has.contains(QStringLiteral("local_only")) && !run("ALTER TABLE books ADD COLUMN local_only INTEGER NOT NULL DEFAULT 0")) return false;
+        if (!has.contains(QStringLiteral("local_hash")) && !run("ALTER TABLE books ADD COLUMN local_hash TEXT NOT NULL DEFAULT ''")) return false;
+        if (!run("CREATE TABLE IF NOT EXISTS local_folders (path TEXT PRIMARY KEY)")) return false;
+        const QString inside = QStringLiteral("EXISTS(SELECT 1 FROM local_folders f WHERE %1)").arg(QString::fromLatin1(kInFolder).arg(QStringLiteral("NEW")));
+        const QString keepHere = QStringLiteral("BEGIN UPDATE books SET local_only=1, local_hash=CASE WHEN content_hash<>'' THEN content_hash ELSE local_hash END, "
+                                                "content_hash='' WHERE id=NEW.id; END");
+        for (const QString& sql :
+             {QStringLiteral("CREATE TRIGGER IF NOT EXISTS local_only_added AFTER INSERT ON books WHEN NEW.local_only<>0 OR %1 %2").arg(inside, keepHere),
+              QStringLiteral("CREATE TRIGGER IF NOT EXISTS local_only_moved AFTER UPDATE OF path ON books WHEN NEW.local_only=0 AND %1 %2").arg(inside, keepHere),
+              QStringLiteral("CREATE TRIGGER IF NOT EXISTS local_only_hashed AFTER UPDATE OF content_hash ON books "
+                             "WHEN NEW.local_only<>0 AND NEW.content_hash<>'' %1").arg(keepHere)})
+            if (!q.exec(sql)) {
+                if (error) *error = q.lastError().text();
+                return false;
+            }
+        // Audiobooks (the owner's request, 2026-12-28): where each was left, by its folder or file. This device only.
+        if (!run("CREATE TABLE IF NOT EXISTS audio_places (path TEXT PRIMARY KEY, title TEXT NOT NULL DEFAULT '', author TEXT NOT NULL DEFAULT '',"
+                 " file TEXT NOT NULL DEFAULT '', ms INTEGER NOT NULL DEFAULT 0, progress REAL NOT NULL DEFAULT 0, speed INTEGER NOT NULL DEFAULT 100,"
+                 " finished INTEGER NOT NULL DEFAULT 0, heard TEXT NOT NULL DEFAULT '')"))
+            return false;
+    }
     if (version < kSchemaVersion) {
         q.exec(QStringLiteral("PRAGMA user_version=%1").arg(kSchemaVersion));
         q.finish();
@@ -424,8 +464,12 @@ int Library::duplicateOf(const QString& path, const BookMetadata& meta, const QB
     const QString p = canonicalPath(path);
     const qint64 size = QFileInfo(path).size();
     QSqlQuery q(QSqlDatabase::database(m_connection));
-    q.prepare(QStringLiteral("SELECT id, path, identifier, title, author, content_hash, language FROM books WHERE path<>?"));
+    // A copy kept on this computer only doesn't stand in the way of one that syncs: that one would never be on the other
+    // devices. (Between two kept here only, the copy is found as any other.)
+    q.prepare(QStringLiteral("SELECT id, path, identifier, title, author, CASE WHEN local_only<>0 THEN local_hash ELSE content_hash END, language "
+                             "FROM books WHERE path<>? AND (local_only=0 OR ?)"));
     q.addBindValue(p);
+    q.addBindValue(isInLocalFolder(p));
     if (!q.exec()) return 0;
     const QStringList title = matchWords(meta.title), authors = authorWords(meta.authors.join(QStringLiteral(", ")));
     const QString language = primaryLanguage(meta.language);
@@ -467,6 +511,150 @@ int Library::duplicateOf(const QString& path, const BookMetadata& meta, const QB
             if (h == contentHash) return id;
         }
     return 0;
+}
+
+QStringList Library::localFolders() const
+{
+    QStringList out;
+    if (!m_open) return out;
+    QSqlQuery q(QSqlDatabase::database(m_connection));
+    if (q.exec(QStringLiteral("SELECT path FROM local_folders ORDER BY path")))
+        while (q.next()) out << QDir::cleanPath(q.value(0).toString());
+    return out;
+}
+
+bool Library::addLocalFolder(const QString& path)
+{
+    if (!m_open || path.trimmed().isEmpty()) return false;
+    QString p = canonicalPath(path);
+    if (!p.endsWith(QLatin1Char('/'))) p += QLatin1Char('/');
+    QSqlDatabase db = QSqlDatabase::database(m_connection);
+    db.transaction();
+    QSqlQuery q(db);
+    q.prepare(QStringLiteral("INSERT INTO local_folders (path) VALUES (?) ON CONFLICT(path) DO NOTHING"));
+    q.addBindValue(p);
+    bool ok = q.exec();
+    // The books from it that are in the library already stay on this computer from now on too.
+    ok = ok && q.exec(QStringLiteral("UPDATE books SET local_only=1, local_hash=content_hash, content_hash='' WHERE local_only=0 AND path NOT LIKE 'sync:%' "
+                                     "AND EXISTS(SELECT 1 FROM local_folders f WHERE %1)")
+                          .arg(QString::fromLatin1(kInFolder).arg(QStringLiteral("books"))));
+    q.finish();
+    if (!ok) {
+        db.rollback();
+        return false;
+    }
+    return db.commit();
+}
+
+void Library::removeLocalFolder(const QString& path)
+{
+    if (!m_open) return;
+    QString p = canonicalPath(path);
+    if (!p.endsWith(QLatin1Char('/'))) p += QLatin1Char('/');
+    QSqlQuery q(QSqlDatabase::database(m_connection));
+    q.prepare(QStringLiteral("DELETE FROM local_folders WHERE path=?"));
+    q.addBindValue(p);
+    q.exec();
+}
+
+bool Library::isInLocalFolder(const QString& path) const
+{
+    if (!m_open) return false;
+    QSqlQuery q(QSqlDatabase::database(m_connection));
+    q.prepare(QStringLiteral("SELECT EXISTS(SELECT 1 FROM local_folders f, (SELECT ? AS path) b WHERE %1)").arg(QString::fromLatin1(kInFolder).arg(QStringLiteral("b"))));
+    q.addBindValue(canonicalPath(path));
+    return q.exec() && q.next() && q.value(0).toBool();
+}
+
+bool Library::isLocalOnly(int bookId) const
+{
+    if (!m_open) return false;
+    QSqlQuery q(QSqlDatabase::database(m_connection));
+    q.prepare(QStringLiteral("SELECT local_only FROM books WHERE id=?"));
+    q.addBindValue(bookId);
+    return q.exec() && q.next() && q.value(0).toInt() != 0;
+}
+
+bool Library::setLocalOnly(int bookId, bool on)
+{
+    if (!m_open) return false;
+    QSqlQuery q(QSqlDatabase::database(m_connection));
+    // Synced from now on: its fingerprint is the one already known, or found at the next sync (fillMissingHashes).
+    q.prepare(on ? QStringLiteral("UPDATE books SET local_only=1, local_hash=CASE WHEN content_hash<>'' THEN content_hash ELSE local_hash END, content_hash='' "
+                                  "WHERE id=? AND local_only=0 AND path NOT LIKE 'sync:%'")
+                 : QStringLiteral("UPDATE books SET local_only=0, content_hash=local_hash, local_hash='' WHERE id=? AND local_only<>0"));
+    q.addBindValue(bookId);
+    return q.exec() && q.numRowsAffected() == 1;
+}
+
+namespace {
+AudioPlace readAudioPlace(const QSqlQuery& q)
+{
+    AudioPlace a;
+    a.path = q.value(0).toString();
+    a.title = q.value(1).toString();
+    a.author = q.value(2).toString();
+    a.file = q.value(3).toString();
+    a.ms = q.value(4).toLongLong();
+    a.progress = q.value(5).toDouble();
+    a.speed = q.value(6).toInt();
+    a.finished = q.value(7).toInt() != 0;
+    a.heard = QDateTime::fromString(q.value(8).toString(), Qt::ISODateWithMs);
+    return a;
+}
+constexpr const char* kAudioColumns = "SELECT path, title, author, file, ms, progress, speed, finished, heard FROM audio_places ";
+}  // namespace
+
+AudioPlace Library::audioPlace(const QString& path) const
+{
+    if (!m_open) return {};
+    QSqlQuery q(QSqlDatabase::database(m_connection));
+    q.prepare(QString::fromLatin1(kAudioColumns) + QStringLiteral("WHERE path=?"));
+    q.addBindValue(canonicalPath(path));
+    return q.exec() && q.next() ? readAudioPlace(q) : AudioPlace();
+}
+
+bool Library::saveAudioPlace(const AudioPlace& a)
+{
+    if (!m_open || a.path.isEmpty()) return false;
+    QSqlQuery q(QSqlDatabase::database(m_connection));
+    // Without a title or an author: the ones known stay.
+    q.prepare(QStringLiteral("INSERT INTO audio_places (path, title, author, file, ms, progress, speed, finished, heard) VALUES (?,?,?,?,?,?,?,?,?) "
+                             "ON CONFLICT(path) DO UPDATE SET title=CASE WHEN excluded.title<>'' THEN excluded.title ELSE title END, "
+                             "author=CASE WHEN excluded.author<>'' THEN excluded.author ELSE author END, file=excluded.file, ms=excluded.ms, "
+                             "progress=excluded.progress, speed=excluded.speed, finished=excluded.finished, heard=excluded.heard"));
+    auto text = [](const QString& s) { return s.isNull() ? QStringLiteral("") : s; };   // null would be NULL
+    q.addBindValue(canonicalPath(a.path));
+    q.addBindValue(text(a.title));
+    q.addBindValue(text(a.author));
+    q.addBindValue(text(a.file));
+    q.addBindValue(a.ms);
+    q.addBindValue(a.progress);
+    q.addBindValue(a.speed);
+    q.addBindValue(a.finished ? 1 : 0);
+    q.addBindValue((a.heard.isValid() ? a.heard : QDateTime::currentDateTimeUtc()).toUTC().toString(Qt::ISODateWithMs));
+    return q.exec();
+}
+
+QList<AudioPlace> Library::audioPlaces(int limit) const
+{
+    QList<AudioPlace> out;
+    if (!m_open) return out;
+    QSqlQuery q(QSqlDatabase::database(m_connection));
+    q.prepare(QString::fromLatin1(kAudioColumns) + QStringLiteral("ORDER BY heard DESC, path LIMIT ?"));
+    q.addBindValue(limit);
+    if (q.exec())
+        while (q.next()) out << readAudioPlace(q);
+    return out;
+}
+
+void Library::removeAudioPlace(const QString& path)
+{
+    if (!m_open) return;
+    QSqlQuery q(QSqlDatabase::database(m_connection));
+    q.prepare(QStringLiteral("DELETE FROM audio_places WHERE path=?"));
+    q.addBindValue(canonicalPath(path));
+    q.exec();
 }
 
 QSet<QString> Library::bookPaths() const

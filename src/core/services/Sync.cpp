@@ -1325,7 +1325,8 @@ int SyncEngine::fillMissingHashes(int limit)
     QSqlDatabase db = QSqlDatabase::database(m_connection);
     QSqlQuery q(db);
     QList<QPair<int, QString>> todo;
-    if (q.exec(QStringLiteral("SELECT id, path FROM books WHERE content_hash='' AND path NOT LIKE 'sync:%'")))
+    // A book kept on this computer only never gets one (Library::addLocalFolder).
+    if (q.exec(QStringLiteral("SELECT id, path FROM books WHERE content_hash='' AND local_only=0 AND path NOT LIKE 'sync:%'")))
         while (q.next() && (limit < 0 || int(todo.size()) < limit)) todo.append({q.value(0).toInt(), q.value(1).toString()});
     int done = 0;
     for (const auto& [id, path] : todo) {

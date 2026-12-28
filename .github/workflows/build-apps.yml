@@ -209,7 +209,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends ninja-build libgl1-mesa-dev libegl1 libxkbcommon0 \
             libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 libxcb-render-util0 \
             libxcb-image0 libfontconfig1 libdbus-1-3 libfuse2 zlib1g-dev xvfb \
-            libspeechd2 speech-dispatcher espeak-ng \
+            libspeechd2 speech-dispatcher espeak-ng lame \
             libarchive-dev libwebp-dev libfreetype-dev libjpeg-dev libdjvulibre-dev libchm-dev
 
       - uses: actions/cache@v4
@@ -257,10 +257,10 @@ jobs:
           # The app uses only the SQLite driver. The Qt plug-in would bundle every SQL driver, and some (Mimer,
           # MySQL, ODBC) need libraries that aren't installed, which stops the packaging.
           find "$QT_ROOT_DIR/plugins/sqldrivers" -type f ! -name 'libqsqlite.so' -print -delete
-          # Speech only through speech-dispatcher (the system's voices); Qt Multimedia's playback plug-ins (FFmpeg)
-          # aren't needed for that and would add their own large libraries.
+          # Speech only through speech-dispatcher (the system's voices). Audiobooks are played by Qt Multimedia's FFmpeg
+          # plug-in, which brings its own libraries; the GStreamer one would need the system's.
           find "$QT_ROOT_DIR/plugins/texttospeech" -type f ! -name 'libqtexttospeech_speechd.so' -print -delete || true
-          rm -rfv "$QT_ROOT_DIR/plugins/multimedia"
+          find "$QT_ROOT_DIR/plugins/multimedia" -type f ! -name 'libffmpegmediaplugin.so' -print -delete
           cp resources/icon.svg Biblioglot.svg
           ./linuxdeploy --appdir AppDir --executable build/Biblioglot \
             --desktop-file packaging/linux/Biblioglot.desktop --icon-file Biblioglot.svg \
@@ -270,7 +270,13 @@ jobs:
             mkdir -p AppDir/usr/plugins/texttospeech
             cp -v "$QT_ROOT_DIR/plugins/texttospeech/libqtexttospeech_speechd.so" AppDir/usr/plugins/texttospeech/
           fi
-          ./linuxdeploy --appdir AppDir --deploy-deps-only AppDir/usr/plugins/texttospeech --output appimage
+          # The same for the FFmpeg plug-in.
+          if [ ! -f AppDir/usr/plugins/multimedia/libffmpegmediaplugin.so ]; then
+            mkdir -p AppDir/usr/plugins/multimedia
+            cp -v "$QT_ROOT_DIR/plugins/multimedia/libffmpegmediaplugin.so" AppDir/usr/plugins/multimedia/
+          fi
+          ./linuxdeploy --appdir AppDir --deploy-deps-only AppDir/usr/plugins/texttospeech \
+            --deploy-deps-only AppDir/usr/plugins/multimedia --output appimage
           find AppDir/usr/plugins -maxdepth 2 | sort
           mkdir -p dist
           mv Biblioglot*.AppImage dist/Biblioglot-x86_64.AppImage
@@ -301,6 +307,12 @@ jobs:
           ./dist/Biblioglot-x86_64.AppImage --check-speech "$RUNNER_TEMP/speech.txt" || true
           cat "$RUNNER_TEMP/speech.txt"
           grep -q "speechd" "$RUNNER_TEMP/speech.txt"
+          # Audiobooks: an MP3 of three seconds plays (a quiet tone made here).
+          python3 -c "import math,struct,sys,wave; w=wave.open(sys.argv[1],'wb'); w.setparams((1,2,22050,0,'NONE','')); w.writeframes(b''.join(struct.pack('<h',int(3000*math.sin(i*0.12))) for i in range(66150))); w.close()" "$RUNNER_TEMP/tone.wav"
+          lame --quiet "$RUNNER_TEMP/tone.wav" "$RUNNER_TEMP/tone.mp3"
+          ./dist/Biblioglot-x86_64.AppImage --check-sound "$RUNNER_TEMP/sound.txt" "$RUNNER_TEMP/tone.mp3" || true
+          cat "$RUNNER_TEMP/sound.txt"
+          grep -q "Sound: plays" "$RUNNER_TEMP/sound.txt"
 
       - name: Check it starts where Qt programs are told to use Wayland
         env:

@@ -58,6 +58,8 @@ void fields(Settings& s, F&& f)
     f("library_sort_reversed", s.librarySortReversed);
     f("library_custom_order", s.libraryCustomOrder);
     f("library_zoom_pct", s.libraryZoomPct);
+    f("library_show", s.libraryShow);
+    f("library_own_section", s.libraryOwnSection);
     f("page_turn", s.pageTurn);
     f("page_turn_ms", s.pageTurnMs);
     f("page_turn_motion", s.pageTurnMotion);

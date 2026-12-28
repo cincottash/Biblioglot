@@ -96,6 +96,11 @@ struct Settings {
     static QList<int> moveBooks(QList<int> all, const QList<int>& moving, int anchor, bool after);
     void setCustomOrder(const QList<int>& ids);
     int libraryZoomPct = 100;         // cover size (Ctrl+wheel in the library), 50..250
+    // With folders kept on this computer only: which books All Books holds ("all", "local", "synced"), or those folders in
+    // a section of their own on the left (the owner's request, 2026-12-28: "both options available ... the default of them
+    // being mixed").
+    QString libraryShow = QStringLiteral("all");
+    bool libraryOwnSection = false;
 
     // Translation (API keys are never here: they go to the system's credential store)
     // Off: selecting text only selects it (right-click > Translate, or Ctrl+E). A new key replaced "auto_translate"

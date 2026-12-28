@@ -279,6 +279,12 @@ QString HelpPanel::html() const
              "(<b>+ New Collection</b>, then drag books onto it)."),
           tr("Search by title or author; sort; switch between covers and a list. Ctrl+wheel makes covers bigger or smaller."),
           tr("<b>Continue Reading</b> at the bottom reopens the last book."),
+          tr("<b>Thousands of books:</b> a folder can stay on <b>This Computer Only</b>: its books are listed at once, without "
+             "being read, and are never synced or uploaded. A small computer marks them; <b>Show</b>, above the books, lists "
+             "all of them, only those, or only the synced ones."),
+          tr("<b>Audiobooks:</b> %1. They have their own part in the list on the left. The sound goes on when their page is left: "
+             "the bar at the bottom pauses it, skips, and changes the speed.")
+              .arg(link(QStringLiteral("add-audiobooks"), tr("Add Audiobooks Folder…"))),
           tr("A book whose file moved shows <b>File Not Found</b>: right-click it, <b>Locate File…</b>.")});
 
     section("look");

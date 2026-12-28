@@ -10,7 +10,9 @@
 #include <QWidget>
 
 #include <functional>
+#include <memory>
 
+class QAbstractItemModel;
 class QComboBox;
 class QLabel;
 class QLineEdit;
@@ -27,9 +29,13 @@ struct Settings;
 namespace core {
 class BookFiles;
 class Importer;
+class LocalCatalog;
+struct CatalogFolder;
+struct CatalogScan;
 }
 
 class BookFilter;
+class LibraryRows;
 
 class LibraryView : public QWidget {
     Q_OBJECT
@@ -54,14 +60,50 @@ public:
     void addBooks(const QStringList& filesOrFolders);   // background import
     void chooseFilesToAdd();
     void chooseFolderToAdd();
+    void chooseAudiobooksToAdd();
+    // Where the books of a folder stay, asked before any is added (the dialog, for tests; it deletes itself). A folder of
+    // audiobooks is added at once: those are never uploaded.
+    class AddFolderDialog* askAboutFolder(const QString& dir, bool audiobooks);
+    void syncBooks(const QList<int>& ids);           // kept on this computer until now: asks first
     // Adds a folder of books and keeps it in the library's folders, checked for new books at every start.
     void addFolder(const QString& dir);
     // The library's folders: the books there that aren't in the library yet are added (quietly when there are none).
     void checkFolders();
+    // Folders kept on this computer only (core/services/LocalCatalog): thousands of books and audiobooks listed without
+    // opening one. `open` gives the catalog, made at the first folder; null when it can't be.
+    void setCatalog(std::function<core::LocalCatalog*()> open);
+    core::LocalCatalog* catalog() const { return m_catalog; }
+    bool addLocalFolder(const QString& dir, int only = -1, bool watched = true);   // only: CatalogItem::Kind, -1: both
+    void removeLocalFolder(const QString& dir);
+    // A book of such a folder as its list names it (Project Gutenberg's own list is better than most files' titles).
+    core::BookMetadata asListed(const QString& path, core::BookMetadata meta) const;
+    // Both kinds of folder, as Settings lists them, and one changed from one kind to the other (asks first).
+    struct FolderRow {
+        QString path;
+        bool local = false;
+        QString what;          // "78,440 books · never uploaded"
+        bool audio = false;    // only audiobooks: those can't be synced
+    };
+    QList<FolderRow> folderRows() const;
+    bool setFolderStays(const QString& dir, bool onThisComputer);
+    // All Books: "all", "local" (only on this computer), "synced"; or those folders in a section of their own.
+    void setShow(const QString& which);
+    void setOwnSection(bool on);
+    QPushButton* showButton() const { return m_show; }
+    LibraryRows* rows() const { return m_rows; }
+    bool showsFolders() const;                       // the list on the screen has the folders' books in it
+    // The page of the audiobook open (AudiobookPage), in the place of the books; a filter on the left leaves it.
+    void setAudiobookPage(QWidget* page);
+    void showAudiobook(bool on);
+    bool showsAudiobook() const;
+    // Its place was kept: the audiobooks on the screen show it, and the counts on the left when it `changedList`
+    // (begun: Listening; heard to the end: Finished).
+    void audiobookHeard(bool changedList);
     void newCollection();
     bool isImporting() const;
 
-    // Filters: "all", "reading", "finished", "notstarted", "lang:es", "collection:3".
+    // Filters: "all", "reading", "finished", "notstarted", "lang:es", "collection:3", "folder:2" (Own Section),
+    // "audio:all", "audio:listening", "audio:finished".
     void setFilter(const QString& key);
     QString filter() const { return m_filter; }
     void setSearch(const QString& text);
@@ -85,7 +127,7 @@ public:
     QPushButton* resetOrderButton() const { return m_resetOrder; }
     QWidget* dropLine() const { return m_dropLine; }   // where a dragged book would go (tests)
     void setListMode(bool list);
-    QList<int> visibleBookIds() const;               // in display order
+    QList<int> visibleBookIds() const;               // in display order; a folder's book by its number there, negated
     void openBookById(int id);
     void locateBook(int id, const QString& newPath); // after "File Not Found"
     // Sync's book files: books only on Google Drive show too (marked On Google Drive, while `available`: signed in);
@@ -113,6 +155,10 @@ signals:
     void librarySearchRequested(const QString& query);
     void latestBookmarkRequested();
     void openRequested(const QString& path);
+    void audiobookRequested(const QString& path, const QString& title, const QString& author);
+    void localFoldersChanged();        // one was added, removed or looked through
+    void bookSynced();                 // a book of such a folder is synced from now on
+    void audiobookLeft();              // its page was left for the books
     void settingsLinkClicked();
     void settingsChanged();   // a library setting changed (the settings file needs saving)
     void detailsChanged(int bookId);   // its title or author edited: the window title and the next sync
@@ -122,9 +168,22 @@ protected:
     void dragEnterEvent(QDragEnterEvent*) override;
     void dropEvent(QDropEvent*) override;
     bool eventFilter(QObject* watched, QEvent* e) override;
+    void resizeEvent(QResizeEvent*) override;
 
 private:
     void rebuildFilters();
+    void takeCatalog(core::LocalCatalog* catalog);
+    void setUpColumns();                             // the list's, again after another model
+    void addDroppedFolder(const QString& dir);
+    void readFolders();                              // what the folders hold, and which of their books the library has
+    void updateRows();                               // the list on the screen, after any change
+    QAbstractItemModel* shownModel() const;
+    void updateShow();
+    void openFolderItem(int id);
+    void showFolderItemMenu(const QPoint& globalPos, const QList<int>& ids, int id);
+    void importFolderItems(const QList<int>& ids, int collection, bool sync);
+    void onFolderScanned(qint64 folder, const core::CatalogScan& r);
+    QString scanMessage() const;
     void updateHeading();
     void updateContinue();
     void showBookMenu(const QPoint& globalPos, const QModelIndex& index);
@@ -158,6 +217,25 @@ private:
     int m_previewAnchor = 0;
     bool m_previewAfter = false;
 
+    std::function<core::LocalCatalog*()> m_openCatalog;
+    core::LocalCatalog* m_catalog = nullptr;
+    LibraryRows* m_rows = nullptr;
+    struct Folders;                                  // what readFolders() read
+    std::unique_ptr<Folders> m_folders;
+    QPushButton* m_show = nullptr;
+    class QMenu* m_showMenu = nullptr;
+    QLabel* m_sortLabel = nullptr;
+    QWidget* m_markNote = nullptr;
+    QLabel* m_markIcon = nullptr;
+    QStackedWidget* m_pages = nullptr;               // the books, or the audiobook's page
+    QWidget* m_audioPage = nullptr;
+    class QTimer* m_scanTimer = nullptr;
+    QHash<qint64, int> m_scanning;                   // folder -> items found so far
+    bool m_allLanguages = false;                     // More Languages
+    QString m_folderLanguage;                        // the language chosen in a folder's own section
+    int m_importInto = 0;                            // the collection the books being added go to
+    bool m_importSync = false;                       // they are synced from now on
+
     core::Library* m_library;
     Settings& m_settings;
     Theme m_theme = Theme::midnight();
@@ -186,6 +264,7 @@ private:
     QTreeView* m_list;
     QLabel* m_empty;
     QLabel* m_message;
+    QLabel* m_scanLine = nullptr;                    // "Looking through ...", while a folder is
     QWidget* m_continueBar;
     QLabel* m_continueText;
     QPushButton* m_continue;
