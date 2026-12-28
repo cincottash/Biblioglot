@@ -1,5 +1,6 @@
 #include "TranslationPopup.h"
 
+#include "CardPlace.h"
 #include "FlipAnimation.h"
 #include "HeadButtons.h"
 #include "Icons.h"
@@ -720,11 +721,7 @@ void TranslationPopup::place()
         setFixedHeight(h);
     }
     m_lay->activate();
-    int x = qBound(16, m_anchor.center().x() - w / 2, qMax(16, p->width() - w - 16));
-    int y = m_anchor.bottom() + 10;
-    if (y + h > p->height() - 16) y = m_anchor.top() - h - 10;
-    if (y < 16) y = qMax(16, p->height() - h - 16);
-    move(x, y);
+    move(cardPlace(m_anchor, QSize(w, h), p->size()));
     show();
     raise();
 }
