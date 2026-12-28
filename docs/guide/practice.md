@@ -71,9 +71,10 @@ A section of Practice; on the phone, **Speak** on the Practice page. It needs a 
 and a microphone. Click the round button (or press <kbd>Space</kbd>), talk, and click it again; it stops by itself after 30
 seconds.
 
-- **Repeat After Me** shows a sentence from your Word List (**Hear It** reads it aloud). Say it: the words that were hard to
-  understand are marked, with how they sounded and what to change. **Hear Me** plays your recording. A foreign accent is fine;
-  only what a native speaker would find hard to understand counts.
+- **Repeat After Me** shows a sentence from your Word List (**Hear It** reads it aloud). Say it: Gemini writes down what it
+  hears without knowing the sentence, and the words that came out as other ones, or not at all, are marked, with how they
+  sounded and what to change. **Hear Me** plays your recording. A foreign accent is fine as long as the words are understood.
+  A single sound between two similar words ("pero" for "perro") can go unnoticed.
 - **Conversation** talks with you about the book you are reading. Each answer of yours is shown as it was heard, with one
   thing to fix, and the reply is read aloud; click it to see what it means.
 

@@ -44,6 +44,7 @@
 #include <QStackedWidget>
 #include <QStandardItemModel>
 #include <QStyledItemDelegate>
+#include <QTextOption>
 #include <QTimer>
 #include <QToolButton>
 #include <QTreeView>
@@ -509,6 +510,43 @@ protected:
 
 namespace {
 
+// A drawn cover's words, whole: in smaller letters when they need more room, and with the end left out ("…") when even
+// the smallest don't fit ("The Life and Strange Surprising Adventures of Robinson Crusoe, of York, Mariner…").
+void drawFitted(QPainter* p, const QRectF& box, Qt::Alignment vertical, QFont font, int largest, int smallest, const QString& text)
+{
+    QTextOption top(Qt::AlignLeft | Qt::AlignTop);
+    top.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);   // a word wider than the cover goes on in the next line
+    const auto fits = [&](const QString& s) {
+        p->setFont(font);
+        return p->boundingRect(QRectF(0, 0, box.width(), 10000), s, top).height() <= box.height() + 0.5;
+    };
+    // No word broken in two while smaller letters can hold it whole ("Frankenstein;").
+    const auto wordsFit = [&] {
+        const QFontMetricsF fm(font);
+        for (const QString& word : text.split(QLatin1Char(' '), Qt::SkipEmptyParts))
+            if (fm.horizontalAdvance(word) > box.width()) return false;
+        return true;
+    };
+    font.setPixelSize(largest);
+    while (font.pixelSize() > smallest && !(wordsFit() && fits(text))) font.setPixelSize(font.pixelSize() - 1);
+    QString shown = text;
+    if (!fits(shown)) {
+        // The longest beginning that fits, cut at a word.
+        int low = 0, high = int(shown.size());
+        while (low + 1 < high) {
+            const int middle = (low + high) / 2;
+            (fits(text.left(middle).trimmed() + QChar(0x2026)) ? low : high) = middle;
+        }
+        shown = text.left(low);
+        if (const int space = int(shown.lastIndexOf(QLatin1Char(' '))); space > shown.size() / 2) shown.truncate(space);
+        shown = shown.trimmed() + QChar(0x2026);
+    }
+    p->setFont(font);
+    QTextOption there = top;
+    there.setAlignment(Qt::AlignLeft | vertical);
+    p->drawText(box, shown, there);
+}
+
 // A cover tile: the cover (or one drawn from the title), the title, the author, and progress.
 class CoverDelegate : public QStyledItemDelegate {
 public:
@@ -587,14 +625,11 @@ public:
             p->fillRect(QRectF(coverRect.left() + 10, coverRect.top(), 2, coverRect.height()), c.lighter(130));
             p->setPen(theme->dark ? QColor(0xF2, 0xEE, 0xE6) : QColor(0x1E, 0x1B, 0x16));
             QFont f(QStringLiteral("Literata"));
-            f.setPixelSize(qMax(9, qRound(17 * scale)));
             f.setWeight(QFont::DemiBold);
-            p->setFont(f);
-            p->drawText(coverRect.adjusted(20, 22, -12, -50), Qt::AlignTop | Qt::AlignLeft | Qt::TextWordWrap, title);
-            f.setPixelSize(qMax(8, qRound(12 * scale)));
+            drawFitted(p, coverRect.adjusted(20, 22, -12, -50), Qt::AlignTop, f, qMax(9, qRound(17 * scale)), qMax(8, qRound(11 * scale)), title);
             f.setWeight(QFont::Normal);
-            p->setFont(f);
-            p->drawText(coverRect.adjusted(20, 0, -12, -16), Qt::AlignBottom | Qt::AlignLeft | Qt::TextWordWrap, author);
+            drawFitted(p, QRectF(coverRect.left() + 20, coverRect.bottom() - 46, coverRect.width() - 32, 32), Qt::AlignBottom, f,
+                       qMax(8, qRound(12 * scale)), qMax(7, qRound(9 * scale)), author);
         }
         p->setOpacity(1);
 

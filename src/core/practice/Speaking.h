@@ -4,6 +4,10 @@
 //
 // Gemini listens to each recording and answers in text, which the device's own voice says: no live connection, and a turn
 // costs a small part of a cent. A recording is sent when its button is tapped, never by itself, and isn't kept.
+//
+// Repeat After Me never shows Gemini the sentence with the recording: asked with it (until v0.7.61), it wrote the sentence
+// down as heard whatever was said ("El pelo corre por la cama" for "El perro corre por la calle": every word clear). It
+// writes down what it hears, the app compares, and only then are tips asked for, without the recording.
 #pragma once
 
 #include <QByteArray>
@@ -55,6 +59,9 @@ struct SpokenCheck {             // Repeat After Me
     QList<SpokenWord> words;
     int clearWords() const;
 };
+// What was heard, against the sentence: a word heard as another one, or not at all, isn't clear. Words that sound the same
+// are the same one (in Spanish: tuvo and tubo, "a ver" and "haber"); words said besides the sentence's don't count.
+SpokenCheck compareHeard(const QString& sentence, const QString& heard, const QString& language);
 
 struct SpokenTurn {              // Conversation
     bool mine = false;
@@ -99,13 +106,15 @@ public:
     bool isAsking() const { return m_asking; }
 
     // The questions and their answers' shapes (tests).
-    static QString checkPrompt(const QString& sentence, const QString& language, const QString& to);
+    static QString listenPrompt(const QString& language, const QString& to);
+    static QString tipsPrompt(const SpokenCheck& check, const QString& sentence, const QString& language, const QString& to);
     static QString talkSystemPrompt(const SpeakTopic& topic, const QString& to);
-    static SpokenCheck checkFrom(const QJsonObject& answer, const QString& sentence);
+    static void addTips(SpokenCheck& check, const QJsonObject& answer);
 
     static constexpr int kTimeoutMs = 45000;
     static constexpr int kMaxTries = 3;
     static constexpr int kTurnsKept = 16;   // of the conversation, sent with each question
+    static constexpr int kTips = 4;         // words a tip is asked for: the first ones
 
 private:
     using Reply = std::function<void(const QJsonObject& answer, const QString& problem)>;
