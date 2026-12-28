@@ -520,8 +520,15 @@ void drawFitted(QPainter* p, const QRectF& box, Qt::Alignment vertical, QFont fo
         p->setFont(font);
         return p->boundingRect(QRectF(0, 0, box.width(), 10000), s, top).height() <= box.height() + 0.5;
     };
+    // No word broken in two while smaller letters can hold it whole ("Frankenstein;").
+    const auto wordsFit = [&] {
+        const QFontMetricsF fm(font);
+        for (const QString& word : text.split(QLatin1Char(' '), Qt::SkipEmptyParts))
+            if (fm.horizontalAdvance(word) > box.width()) return false;
+        return true;
+    };
     font.setPixelSize(largest);
-    while (font.pixelSize() > smallest && !fits(text)) font.setPixelSize(font.pixelSize() - 1);
+    while (font.pixelSize() > smallest && !(wordsFit() && fits(text))) font.setPixelSize(font.pixelSize() - 1);
     QString shown = text;
     if (!fits(shown)) {
         // The longest beginning that fits, cut at a word.
