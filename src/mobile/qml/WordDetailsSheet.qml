@@ -50,7 +50,7 @@ Popup {
 
     component SectionTitle: Label {
         Layout.topMargin: 12
-        font.pixelSize: 12
+        font.pixelSize: sheet.theme.px(12)
         font.weight: Font.DemiBold
         font.letterSpacing: 1
         color: sheet.theme.muted
@@ -106,7 +106,7 @@ Popup {
                     wrapMode: Text.Wrap
                     text: sheet.d.text || ""
                     font.family: sheet.theme.serif
-                    font.pixelSize: 28
+                    font.pixelSize: sheet.theme.px(28)
                     font.weight: Font.DemiBold
                     color: sheet.theme.fg
                 }
@@ -129,7 +129,7 @@ Popup {
                 Text14 {
                     objectName: "wdMeaning"
                     text: (sheet.d.meaning || "") !== "" ? sheet.d.meaning : qsTr("No meaning yet: Change Meaning gives it one.")
-                    font.pixelSize: 19
+                    font.pixelSize: sheet.theme.px(19)
                     color: (sheet.d.meaning || "") !== "" ? sheet.theme.fg : sheet.theme.muted
                 }
                 Text14 { visible: sheet.d.edited === true; text: qsTr("Chosen by hand."); color: sheet.theme.muted; font.pixelSize: sheet.theme.small }
@@ -209,7 +209,7 @@ Popup {
                                 Label {
                                     visible: place.modelData.where !== ""
                                     text: place.modelData.where
-                                    font.pixelSize: 12
+                                    font.pixelSize: sheet.theme.px(12)
                                     color: sheet.theme.muted
                                 }
                                 Label {
@@ -263,7 +263,7 @@ Popup {
                                     Layout.fillWidth: true
                                     wrapMode: Text.Wrap
                                     text: qsTr("This book isn't on this phone.")
-                                    font.pixelSize: 12
+                                    font.pixelSize: sheet.theme.px(12)
                                     color: sheet.theme.muted
                                 }
                             }
@@ -300,7 +300,7 @@ Popup {
                             textFormat: Text.StyledText
                             text: sheet.d.ownSentence || ""
                             font.family: sheet.theme.serif
-                            font.pixelSize: 17
+                            font.pixelSize: sheet.theme.px(17)
                             color: sheet.theme.fg
                         }
                         Label {

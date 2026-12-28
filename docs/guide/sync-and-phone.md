@@ -58,8 +58,11 @@ closed testing on Google Play.
 - **The translation sheet** slides up from the bottom; drag its top strip to any height (it remembers), flick it down to close
   it, double-tap the strip to fit the answer again. The arrow at the strip's right, or a flick up, makes that sheet full height
   (the next one opens at its usual height again); at full height the arrow closes it. A swipe never turns the page under it.
+  The buttons for the other engines (**Dictionary**, **Gemini**, **LM Studio**, **Offline**) stay at its bottom.
 - **A word inside a dictionary entry:** tap it to select it, then **Look Up** (or **Copy**) in its small bar.
 - **Pinch** for the text size: fingers apart, larger; together, smaller. The text changes as your fingers move.
+- **The app's own text** (menus, buttons, lists) follows Android's font size (Android's Settings ▸ Display ▸ Font size), up to
+  1.6 times the usual size. The book keeps the size you give it.
 - **The library** shows the book you're reading in a card with **Continue** and **Practice**; Practice opens Flashcards, the
   Word List or Translate without opening a book. The search is behind the magnifying glass; the filter and the order are one line
   under the card ("All Books · Recently Read"); **Search All Books**, **Go to Latest Bookmark** and **Show List** are in the ⋮

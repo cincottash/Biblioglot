@@ -33,7 +33,7 @@ Item {
         maximumLineCount: head.lines
         elide: Text.ElideRight
         font.family: head.small ? Qt.application.font.family : head.theme.serif
-        font.pixelSize: head.small ? 11 : head.size
+        font.pixelSize: head.theme.px(head.small ? 11 : head.size)
         font.weight: head.small ? Font.Normal : Font.DemiBold
         font.letterSpacing: head.small ? 1 : 0
         color: head.small ? head.theme.muted : head.theme.fg

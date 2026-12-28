@@ -95,14 +95,16 @@ Page {
     // A group of sections (the desktop's tabs).
     component Group: Label {
         Layout.topMargin: 26
-        font.pixelSize: 18
+        font.pixelSize: settings.theme.px(18)
         font.weight: Font.DemiBold
         color: settings.theme.fg
     }
     // A section's title, above its frame.
     component Section: Label {
         Layout.topMargin: 8
-        font.pixelSize: 12
+        Layout.fillWidth: true
+        wrapMode: Text.Wrap
+        font.pixelSize: settings.theme.px(12)
         font.weight: Font.DemiBold
         font.letterSpacing: 1
         color: settings.theme.muted
@@ -224,6 +226,7 @@ Page {
             Section { text: qsTr("WHILE READING") }
             Card {
                 Switch {
+                    Layout.fillWidth: true
                     objectName: "optTapSelectsWord"
                     text: qsTr("Tap a Word to Select It")
                     checked: settings.app.options.tapSelectsWord === true
@@ -240,13 +243,6 @@ Page {
                     Layout.fillWidth: true
                     checked: settings.app.options.askBookmarkOnClose === true
                     onToggled: settings.app.setOption("askBookmarkOnClose", checked)
-                    contentItem: Label {
-                        leftPadding: parent.indicator.width + parent.spacing
-                        text: parent.text
-                        wrapMode: Text.Wrap
-                        color: settings.theme.fg
-                        verticalAlignment: Text.AlignVCenter
-                    }
                 }
                 Note { text: qsTr("Asked on a page nothing was selected, looked up or marked on, and that has no bookmark.") }
                 Switch {
@@ -255,13 +251,6 @@ Page {
                     Layout.fillWidth: true
                     checked: settings.app.options.lockPageWhilePracticing === true
                     onToggled: settings.app.setOption("lockPageWhilePracticing", checked)
-                    contentItem: Label {
-                        leftPadding: parent.indicator.width + parent.spacing
-                        text: parent.text
-                        wrapMode: Text.Wrap
-                        color: settings.theme.fg
-                        verticalAlignment: Text.AlignVCenter
-                    }
                 }
                 Note { text: qsTr("While Practice, the Word List or Translate is open under the book, a swipe doesn't turn its page.") }
             }
@@ -269,12 +258,14 @@ Page {
             Section { text: qsTr("WORD LIST") }
             Card {
                 Switch {
+                    Layout.fillWidth: true
                     objectName: "practiceHighlights"
                     text: qsTr("Add Highlighted Words to the Word List")
                     checked: settings.app.options.practiceHighlights === true
                     onToggled: settings.app.setOption("practiceHighlights", checked)
                 }
                 Switch {
+                    Layout.fillWidth: true
                     objectName: "practiceLookups"
                     text: qsTr("Add Looked-Up Words to the Word List")
                     checked: settings.app.options.practiceLookups === true
@@ -282,6 +273,7 @@ Page {
                 }
                 // New words defined as Redefine in Context does, a moment after they join (the owner's choice, 2026-12-10).
                 Switch {
+                    Layout.fillWidth: true
                     objectName: "defineInContext"
                     text: qsTr("Define New Words in Context")
                     checked: settings.app.options.defineInContext === true
@@ -355,6 +347,7 @@ Page {
                 }
                 // The same switches as the desktop's Settings › Translation.
                 Switch {
+                    Layout.fillWidth: true
                     objectName: "optUseGemini"
                     text: qsTr("Use Gemini")
                     checked: settings.app.options.useGemini === true
@@ -367,20 +360,13 @@ Page {
                     checked: settings.app.options.geminiExplainOnly === true
                     onToggled: settings.app.setOption("geminiExplainOnly", checked)
                     Layout.fillWidth: true
-                    contentItem: Label {
-                        leftPadding: parent.indicator.width + parent.spacing
-                        text: parent.text
-                        wrapMode: Text.Wrap
-                        color: settings.theme.fg
-                        opacity: parent.enabled ? 1 : 0.5
-                        verticalAlignment: Text.AlignVCenter
-                    }
                 }
                 Note {
                     visible: settings.app.options.geminiExplainOnly === true && settings.app.options.useGemini === true
                     text: qsTr("Gemini then answers only Explain This Sentence. Words and sentences come from LM Studio (when set up below) and the offline dictionaries.")
                 }
                 Switch {
+                    Layout.fillWidth: true
                     objectName: "optBookOffline"
                     visible: settings.app.reading
                     text: qsTr("Keep This Book Offline")
@@ -462,6 +448,7 @@ Page {
             Card {
                 Note { text: qsTr("Translations from a model running on your computer, free and private. In LM Studio on the computer: Developer › Start Server, with Serve on Local Network on; then type the address it shows.") }
                 Switch {
+                    Layout.fillWidth: true
                     objectName: "optUseLmStudio"
                     text: qsTr("Use LM Studio")
                     checked: settings.app.options.useLmStudio === true
@@ -520,6 +507,7 @@ Page {
                 }
                 Note { text: qsTr("Optional downloads that work with no internet. Each is made from free data (Wiktionary, CC BY-SA 4.0; Open English WordNet, CC BY 4.0).") }
                 Switch {
+                    Layout.fillWidth: true
                     objectName: "optUseDictionary"
                     text: qsTr("Use the Offline Dictionaries")
                     checked: settings.app.options.useDictionary === true
@@ -558,6 +546,7 @@ Page {
                 visible: settings.app.translatorModels.length > 0
                 Note { text: qsTr("Translates sentences and passages on this phone, with no internet: Bergamot, the engine Firefox translates with, and Mozilla's models (MPL 2.0).") }
                 Switch {
+                    Layout.fillWidth: true
                     objectName: "optUseOfflineTranslator"
                     text: qsTr("Use the Offline Translator")
                     checked: settings.app.options.useOfflineTranslator === true
@@ -612,6 +601,7 @@ Page {
                     onMoved: settings.app.setOption("speechVolume", Math.round(value))
                 }
                 Switch {
+                    Layout.fillWidth: true
                     objectName: "optReadWordsAloud"
                     text: qsTr("Read Words Aloud When Translated")
                     checked: settings.app.options.readWordsAloud === true
@@ -698,6 +688,7 @@ Page {
                     text: settings.app.sync.last || ""
                 }
                 Switch {
+                    Layout.fillWidth: true
                     objectName: "syncAuto"
                     visible: settings.app.sync.signedIn === true
                     text: qsTr("Sync Automatically")
@@ -718,6 +709,7 @@ Page {
             Section { text: qsTr("BOOKS") }
             Card {
                 Switch {
+                    Layout.fillWidth: true
                     objectName: "syncUploadBooks"
                     visible: settings.app.sync.signedIn === true
                     text: qsTr("Upload Books")
@@ -725,6 +717,7 @@ Page {
                     onToggled: settings.app.setOption("syncUploadBooks", checked)
                 }
                 Switch {
+                    Layout.fillWidth: true
                     objectName: "syncDownloadAll"
                     visible: settings.app.sync.signedIn === true
                     text: qsTr("Download All Books")
@@ -732,6 +725,7 @@ Page {
                     onToggled: settings.app.setOption("syncDownloadAll", checked)
                 }
                 Switch {
+                    Layout.fillWidth: true
                     objectName: "syncMobileData"
                     visible: settings.app.sync.signedIn === true
                     text: qsTr("Use Mobile Data for Books")

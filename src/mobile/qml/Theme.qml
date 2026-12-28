@@ -16,8 +16,13 @@ QtObject {
     readonly property color accentText: (0.299 * accent.r + 0.587 * accent.g + 0.114 * accent.b) > 0.6 ? "#1A1408" : "#FFFFFF"
 
     readonly property string serif: "Literata"
-    readonly property int small: 13
-    readonly property int body: 15
-    readonly property int title: 19
+    // The phone's font size (Android's Settings > Display): 1 is the usual one (the owner's request, 2026-12-28).
+    property real fontScale: 1
+    readonly property int small: px(13)
+    readonly property int body: px(15)
+    readonly property int title: px(19)
+    // A text size, as large as the phone wants it. Large text grows less, as Android itself does it: it is readable
+    // already, and a heading would leave the screen.
+    function px(size) { return Math.round(size * (1 + (fontScale - 1) * Math.min(1, 18 / size))) }
     readonly property int touch: 48          // the smallest comfortable touch target
 }

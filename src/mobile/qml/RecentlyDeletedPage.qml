@@ -29,7 +29,7 @@ Page {
                 theme: page.theme
                 onClicked: page.closeRequested()
             }
-            Label { text: qsTr("Recently Deleted"); font.pixelSize: page.theme.title; font.weight: Font.DemiBold; color: page.theme.fg; Layout.fillWidth: true; elide: Text.ElideRight }
+            Label { text: qsTr("Recently Deleted"); font.pixelSize: page.theme.title; font.weight: Font.DemiBold; color: page.theme.fg; Layout.fillWidth: true; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 13; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight }
             BarButton {
                 objectName: "deletedRestoreAll"
                 visible: page.items.some(function(i) { return i.canRestore })

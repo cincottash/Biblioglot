@@ -4,6 +4,20 @@ import QtQuick.Controls.Basic as B
 
 B.Button {
     id: control
+    // Words with no room (a large font size on a narrow phone) get smaller, and only then end in "…".
+    contentItem: Text {
+        text: control.text
+        textFormat: Text.PlainText
+        font: control.font
+        fontSizeMode: Text.HorizontalFit
+        minimumPixelSize: 11
+        elide: Text.ElideRight
+        horizontalAlignment: Text.AlignHCenter
+        verticalAlignment: Text.AlignVCenter
+        color: control.checked || control.highlighted ? control.palette.brightText
+               : control.flat && !control.down ? (control.visualFocus ? control.palette.highlight : control.palette.windowText)
+                                               : control.palette.buttonText
+    }
     background: Rectangle {
         implicitWidth: 64
         implicitHeight: 44

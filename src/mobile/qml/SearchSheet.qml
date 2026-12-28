@@ -178,7 +178,7 @@ Drawer {
                         color: sheet.theme.fg
                         text: sheet.marked(modelData)
                     }
-                    Label { text: modelData.page ? qsTr("Page %1").arg(modelData.page) : ""; font.pixelSize: 12; color: sheet.theme.muted }
+                    Label { text: modelData.page ? qsTr("Page %1").arg(modelData.page) : ""; font.pixelSize: sheet.theme.px(12); color: sheet.theme.muted }
                 }
                 onClicked: { sheet.app.goToSearchResult(index); sheet.close() }
             }

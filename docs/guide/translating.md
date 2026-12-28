@@ -22,7 +22,8 @@ Search Wikipedia.
   last, without another right-click. Click it again to remove the highlight, which also takes that place out of the Word
   List; the word itself goes with its last place, and **Undo** brings both back.
 - **Translate With**, under an answer, has a button for each engine that can answer (**Dictionary**, **Gemini**,
-  **LM Studio**, **Offline**): click one for its answer, and another to go back.
+  **LM Studio**, **Offline**): click one for its answer, and another to go back. On the phone these buttons are always at
+  the bottom of the sheet, however long the answer is.
 
 Prefer the pop-up as soon as you select? Turn on **Tools ▸ Translation ▸ Translate When Text Is Selected**.
 

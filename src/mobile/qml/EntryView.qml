@@ -21,7 +21,8 @@ ColumnLayout {
         id: body
         objectName: view.prefix + "Body"
         Layout.fillWidth: true
-        text: view.html
+        // Its sizes are written for the usual text size: as large as the phone's.
+        text: view.html.replace(/font-size: (\d\d)px/g, (all, n) => "font-size: " + view.theme.px(Number(n)) + "px")
         textFormat: TextEdit.RichText
         wrapMode: TextEdit.Wrap
         readOnly: true
@@ -129,7 +130,7 @@ ColumnLayout {
         Layout.topMargin: wordBar.visible ? wordBar.height : 0
         text: qsTr("Tap a word of the entry to select it, then Look Up for its own entry. Press and hold, then drag, for several words.")
         color: view.theme.muted
-        font.pixelSize: 12
+        font.pixelSize: view.theme.px(12)
         wrapMode: Text.Wrap
     }
 }

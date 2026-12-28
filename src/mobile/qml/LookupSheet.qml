@@ -127,7 +127,7 @@ WordSheet {
         text: "→ " + (sheet.r.lemma || "")
         wrapMode: Text.Wrap
         font.family: sheet.theme.serif
-        font.pixelSize: 16
+        font.pixelSize: sheet.theme.px(16)
         color: sheet.theme.muted
     }
     Label {
@@ -177,7 +177,7 @@ WordSheet {
         visible: sheet.r.failed === true
         text: sheet.r.failTitle || ""
         wrapMode: Text.Wrap
-        font.pixelSize: 18
+        font.pixelSize: sheet.theme.px(18)
         color: sheet.theme.fg
     }
     Label {
@@ -186,7 +186,7 @@ WordSheet {
         visible: !sheet.hasEntry && (sheet.r.translation || "").length > 0
         text: sheet.r.translation || ""
         wrapMode: Text.Wrap
-        font.pixelSize: 18
+        font.pixelSize: sheet.theme.px(18)
         color: sheet.theme.fg
     }
     // Explain This Sentence: the notes on its grammar and idioms (as on the desktop).
@@ -194,7 +194,7 @@ WordSheet {
         Layout.topMargin: 6
         visible: sheet.r.explain === true && (sheet.r.explanation || []).length > 0
         text: qsTr("HOW IT WORKS")
-        font.pixelSize: 12
+        font.pixelSize: sheet.theme.px(12)
         font.weight: Font.DemiBold
         font.letterSpacing: 1
         color: sheet.theme.muted
@@ -252,9 +252,8 @@ WordSheet {
         font.pixelSize: sheet.theme.small
         color: sheet.theme.fg
     }
-    EnginePills {
-        Layout.fillWidth: true
-        Layout.topMargin: 6
+    foot: EnginePills {
+        width: parent ? parent.width : 0
         theme: sheet.theme
         prefix: "lookup"
         engines: sheet.r.loading === true ? [] : (sheet.r.engines || [])
@@ -318,7 +317,7 @@ WordSheet {
         visible: text.length > 0
         text: sheet.hasEntry ? (sheet.shown.source || sheet.r.source || "") : (sheet.r.source || "")
         wrapMode: Text.Wrap
-        font.pixelSize: 11
+        font.pixelSize: sheet.theme.px(11)
         color: sheet.theme.muted
     }
 }

@@ -44,7 +44,7 @@ Page {
             qsTr("Highlight in a color, add a note, or bookmark the word. Everything is in the Notebook (Contents and Notebook > Notebook)."),
             qsTr("Removing a highlight takes that place out of the Word List too; Undo brings both back.") ] },
         { title: qsTr("Translation"), lines: [
-            qsTr("A single word starts with the offline dictionary's entry. Translate With, under an answer, asks another engine."),
+            qsTr("A single word starts with the offline dictionary's entry. The buttons at the bottom ask another engine."),
             qsTr("Gemini (Google, online) answers in context; add a free key in Settings. The offline dictionaries work without the internet. Your Word List is asked last."),
             qsTr("At Gemini's daily limit (the free plan's), a lookup that would ask Gemini asks first: Ask Gemini Anyway, or go on with the next engine. The question says when the limit renews."),
             qsTr("In Settings: use Gemini only for Explain This Sentence, how long to wait for it, and Keep This Book Offline."),
@@ -101,7 +101,7 @@ Page {
                     Label {
                         Layout.topMargin: 14
                         text: modelData.title.toUpperCase()
-                        font.pixelSize: 12
+                        font.pixelSize: guide.theme.px(12)
                         font.weight: Font.DemiBold
                         font.letterSpacing: 1
                         color: guide.theme.muted

@@ -20,7 +20,10 @@ ApplicationWindow {
     readonly property int safeTop: app.safeTop
     readonly property int safeBottom: app.safeBottom
 
-    Theme { id: appTheme; colors: win.app.colors }
+    Theme { id: appTheme; colors: win.app.colors; fontScale: win.app.fontScale }
+
+    // Text without a size of its own (buttons, fields, lists, menus): as large as the phone wants it.
+    font.pixelSize: appTheme.px(Qt.application.font.pixelSize)
 
     // The controls (buttons, fields, sliders) in the theme's colors: a highlighted button in the accent color.
     palette.window: appTheme.bg
@@ -249,6 +252,9 @@ ApplicationWindow {
         }
     }
     onClosing: (close) => {
-        close.accepted = win.goBack()
+        const leave = win.goBack()
+        // On a phone the app goes to the background, as from the newer Androids' Back (exitApp).
+        if (leave && Qt.platform.os === "android") win.app.exitApp()
+        close.accepted = leave && Qt.platform.os !== "android"
     }
 }

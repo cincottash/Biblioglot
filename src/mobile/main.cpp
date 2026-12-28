@@ -6,6 +6,7 @@
 // --theme <any theme key>, --screen library|reader|settings|menu, --part contents|notebook|search|look|selection|
 // dictionary). Problems are reported on the command line, never in a dialog.
 #include "AndroidBack.h"
+#include "AndroidSystem.h"
 #include "BookPage.h"
 #include "MobileApp.h"
 
@@ -173,12 +174,16 @@ int main(int argc, char** argv)
     // The interface font: the system's own (Roboto on Android, Segoe UI on Windows), else the bundled one.
     QFont ui = QGuiApplication::font();
     ui.setFamilies({QStringLiteral("Roboto"), QStringLiteral("Segoe UI"), QStringLiteral("Noto Sans"), QStringLiteral("Atkinson Hyperlegible")});
+    // One size to start from, grown in one place (Theme.fontScale). Qt's own on Android has the phone's font size in it
+    // already, as it was at the app's first start, and never follows it after that (found on the emulator, 2026-12-28).
+    ui.setPixelSize(14);
     QGuiApplication::setFont(ui);
 
     MobileApp mobile(folder);
     if (!mobile.isOpen()) return fail(mobile.message());
     if (cli.isSet(QStringLiteral("theme"))) mobile.setTheme(cli.value(QStringLiteral("theme")));
     if (screenshot) mobile.setQuietForTests(true);   // never the system's speech engine
+    mobile.setFontScale(android_system::fontScale());
     if (cli.isSet(QStringLiteral("text-size"))) mobile.setTextSize(cli.value(QStringLiteral("text-size")).toInt());
     if (screenshot) mobile.setAlongside(cli.isSet(QStringLiteral("alongside")));
     if (cli.isSet(QStringLiteral("language"))) mobile.setReaderLanguage(cli.value(QStringLiteral("language")));

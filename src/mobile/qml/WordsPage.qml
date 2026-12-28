@@ -107,7 +107,7 @@ Page {
 
     component Section: Label {
         Layout.topMargin: 14
-        font.pixelSize: 12
+        font.pixelSize: words.theme.px(12)
         font.weight: Font.DemiBold
         font.letterSpacing: 1
         color: words.theme.muted
@@ -133,7 +133,7 @@ Page {
             text: boxWords.hint
             wrapMode: Text.Wrap
             color: words.theme.muted
-            font.pixelSize: 12
+            font.pixelSize: words.theme.px(12)
         }
     }
     // ---- Practice's start page, redesigned (the owner, 2026-12-16; signed off on mock-ups): its choices in rounded
@@ -186,7 +186,7 @@ Page {
                     spacing: 10
                     Label {
                         text: sec.title
-                        font.pixelSize: 12
+                        font.pixelSize: words.theme.px(12)
                         font.weight: Font.DemiBold
                         font.letterSpacing: 1
                         color: words.theme.muted
@@ -197,7 +197,7 @@ Page {
                         visible: sec.folded
                         text: sec.summary
                         elide: Text.ElideRight
-                        font.pixelSize: 12
+                        font.pixelSize: words.theme.px(12)
                         color: words.theme.muted
                     }
                     Item { Layout.fillWidth: true; visible: !sec.folded }
@@ -316,7 +316,7 @@ Page {
                 text: row.hint
                 wrapMode: Text.Wrap
                 color: words.theme.muted
-                font.pixelSize: 12
+                font.pixelSize: words.theme.px(12)
             }
         }
         Switch {
@@ -328,7 +328,7 @@ Page {
     }
     // A choice's name over its list.
     component FieldName: Label {
-        font.pixelSize: 12
+        font.pixelSize: words.theme.px(12)
         color: words.theme.muted
     }
     // A practice option: a check box bound to one of the app's options by name.
@@ -425,7 +425,7 @@ Page {
                 Layout.fillWidth: true
                 text: qsTr("Meanings From Your Word List and the Translation Engines")
                 wrapMode: Text.Wrap
-                font.pixelSize: 12
+                font.pixelSize: words.theme.px(12)
                 color: words.theme.muted
             }
             ListView {
@@ -507,7 +507,7 @@ Page {
                         text: group.modelData.asking ? qsTr("Asking…") : group.modelData.why
                         wrapMode: Text.Wrap
                         font.italic: true
-                        font.pixelSize: 13
+                        font.pixelSize: words.theme.px(13)
                         color: words.theme.muted
                     }
                 }
@@ -516,7 +516,7 @@ Page {
                 Layout.fillWidth: true
                 text: qsTr("Engines that are off or not set up aren't asked (Settings).")
                 wrapMode: Text.Wrap
-                font.pixelSize: 12
+                font.pixelSize: words.theme.px(12)
                 color: words.theme.muted
             }
         }
@@ -794,7 +794,7 @@ Page {
                 visible: false
                 text: qsTr("There is already a deck with this name.")
                 wrapMode: Text.Wrap
-                font.pixelSize: 13
+                font.pixelSize: words.theme.px(13)
                 color: words.theme.muted
             }
         }
@@ -887,6 +887,16 @@ Page {
                 color: words.theme.pop
                 border.color: words.theme.line
                 readonly property real segment: (width - 8) / 3
+                // Their names in one size, small enough for the longest; under a readable size in two lines instead.
+                readonly property var names: [qsTr("Practice"), qsTr("Word List"), qsTr("Translate")]
+                readonly property int usual: words.theme.small + 1
+                readonly property real longest: names.reduce((w, t) => Math.max(w, tabWords.advanceWidth(t)), 1)
+                readonly property real longestWord: names.join(" ").split(" ").reduce((w, t) => Math.max(w, tabWords.advanceWidth(t)), 1)
+                readonly property int oneLine: Math.floor(usual * Math.min(1, (segment - 12) / longest))
+                readonly property bool twoLines: oneLine < 11
+                readonly property bool withIcons: segment - 10 >= 18 + 6 + longest   // for all three, or for none
+                readonly property int namePx: twoLines ? Math.max(9, Math.min(12, Math.floor(usual * (segment - 12) / longestWord))) : oneLine
+                FontMetrics { id: tabWords; font.family: Qt.application.font.family; font.pixelSize: sections.usual; font.weight: Font.DemiBold }
                 Rectangle {
                     objectName: "sectionPill"
                     x: 4 + words.tab * sections.segment
@@ -917,7 +927,7 @@ Page {
                             contentItem: Item {
                                 id: tabFace
                                 readonly property real room: sections.segment - 10
-                                readonly property bool withIcon: room >= 18 + 6 + tabText.implicitWidth
+                                readonly property bool withIcon: sections.withIcons
                                 Row {
                                     anchors.centerIn: parent
                                     spacing: 6
@@ -935,10 +945,11 @@ Page {
                                         anchors.verticalCenter: parent.verticalCenter
                                         width: Math.min(implicitWidth, tabFace.room - (tabFace.withIcon ? 24 : 0))
                                         text: modelData.text
-                                        font.pixelSize: words.theme.small + 1
+                                        font.pixelSize: sections.namePx
+                                        wrapMode: sections.twoLines ? Text.WordWrap : Text.NoWrap
+                                        maximumLineCount: 2
+                                        lineHeight: sections.twoLines ? 0.9 : 1
                                         font.weight: Font.DemiBold
-                                        fontSizeMode: Text.HorizontalFit
-                                        minimumPixelSize: 9
                                         elide: Text.ElideRight
                                         horizontalAlignment: Text.AlignHCenter
                                         color: words.tab === index ? words.theme.accentText : words.theme.muted
@@ -1007,7 +1018,7 @@ Page {
                             spacing: 8
                             Label {
                                 text: Number(words.p.cards || 0).toLocaleString(Qt.locale(), 'f', 0)
-                                font.pixelSize: 32
+                                font.pixelSize: words.theme.px(32)
                                 font.weight: Font.Bold
                                 color: words.theme.fg
                             }
@@ -1208,7 +1219,7 @@ Page {
                                                      : qsTr("You see the word as the book has it and say what it means in %1.").arg(cardsSection.mine)
                         wrapMode: Text.Wrap
                         color: words.theme.muted
-                        font.pixelSize: 12
+                        font.pixelSize: words.theme.px(12)
                     }
                     // How: two short choices (the owner's request, 2026-12-10: "this menu is really confusing"; what joins
                     // the Word List is in Settings now).
@@ -1238,7 +1249,7 @@ Page {
                         text: qsTr("What the card shows before you turn it over.")
                         wrapMode: Text.Wrap
                         color: words.theme.muted
-                        font.pixelSize: 12
+                        font.pixelSize: words.theme.px(12)
                     }
                     // The order the cards come in.
                     FieldName { text: qsTr("Order") }
@@ -1623,7 +1634,7 @@ Page {
                             wrapMode: Text.Wrap
                             text: words.p.front || ""
                             font.family: card.family
-                            font.pixelSize: Math.round((words.p.frontIsLong ? 19 : 30) * card.scale)
+                            font.pixelSize: Math.round(words.theme.px(words.p.frontIsLong ? 19 : 30) * card.scale)
                             color: words.theme.fg
                         }
                         Label {
@@ -1669,7 +1680,7 @@ Page {
                             visible: words.p.revealed === true
                             text: words.p.back || ""
                             font.family: card.family
-                            font.pixelSize: Math.round(22 * card.scale)
+                            font.pixelSize: Math.round(words.theme.px(22) * card.scale)
                             color: words.theme.accent
                         }
                         Label {
@@ -1698,7 +1709,7 @@ Page {
                             horizontalAlignment: Text.AlignHCenter
                             visible: words.p.revealed === true && text.length > 0
                             text: words.p.source || ""
-                            font.pixelSize: Math.round(12 * card.scale)
+                            font.pixelSize: Math.round(words.theme.px(12) * card.scale)
                             color: words.theme.muted
                         }
                     }
@@ -1892,7 +1903,7 @@ Page {
                             Layout.fillWidth: true
                             text: words.addedText
                             elide: Text.ElideRight
-                            font.pixelSize: 13
+                            font.pixelSize: words.theme.px(13)
                             color: words.theme.muted
                         }
                         Button {
@@ -1974,7 +1985,7 @@ Page {
                         visible: !findRow.running && (findRow.f.result || "") !== ""
                         text: findRow.f.result || ""
                         wrapMode: Text.Wrap
-                        font.pixelSize: 13
+                        font.pixelSize: words.theme.px(13)
                         color: words.theme.muted
                     }
                     RowLayout {
@@ -1987,7 +1998,7 @@ Page {
                                   : findRow.missing === 1 ? qsTr("1 word without a meaning")
                                   : qsTr("%1 words without a meaning").arg(findRow.missing)
                             wrapMode: Text.Wrap
-                            font.pixelSize: 13
+                            font.pixelSize: words.theme.px(13)
                             color: words.theme.muted
                         }
                         Button {
@@ -2027,7 +2038,7 @@ Page {
                                                         : qsTr("%1 words highlighted but not in the Word List").arg(missingRow.count))
                               : (missingRow.m.result || "")
                         wrapMode: Text.Wrap
-                        font.pixelSize: 13
+                        font.pixelSize: words.theme.px(13)
                         color: words.theme.muted
                     }
                     Button {
@@ -2076,7 +2087,7 @@ Page {
                                                  : (contextRow.c.status || "")
                         visible: text !== ""
                         wrapMode: Text.Wrap
-                        font.pixelSize: 13
+                        font.pixelSize: words.theme.px(13)
                         color: contextRow.limit !== "" ? words.theme.fg : words.theme.muted
                     }
                     Item { Layout.fillWidth: true; visible: !(contextRow.running || (contextRow.c.status || "") !== "") }
@@ -2164,7 +2175,7 @@ Page {
                             Layout.fillWidth: true
                             visible: entry.modelData.needsMeaning
                             text: qsTr("No Meaning Yet") + " · " + qsTr("Find a Meaning…")
-                            font.pixelSize: 13
+                            font.pixelSize: words.theme.px(13)
                             font.underline: true
                             color: words.theme.accent
                             MouseArea {
@@ -2193,7 +2204,7 @@ Page {
                                 Label {
                                     anchors.verticalCenter: parent.verticalCenter
                                     text: "+" + entry.modelData.alternatives.length
-                                    font.pixelSize: 13
+                                    font.pixelSize: words.theme.px(13)
                                     color: words.theme.muted
                                 }
                                 Icon {
@@ -2241,7 +2252,7 @@ Page {
                                 Layout.fillWidth: true
                                 text: qsTr("Tap a meaning to show it instead.")
                                 wrapMode: Text.Wrap
-                                font.pixelSize: 12
+                                font.pixelSize: words.theme.px(12)
                                 color: words.theme.muted
                             }
                         }
@@ -2268,7 +2279,7 @@ Page {
                                        entry.modelData.lookedUp ? qsTr("Looked Up %1").arg(entry.modelData.lookedUp) : ""].filter((s) => s.length > 0).join(" · ")
                                 wrapMode: Text.Wrap
                                 maximumLineCount: 2
-                                font.pixelSize: 12
+                                font.pixelSize: words.theme.px(12)
                                 color: words.theme.muted
                             }
                             // The other places (and books) it was looked up in (the owner's request, 2026-12-10, as the
@@ -2289,7 +2300,7 @@ Page {
                                     Label {
                                         anchors.verticalCenter: parent.verticalCenter
                                         text: "+" + entry.modelData.otherPlaces
-                                        font.pixelSize: 13
+                                        font.pixelSize: words.theme.px(13)
                                         color: words.theme.muted
                                     }
                                     Icon {
@@ -2333,7 +2344,7 @@ Page {
                                         Label {
                                             Layout.fillWidth: true
                                             text: "· " + otherPlace.modelData.where
-                                            font.pixelSize: 13
+                                            font.pixelSize: words.theme.px(13)
                                             color: otherPlace.modelData.here ? words.theme.fg : words.theme.muted
                                             elide: Text.ElideRight
                                         }
@@ -2342,7 +2353,7 @@ Page {
                                             leftPadding: 10
                                             visible: text !== ""
                                             text: otherPlace.modelData.here ? otherPlace.modelData.sentence : qsTr("This book isn't in the library on this device.")
-                                            font.pixelSize: 12
+                                            font.pixelSize: words.theme.px(12)
                                             font.italic: otherPlace.modelData.here
                                             color: words.theme.muted
                                             elide: Text.ElideRight
@@ -2358,7 +2369,7 @@ Page {
                                 Layout.fillWidth: true
                                 text: qsTr("Tap a place to open the book there.")
                                 wrapMode: Text.Wrap
-                                font.pixelSize: 12
+                                font.pixelSize: words.theme.px(12)
                                 color: words.theme.muted
                             }
                         }
@@ -2384,8 +2395,13 @@ Page {
                 Rectangle { anchors.bottom: parent.bottom; x: 16; width: parent.width - 32; height: 1; color: words.theme.line }
             }
             Label {
-                anchors.centerIn: parent
-                width: parent.width - 48
+                objectName: "noWords"
+                // Of the list itself, in the room under the search, book and order. (Inside its content it was as high as
+                // the header and lay hidden behind them.)
+                parent: list
+                x: 24
+                y: filterBlock.height + Math.max(8, (list.height - filterBlock.height - height) / 2)
+                width: list.width - 48
                 visible: list.count === 0
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.Wrap
@@ -2417,7 +2433,7 @@ Page {
                     // One word alone isn't practised (the owner's rule, 2026-12-10): Practice shows from two.
                     text: words.chosen.length === 1 ? qsTr("1 Selected: select another to practice them")
                                                     : qsTr("%1 Selected").arg(words.chosen.length)
-                    font.pixelSize: 13
+                    font.pixelSize: words.theme.px(13)
                     color: words.theme.muted
                     elide: Text.ElideRight
                 }

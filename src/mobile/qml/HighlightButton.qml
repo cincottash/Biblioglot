@@ -58,7 +58,7 @@ AbstractButton {
                 anchors.verticalCenter: parent.verticalCenter
                 text: hb.done ? (hb.current !== "" ? qsTr("Highlight Removed") : qsTr("Highlighted"))
                               : hb.current !== "" ? qsTr("Remove Highlight") : qsTr("Highlight")
-                font.pixelSize: 14
+                font.pixelSize: hb.theme.px(14)
                 color: hb.theme ? (hb.done ? hb.theme.muted : hb.theme.fg) : "black"
             }
         }

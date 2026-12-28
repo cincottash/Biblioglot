@@ -43,7 +43,7 @@ Item {
             Label {
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
-                font.pixelSize: 12
+                font.pixelSize: tools.theme.px(12)
                 color: tools.theme.muted
                 text: qsTr("Every format can be read back with Import Highlights, here or on the desktop.")
             }
@@ -147,13 +147,13 @@ Item {
                     Layout.topMargin: 6
                     visible: !importDialog.done && (importDialog.data_.mismatches || []).length > 0
                     text: qsTr("Not in This Book's Text")
-                    font.pixelSize: 12
+                    font.pixelSize: tools.theme.px(12)
                     font.weight: Font.DemiBold
                     color: tools.theme.muted
                 }
                 Repeater {
                     model: importDialog.done ? [] : (importDialog.data_.mismatches || [])
-                    delegate: Label { required property string modelData; Layout.fillWidth: true; wrapMode: Text.Wrap; text: modelData; font.pixelSize: 12; color: tools.theme.muted }
+                    delegate: Label { required property string modelData; Layout.fillWidth: true; wrapMode: Text.Wrap; text: modelData; font.pixelSize: tools.theme.px(12); color: tools.theme.muted }
                 }
                 Label {
                     objectName: "importResult"

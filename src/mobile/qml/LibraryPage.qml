@@ -306,7 +306,7 @@ Page {
                     ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 5
-                        Label { text: qsTr("Continue Reading"); font.pixelSize: 12; color: page.theme.muted }
+                        Label { text: qsTr("Continue Reading"); font.pixelSize: page.theme.px(12); color: page.theme.muted }
                         Label {
                             objectName: "continueTitle"
                             Layout.fillWidth: true
@@ -336,7 +336,7 @@ Page {
                             Layout.fillWidth: true
                             text: [page.app.continueReading.page || "", page.app.continueReading.percent || ""].filter((s) => s.length > 0).join(" · ")
                             elide: Text.ElideRight
-                            font.pixelSize: 12
+                            font.pixelSize: page.theme.px(12)
                             color: page.theme.muted
                         }
                     }
@@ -415,7 +415,7 @@ Page {
                                 readonly property int due: page.app && page.app.practice ? (page.app.practice.cards || 0) : 0
                                 text: due === 1 ? qsTr("1 card to practice") : qsTr("%1 cards to practice").arg(due)
                                 color: page.theme.muted
-                                font.pixelSize: 12
+                                font.pixelSize: page.theme.px(12)
                             }
                         }
                     }
@@ -460,13 +460,22 @@ Page {
         // "Library", then the filter and the order on one line (they were a row of boxes: the owner's report,
         // 2026-12-16, "very busy"): each opens its choices.
         RowLayout {
+            id: libraryLine
             objectName: "libraryLine"
             Layout.fillWidth: true
             Layout.leftMargin: 18
             Layout.rightMargin: 10
             Layout.topMargin: 14
             spacing: 2
+            // What the filter and the order share, from the screen's width (never from this row's: too long a word made
+            // the row wider, and the row then let the word be longer still).
+            readonly property real room: page.width - 18 - 10 - libraryWord.implicitWidth - 38
+            // Both in one size: smaller when they have no room side by side.
+            readonly property real wordRoom: room - 20 - filterButton.leftPadding - filterButton.rightPadding - sortButton.leftPadding - sortButton.rightPadding
+            readonly property int wordPx: Math.max(12, Math.floor(page.theme.small * Math.min(1, wordRoom / Math.max(1, lineWords.advanceWidth(page.filterName) + lineWords.advanceWidth(sortButton.sortName)))))
+            FontMetrics { id: lineWords; font.family: Qt.application.font.family; font.pixelSize: page.theme.small }
             Label {
+                id: libraryWord
                 text: qsTr("Library")
                 font.pixelSize: page.theme.body + 2
                 font.weight: Font.DemiBold
@@ -478,9 +487,9 @@ Page {
             ToolButton {
                 id: filterButton
                 objectName: "filterButton"
-                Layout.maximumWidth: Math.max(60, (parent.width - 100) / 2)
+                Layout.maximumWidth: Math.max(60, libraryLine.room / 2, libraryLine.room - sortButton.implicitWidth)
                 implicitHeight: page.theme.touch
-                font.pixelSize: page.theme.small
+                font.pixelSize: libraryLine.wordPx
                 text: page.filterName
                 contentItem: Label {
                     id: filterText
@@ -498,9 +507,9 @@ Page {
             ToolButton {
                 id: sortButton
                 objectName: "librarySort"
-                Layout.maximumWidth: Math.max(80, (parent.width - 100) / 2)
+                Layout.maximumWidth: Math.max(80, libraryLine.room / 2, libraryLine.room - filterButton.implicitWidth)
                 implicitHeight: page.theme.touch
-                font.pixelSize: page.theme.small
+                font.pixelSize: libraryLine.wordPx
                 readonly property string sortName: {
                     const list = page.app ? page.app.librarySorts() : []
                     for (let i = 0; i < list.length; ++i) if (list[i].key === page.app.librarySort) return list[i].name
@@ -632,7 +641,10 @@ Page {
                             text: tile.title
                             wrapMode: Text.Wrap
                             font.family: page.theme.serif
-                            font.pixelSize: 16
+                            font.pixelSize: 16   // a cover, as its picture would be: not the phone's font size
+                            fontSizeMode: Text.Fit   // a long title whole
+                            minimumPixelSize: 9
+                            elide: Text.ElideRight
                             color: page.theme.fg
                         }
                     }
@@ -651,7 +663,7 @@ Page {
                               : tile.finished ? qsTr("Finished") + (tile.author ? "  ·  " + tile.author : "")
                               : tile.progress > 0.0005 ? Math.round(tile.progress * 100) + " %  ·  " + tile.author : tile.author
                         elide: Text.ElideRight
-                        font.pixelSize: 12
+                        font.pixelSize: page.theme.px(12)
                         color: tile.missing ? "#C0392B" : tile.onDrive.length > 0 ? page.theme.accent : page.theme.muted
                     }
                 }
@@ -727,7 +739,7 @@ Page {
                             text: row.missing ? qsTr("File Not Found") : row.onDrive.length > 0 ? row.onDrive
                                   : row.finished ? qsTr("Finished")
                                   : row.progress > 0.0005 ? Math.round(row.progress * 100) + " %" : qsTr("Not Started")
-                            font.pixelSize: 12
+                            font.pixelSize: page.theme.px(12)
                             color: row.missing ? "#C0392B" : row.onDrive.length > 0 ? page.theme.accent : page.theme.muted
                         }
                     }
@@ -996,7 +1008,7 @@ Page {
                     topPadding: 14
                     bottomPadding: 4
                     text: entry.modelData.group.toUpperCase()
-                    font.pixelSize: 12
+                    font.pixelSize: page.theme.px(12)
                     font.weight: Font.DemiBold
                     font.letterSpacing: 1
                     color: page.theme.muted

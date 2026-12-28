@@ -17,6 +17,8 @@ Page {
     readonly property bool talk: p.mode === "talk"
     readonly property bool recording: p.state === "recording"
     readonly property bool wide: width > height   // sideways: the microphone beside the words, not under them
+    // Without a key the microphone does nothing: on a small phone with large text it leaves its room to the sentence.
+    readonly property bool noRoomForMic: !wide && (p.missing || "").length > 0 && height < 600 * theme.fontScale
     property var meanings: ({})                   // the other side's words whose meaning is shown, by their number
 
     Component.onCompleted: app.openSpeak()
@@ -56,6 +58,9 @@ Page {
             color: page.theme.pop
             border.color: page.theme.line
             readonly property real part: (width - 8) / 2
+            // Both names in one size, small enough for the longer.
+            readonly property real longest: [qsTr("Repeat After Me"), qsTr("Conversation")].reduce((w, t) => Math.max(w, wayWords.advanceWidth(t)), 1)
+            FontMetrics { id: wayWords; font.family: Qt.application.font.family; font.pixelSize: page.theme.small + 1; font.weight: Font.DemiBold }
             Rectangle {
                 x: 4 + (page.talk ? ways.part : 0)
                 y: 4
@@ -80,10 +85,8 @@ Page {
                         Accessible.name: modelData.text
                         contentItem: Label {
                             text: way.modelData.text
-                            font.pixelSize: page.theme.small + 1
+                            font.pixelSize: Math.max(9, Math.floor((page.theme.small + 1) * Math.min(1, (ways.part - 28) / ways.longest)))
                             font.weight: Font.DemiBold
-                            fontSizeMode: Text.HorizontalFit
-                            minimumPixelSize: 9
                             horizontalAlignment: Text.AlignHCenter
                             verticalAlignment: Text.AlignVCenter
                             color: (way.modelData.mode === "talk") === page.talk ? page.theme.accentText : page.theme.muted
@@ -147,7 +150,7 @@ Page {
                         wrapMode: Text.Wrap
                         text: page.p.own === true ? qsTr("A sentence to start with")
                               : (page.p.word || "").length > 0 ? qsTr("From your word list: %1").arg(page.p.word) : qsTr("From your word list")
-                        font.pixelSize: 12
+                        font.pixelSize: page.theme.px(12)
                         font.weight: Font.DemiBold
                         color: page.theme.muted
                     }
@@ -158,7 +161,7 @@ Page {
                         textFormat: Text.StyledText
                         text: page.p.sentence || ""
                         font.family: page.theme.serif
-                        font.pixelSize: 21
+                        font.pixelSize: page.theme.px(21)
                         lineHeight: 1.25
                         color: page.theme.fg
                     }
@@ -168,7 +171,7 @@ Page {
                         visible: text.length > 0
                         wrapMode: Text.Wrap
                         text: page.p.translation || ""
-                        font.pixelSize: 14
+                        font.pixelSize: page.theme.px(14)
                         color: page.theme.muted
                     }
                     Flow {
@@ -191,7 +194,7 @@ Page {
                             Layout.fillWidth: true
                             wrapMode: Text.Wrap
                             text: page.p.title || ""
-                            font.pixelSize: 16
+                            font.pixelSize: page.theme.px(16)
                             font.weight: Font.DemiBold
                             color: page.theme.fg
                         }
@@ -255,7 +258,7 @@ Page {
                                     wrapMode: Text.Wrap
                                     text: turn.modelData.text
                                     textFormat: Text.PlainText
-                                    font.pixelSize: 16
+                                    font.pixelSize: page.theme.px(16)
                                     color: page.theme.fg
                                 }
                                 Rectangle { visible: note.visible; width: parent.width; height: 1; color: page.theme.line }
@@ -267,7 +270,7 @@ Page {
                                     wrapMode: Text.Wrap
                                     text: turn.mine ? turn.modelData.note : turn.modelData.translation
                                     textFormat: turn.mine ? Text.StyledText : Text.PlainText
-                                    font.pixelSize: 13
+                                    font.pixelSize: page.theme.px(13)
                                     color: turn.mine ? page.theme.fg : page.theme.muted
                                 }
                             }
@@ -315,7 +318,7 @@ Page {
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.Wrap
                 text: page.p.missing || page.p.problem || page.app.message
-                font.pixelSize: 14
+                font.pixelSize: page.theme.px(14)
                 color: page.theme.fg
             }
             Button {
@@ -329,6 +332,7 @@ Page {
             AbstractButton {
                 id: mic
                 objectName: "speakMic"
+                visible: !page.noRoomForMic
                 Layout.alignment: Qt.AlignHCenter
                 implicitWidth: 100
                 implicitHeight: 100
@@ -383,11 +387,12 @@ Page {
             }
             Label {
                 objectName: "speakMicText"
+                visible: mic.visible
                 Layout.fillWidth: true
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.Wrap
                 text: page.p.button || ""
-                font.pixelSize: 14
+                font.pixelSize: page.theme.px(14)
                 color: page.theme.muted
             }
             Label {
@@ -395,7 +400,7 @@ Page {
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.Wrap
                 text: qsTr("Your recordings go to Google's Gemini to be checked. Biblioglot doesn't keep them.")
-                font.pixelSize: 12
+                font.pixelSize: page.theme.px(12)
                 color: page.theme.muted
             }
             Item { visible: page.wide; Layout.fillHeight: true }
