@@ -52,7 +52,7 @@ struct TranslationResult;
 class PracticeView : public QWidget {
     Q_OBJECT
 public:
-    enum Page { StartPage = 0, CardPage = 1, DonePage = 2, ListPage = 3, TranslatePage = 4 };
+    enum Page { StartPage = 0, CardPage = 1, DonePage = 2, ListPage = 3, TranslatePage = 4, SpeakPage = 5 };
 
     PracticeView(core::WordLog* log, Settings& settings, QWidget* parent = nullptr);
     void setTheme(const Theme& t);
@@ -84,6 +84,8 @@ public:
     void showList();
     void showTranslate();       // Translate: type or paste, the translation beside it (TranslateTool.h)
     class TranslateTool* translateTool() const { return m_translateTool; }
+    void showSpeak();           // Speak: practice saying the book's language aloud (SpeakTool.h)
+    class SpeakTool* speakTool() const { return m_speakTool; }
     class SegmentedTabs* sections() const { return m_tabs; }
     Page page() const;
 
@@ -388,7 +390,9 @@ private:
     QPushButton* m_tabPractice;
     QPushButton* m_tabList;
     QPushButton* m_tabTranslate;
+    QPushButton* m_tabSpeak;
     class TranslateTool* m_translateTool;
+    class SpeakTool* m_speakTool;
     QStackedWidget* m_pages;
 
     // Start

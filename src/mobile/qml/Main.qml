@@ -48,6 +48,7 @@ ApplicationWindow {
         else if (name === "welcome") welcome.open()
         else if (name === "guide") stack.push(guideScreen)
         else if (name === "deleted") stack.push(deletedScreen)
+        else if (name === "speak" || name === "conversation") { stack.push(speakScreen); if (name === "conversation") win.app.setSpeakMode("talk") }
         else if (name === "words" || name === "practice") { stack.push(wordsScreen); if (name === "practice") stack.currentItem.startPractice() }
         else if (name === "menu" && stack.currentItem && stack.currentItem.showChrome) stack.currentItem.showChrome(true)
         else if (name.startsWith("part:") && stack.currentItem && stack.currentItem.showPart) stack.currentItem.showPart(name.substring(5))
@@ -69,6 +70,7 @@ ApplicationWindow {
             theme: appTheme
             onSettingsRequested: stack.push(settingsScreen)
             onWordsRequested: (tab) => stack.push(wordsScreen, { tab: tab })
+            onSpeakRequested: stack.push(speakScreen)
             onStatisticsRequested: stack.push(statsScreen)
             onGuideRequested: stack.push(guideScreen)
         }
@@ -88,6 +90,7 @@ ApplicationWindow {
             app: win.app
             theme: appTheme
             onSettingsRequested: stack.push(settingsScreen)
+            onSpeakRequested: stack.push(speakScreen)
             onCloseRequested: stack.pop()
         }
     }
@@ -96,6 +99,16 @@ ApplicationWindow {
         WordsPage {
             app: win.app
             theme: appTheme
+            onSpeakRequested: stack.push(speakScreen)
+            onCloseRequested: stack.pop()
+        }
+    }
+    Component {
+        id: speakScreen
+        SpeakPage {
+            app: win.app
+            theme: appTheme
+            onSettingsRequested: stack.push(settingsScreen)
             onCloseRequested: stack.pop()
         }
     }

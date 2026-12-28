@@ -226,6 +226,13 @@ class MobileApp : public QObject {
     // geminiWaitSec, useDictionary, bookOffline (the open book), practiceHighlights, practiceLookups, practiceTyped,
     // practiceSentenceFront, practicePassages, practiceDirections.
     Q_PROPERTY(QVariantMap options READ options NOTIFY optionsChanged)
+    // Speak (Practice > Speak: src/app/SpeakSession.h, the desktop's): {mode ("repeat" or "talk"), state ("ready",
+    // "recording" or "asking"), button (what the microphone does now), problem, missing (a key; empty: usable), word,
+    // own (one of the app's own sentences), sentence (rich text, the unclear words marked), translation, checked, title,
+    // clear, notes, canHearMe, playing, turns [{mine, text, note, translation}]}. The level of the voice on its own: it
+    // changes many times a second.
+    Q_PROPERTY(QVariantMap speakPractice READ speakPractice NOTIFY speakPracticeChanged)
+    Q_PROPERTY(double speakLevel READ speakLevel NOTIFY speakLevelChanged)
     // Hear Pronunciation or Read Aloud is speaking (the button then stops it).
     Q_PROPERTY(bool speaking READ isSpeaking NOTIFY speakingChanged)
     // The open book's id (0: none), so a reader screen closes only its own book.
@@ -267,6 +274,20 @@ public:
     QString engineLabel(const QString& name) const;
     Q_INVOKABLE void addTranslationToWordList();   // a word or short phrase translated into the reader's language
     Q_INVOKABLE void hearIn(const QString& text, const QString& language);
+
+    // Speak: the screen shown and left, the two ways ("repeat", "talk"), and its buttons.
+    QVariantMap speakPractice() const;
+    double speakLevel() const;
+    Q_INVOKABLE void openSpeak();
+    Q_INVOKABLE void leaveSpeak();
+    Q_INVOKABLE void setSpeakMode(const QString& mode);
+    Q_INVOKABLE void speakButton();        // records; again: done
+    Q_INVOKABLE void nextSpeakSentence();
+    Q_INVOKABLE void hearSpeakSentence();
+    Q_INVOKABLE void hearMySpeaking();     // the recording played; again: stops
+    Q_INVOKABLE void hearSpeakTurn(int index);
+    Q_INVOKABLE void startSpeakOver();
+    class SpeakSession* speakSession() const { return m_speak; }   // tests
     Q_INVOKABLE void hearWord(int wordId);   // a word of the Word List (or a card's), as read, in its language
 
     // Sync with the user's own Google Drive (the same as the desktop's): sign in (Google Play services on the phone),
@@ -760,6 +781,8 @@ signals:
     void locationChanged();
     void lookupChanged();
     void typedTranslationChanged();   // Words > Translate's answer
+    void speakPracticeChanged();
+    void speakLevelChanged();
     void syncChanged();
     void syncedPlaceChanged();
     void lookChanged();
@@ -853,6 +876,7 @@ private:
     core::OfflineDictionary* m_definitionsEs;  // Spanish definitions (the Dictionary card only)
     core::OfflineTranslator* m_offlineTranslator;   // sentences without the internet (Bergamot)
     double m_modelProgress = 0;                     // of its model on the way
+    class SpeakSession* m_speak = nullptr;          // Practice > Speak
     QHash<QString, core::DictionaryDownload*> m_downloads;
     QHash<QString, double> m_progressByKey;
     std::unique_ptr<core::Annotations> m_notes;

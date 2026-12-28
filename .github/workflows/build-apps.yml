@@ -140,8 +140,8 @@ jobs:
             -DCMAKE_PREFIX_PATH=/ucrt64/qt6-static -DRELEASE_VERSION=${{ needs.version.outputs.version }} \
             -DMUPDF_DIR="$PWD/mupdf" -DGOOGLE_CLIENT_ID="$GOOGLE_CLIENT_ID" -DGOOGLE_CLIENT_SECRET="$GOOGLE_CLIENT_SECRET"
           cmake --build build
-          # Every format library linked in: 7-Zip and RAR comics, PDF and XPS, DjVu, CHM.
-          for f in HAVE_LIBARCHIVE HAVE_MUPDF HAVE_DJVU HAVE_CHMLIB; do
+          # Every format library linked in (7-Zip and RAR comics, PDF and XPS, DjVu, CHM), and the microphone.
+          for f in HAVE_LIBARCHIVE HAVE_MUPDF HAVE_DJVU HAVE_CHMLIB HAVE_MULTIMEDIA; do
             grep -q "$f" build/build.ninja || { echo "built without $f"; exit 1; }
           done
           mkdir -p dist
@@ -240,8 +240,8 @@ jobs:
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DRELEASE_VERSION=${{ needs.version.outputs.version }} \
             -DMUPDF_DIR="$PWD/mupdf" -DGOOGLE_CLIENT_ID="$GOOGLE_CLIENT_ID" -DGOOGLE_CLIENT_SECRET="$GOOGLE_CLIENT_SECRET"
           cmake --build build
-          # Every format library: 7-Zip and RAR comics, WebP pages, PDF and XPS, DjVu, CHM.
-          for f in HAVE_LIBARCHIVE HAVE_WEBP HAVE_MUPDF HAVE_DJVU HAVE_CHMLIB; do
+          # Every format library (7-Zip and RAR comics, WebP pages, PDF and XPS, DjVu, CHM), and the microphone.
+          for f in HAVE_LIBARCHIVE HAVE_WEBP HAVE_MUPDF HAVE_DJVU HAVE_CHMLIB HAVE_MULTIMEDIA; do
             grep -q "$f" build/build.ninja || { echo "built without $f"; exit 1; }
           done
 
@@ -456,8 +456,8 @@ jobs:
             -DMUPDF_DIR="$PWD/mupdf" -DMUPDF_BUILD=build/android -DCHMLIB_SOURCE_DIR="$PWD/chmlib/src" \
             -DFREEREADER_ANDROID_OPENSSL_DIR="$PWD/android_openssl/ssl_3" \
             -DFREEREADER_ANDROID_TRANSLATOR_DIR="$PWD/translator"
-          # Every format library linked in (PDF and XPS, CHM), and the offline translator.
-          for f in HAVE_MUPDF HAVE_CHMLIB HAVE_TRANSLATOR_LIBRARY; do
+          # Every format library linked in (PDF and XPS, CHM), the offline translator and the microphone.
+          for f in HAVE_MUPDF HAVE_CHMLIB HAVE_TRANSLATOR_LIBRARY HAVE_MULTIMEDIA; do
             grep -q "$f" build-android/build.ninja || { echo "built without $f"; exit 1; }
           done
           # Packaging downloads Gradle's libraries: tried again after a minute when Maven Central refuses (429).

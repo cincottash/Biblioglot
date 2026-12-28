@@ -5,6 +5,7 @@
 #include "BookPage.h"
 
 #include "app/InterfaceLanguage.h"
+#include "app/SpeakSession.h"
 
 #include "core/format/Convert.h"
 #include "core/format/FormatPlugin.h"
@@ -479,6 +480,24 @@ MobileApp::MobileApp(const QString& dataFolder, QObject* parent) : QObject(paren
         emit downloadChanged();
         emit optionsChanged();   // Translate's engines are listed again
     });
+    // Speak (the owner's request, 2026-12-28): Gemini listens, the phone's own voice answers, quiet while the
+    // microphone listens.
+    m_speak = new SpeakSession(this);
+    m_speak->setWordLog(m_words.get());
+    m_speak->setAround([this] {
+        SpeakSession::Around a;
+        a.offlineBooks = m_settings.offlineBooks;
+        if (m_library && m_bookId && !bookOffline()) {
+            a.title = m_title;
+            a.author = m_library->book(m_bookId).author;
+        }
+        return a;
+    });
+    connect(m_speak, &SpeakSession::changed, this, &MobileApp::speakPracticeChanged);
+    connect(m_speak, &SpeakSession::changed, this, &MobileApp::speakLevelChanged);
+    connect(m_speak, &SpeakSession::levelChanged, this, &MobileApp::speakLevelChanged);
+    connect(m_speak, &SpeakSession::sayRequested, this, &MobileApp::speak);
+    connect(m_speak, &SpeakSession::hushRequested, this, &MobileApp::stopSpeaking);
     // The Word List last: its meaning was right for another sentence (the owner's rule, 2026-11-27). Each dictionary
     // answers only in its own language, so a reader gets their own (Spanish -> English or English -> Spanish).
     // applyTranslationSettings puts the engines in their order.
@@ -2048,6 +2067,9 @@ void MobileApp::setAppActive(bool active)
         flushReading();
         m_readingMark = 0;
         savePosition();
+        // The microphone doesn't go on listening behind another app. (Android's own question about the microphone also
+        // makes the app inactive: nothing is recorded yet then, and the recording starts once it is answered.)
+        if (m_speak->state() == SpeakSession::Recording) m_speak->leave();
         // Since it first left: Android reports leaving in steps (inactive, then suspended), each of which comes here.
         if (!m_awaySince) m_awaySince = QDateTime::currentMSecsSinceEpoch();
     } else if (m_bookId) {
@@ -2462,6 +2484,52 @@ void MobileApp::addTranslationToWordList()
 }
 
 void MobileApp::hearIn(const QString& text, const QString& language) { speak(text, language); }
+
+// ---------------------------------------------------------------- Speak
+
+QVariantMap MobileApp::speakPractice() const
+{
+    const SpeakSession& s = *m_speak;
+    const core::SpeakSentence& sentence = s.sentence();
+    static const char* const states[] = {"ready", "recording", "asking"};
+    QVariantList turns;
+    for (const core::SpokenTurn& t : s.turns())
+        turns << QVariantMap{{QStringLiteral("mine"), t.mine},
+                             {QStringLiteral("text"), t.text},
+                             {QStringLiteral("note"), t.mine ? SpeakSession::noteHtml(t.note) : QString()},
+                             {QStringLiteral("translation"), t.translation}};
+    return {{QStringLiteral("mode"), s.mode() == SpeakSession::Repeat ? QStringLiteral("repeat") : QStringLiteral("talk")},
+            {QStringLiteral("state"), QString::fromLatin1(states[s.state()])},
+            {QStringLiteral("button"), s.buttonText()},
+            {QStringLiteral("problem"), s.problem()},
+            {QStringLiteral("missing"), s.missing()},
+            {QStringLiteral("word"), sentence.word},
+            {QStringLiteral("own"), sentence.wordId == 0},
+            {QStringLiteral("sentence"), s.sentenceHtml(pageColors().accent)},
+            {QStringLiteral("translation"), sentence.translation},
+            {QStringLiteral("checked"), s.check().has_value()},
+            {QStringLiteral("title"), s.checkTitle()},
+            {QStringLiteral("clear"), s.check() ? s.check()->clearWords() : 0},
+            {QStringLiteral("notes"), s.checkNotes()},
+            {QStringLiteral("canHearMe"), s.canHearMe()},
+            {QStringLiteral("playing"), s.isPlaying()},
+            {QStringLiteral("turns"), turns}};
+}
+
+double MobileApp::speakLevel() const { return m_speak->level(); }
+void MobileApp::openSpeak()
+{
+    setMessage({});   // the screen shows what the voice says is wrong (no Spanish voice), not an older message
+    m_speak->open();
+}
+void MobileApp::leaveSpeak() { m_speak->leave(); }
+void MobileApp::setSpeakMode(const QString& mode) { m_speak->setMode(mode == QLatin1String("talk") ? SpeakSession::Conversation : SpeakSession::Repeat); }
+void MobileApp::speakButton() { m_speak->toggle(); }
+void MobileApp::nextSpeakSentence() { m_speak->nextSentence(); }
+void MobileApp::hearSpeakSentence() { m_speak->hearSentence(); }
+void MobileApp::hearMySpeaking() { m_speak->hearMe(); }
+void MobileApp::hearSpeakTurn(int index) { m_speak->hearTurn(index); }
+void MobileApp::startSpeakOver() { m_speak->startOver(); }
 
 void MobileApp::hearWord(int id)
 {
@@ -4093,6 +4161,7 @@ void MobileApp::applyTranslationSettings()
     m_gemini->setEnabled(m_settings.useGemini);
     m_gemini->setExplainOnly(m_settings.geminiExplainOnly);
     m_gemini->setModel(m_settings.geminiModel);
+    m_speak->setGemini(m_gemini->key(), m_settings.geminiModel, m_settings.useGemini);
     m_translator->setWait(m_gemini->name(), qMax(0, m_settings.geminiWaitMs));
     for (core::OfflineDictionary* d : {m_dictionary, m_dictionaryEnEs, m_dictionaryEn, m_definitionsEs}) d->setEnabled(m_settings.useDictionary);
     m_offlineTranslator->setEnabled(m_settings.useOfflineTranslator);
@@ -4388,6 +4457,7 @@ QString MobileApp::saveGeminiKey(const QString& key)
     QString err;
     const bool ok = core::secrets::write(kGeminiKey, k, &err);
     m_gemini->setKey(k);   // in use now even when the store refused it (then until the app closes)
+    m_speak->setGemini(k, m_settings.geminiModel, m_settings.useGemini);
     emit translationChanged();
     return ok ? QString() : tr("The key works until the app closes; it couldn't be kept: %1").arg(err);
 }
@@ -4396,6 +4466,7 @@ void MobileApp::removeGeminiKey()
 {
     core::secrets::remove(kGeminiKey);
     m_gemini->setKey(QString());
+    m_speak->setGemini(QString(), m_settings.geminiModel, m_settings.useGemini);
     emit translationChanged();
 }
 

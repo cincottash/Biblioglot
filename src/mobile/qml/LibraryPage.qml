@@ -14,6 +14,7 @@ Page {
     property Theme theme
     signal settingsRequested()
     signal wordsRequested(int tab)   // 0 Practice, 1 Word List, 2 Translate
+    signal speakRequested()
     signal statisticsRequested()
     signal guideRequested()
 
@@ -441,6 +442,17 @@ Page {
                         Label { Layout.fillWidth: true; text: qsTr("Translate"); color: page.theme.fg; font.pixelSize: page.theme.body }
                     }
                     onTriggered: page.wordsRequested(2)
+                }
+                MenuItem {
+                    objectName: "librarySpeak"
+                    text: qsTr("Speak")
+                    leftPadding: 14
+                    contentItem: RowLayout {
+                        spacing: 12
+                        Icon { Layout.preferredWidth: 20; Layout.preferredHeight: 20; name: "mic"; color: page.theme.accent }
+                        Label { Layout.fillWidth: true; text: qsTr("Speak"); color: page.theme.fg; font.pixelSize: page.theme.body }
+                    }
+                    onTriggered: page.speakRequested()
                 }
             }
         }

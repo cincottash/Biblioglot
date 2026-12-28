@@ -18,6 +18,8 @@ qt_add_executable(freereader_mobile
     ../app/ThemeCore.cpp
     ../app/ThemeData.cpp
     ../app/InterfaceLanguage.cpp
+    ../app/SpeakSession.cpp
+    ../app/VoiceRecorder.cpp
 )
 set_target_properties(freereader_mobile PROPERTIES OUTPUT_NAME FreeReaderMobile)
 if(ANDROID)
@@ -67,6 +69,7 @@ qt_add_qml_module(freereader_mobile
         qml/HighlightButton.qml
         qml/VoiceSettings.qml
         qml/RecentlyDeletedPage.qml
+        qml/SpeakPage.qml
     SOURCES
         BookPage.h
         MobileApp.h
@@ -97,6 +100,13 @@ qt_add_qml_module(biblioglot_style
 )
 target_link_libraries(biblioglot_style PRIVATE Qt6::Quick Qt6::QuickControls2)
 target_link_libraries(freereader_mobile PRIVATE biblioglot_styleplugin)
+# Speak: the microphone, and the recording played back (../app/VoiceRecorder.cpp). Sound in and out is in the module
+# itself; it needs none of the media plugins left out below.
+find_package(Qt6 QUIET COMPONENTS Multimedia)
+if(TARGET Qt6::Multimedia)
+    target_link_libraries(freereader_mobile PRIVATE Qt6::Multimedia)
+    target_compile_definitions(freereader_mobile PRIVATE HAVE_MULTIMEDIA)
+endif()
 # Hear Pronunciation and Read Aloud: the phone's own voices (Android's text-to-speech), when this Qt has the module.
 find_package(Qt6 QUIET COMPONENTS TextToSpeech)
 if(TARGET Qt6::TextToSpeech)

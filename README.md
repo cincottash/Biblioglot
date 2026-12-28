@@ -194,6 +194,8 @@ Each section below has a short summary; click **More…** under it for the detai
 - **Beside the book:** the **Practice** button (Ctrl+P) opens flashcards, the Word List and Translate next to the
   page.
 - **Your words become cards:** every word you highlight or look up, practised in the directions you choose.
+- **Speak:** say a sentence from your Word List and see which words weren't clear and how to say them, or have a
+  conversation about what you are reading.
 - **Word List:** every word with its meaning, book and page; export it to Anki.
 - **Statistics** (Go menu): cards about your reading, books, words, practice and highlights, arranged your way.
 
@@ -250,6 +252,15 @@ Each section below has a short summary; click **More…** under it for the detai
     its sentences were asked. The meaning shown stays, the words are listed first, and **Undo Last Run** puts them back.
 
   ![A flashcard with its answer shown](.github/readme/practice.png)
+- **Speak** (a section of Practice; on the phone, **Speak** on the Practice page) needs a Gemini key and a microphone.
+  Click the round button (or press Space), talk, and click it again; it stops by itself after 30 seconds.
+  - **Repeat After Me** shows a sentence from your Word List (**Hear It** reads it aloud). Say it: the words that were
+    hard to understand are marked, with how they sounded and what to change. **Hear Me** plays your recording. A
+    foreign accent is fine; only what a native speaker would find hard to understand counts.
+  - **Conversation** talks with you about the book you are reading. Each answer of yours is shown as it was heard,
+    with one thing to fix, and the reply is read aloud; click it to see what it means.
+  - Your recordings go to Google's Gemini with your own key, a small part of a cent each on a paid plan. Biblioglot
+    doesn't keep them. Nothing of a book you keep offline is sent.
 - **Word List:** every word with its meaning, book and page, in one list that scrolls on and on. Search, and
   **Export…** a file Anki can import.
   Double-click a word to see it in the book; right-click it for Go to Word, Change Meaning, Dictionary, Hear
@@ -640,7 +651,7 @@ cmake --build build
   offline translator, which runs Bergamot as a separate program) and the service that
   tries them in order and caches answers. `src/translator` is Bergamot as a library for the phone app, built on its
   own with the Android NDK.
-- `src/core/practice`: the FSRS scheduler and typed-answer checking for flashcards.
+- `src/core/practice`: the FSRS scheduler and typed-answer checking for flashcards, and Speak's questions to Gemini.
 - `src/core/services/Sync.cpp`: sync between devices, one file per device in the app's folder of Google Drive,
   merged newest-wins with guards against losing anything.
 - `src/app`: the desktop windows (Qt Widgets).

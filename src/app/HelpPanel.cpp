@@ -248,6 +248,9 @@ QString HelpPanel::html() const
           tr("<b>While reading:</b> the <b>Practice</b> button in the header (Ctrl+P) opens flashcards and the words of "
              "this page beside the book."),
           tr("<b>In the library:</b> %1 opens Practice in the whole window.").arg(link(QStringLiteral("practice"), tr("Practice Words"))),
+          tr("<b>Speak:</b> say a sentence from your Word List and see which words weren't clear and how to say them, or "
+             "have a conversation about what you are reading. Click the microphone (or press Space), talk, and click it "
+             "again. Gemini listens (it needs your Gemini key)."),
           tr("Choose the directions (the book's language first, yours first, definition, a sentence with a gap), flip the "
              "card or type the answer, and the order."),
           tr("<b>Newest First</b> starts with the word you highlighted or looked up last, also one in the Word List for "

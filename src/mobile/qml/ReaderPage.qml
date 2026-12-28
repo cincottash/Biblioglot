@@ -30,6 +30,7 @@ Page {
     function practiceUp() { return practiceShown && app !== null && app.options.lockPageWhilePracticing !== false }
     signal settingsRequested()
     signal closeRequested()
+    signal speakRequested()
 
     function showChrome(on) { chrome = on }
     // The screenshot mode opens these by name.
@@ -359,6 +360,7 @@ Page {
                 app: reader.app
                 theme: reader.theme
                 docked: true
+                onSpeakRequested: reader.speakRequested()
                 onCloseRequested: reader.practiceShown = false
             }
         }

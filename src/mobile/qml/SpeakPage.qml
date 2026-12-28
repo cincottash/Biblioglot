@@ -1,0 +1,404 @@
+// Speak (Practice > Speak; the owner's request, 2026-12-28: "Add an Ai i can talk to in order to practice my
+// pronunciation", both ways chosen from the previews): Repeat After Me, a sentence from the Word List said aloud with the
+// unclear words marked and what to change, and Conversation, talking about what is being read. The microphone button
+// starts and ends each recording. The same as the desktop's (src/app/SpeakSession.h).
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import FreeReaderMobile
+
+Page {
+    id: page
+    property MobileApp app
+    property Theme theme
+    signal closeRequested()
+    signal settingsRequested()
+    readonly property var p: app ? app.speakPractice : ({})
+    readonly property bool talk: p.mode === "talk"
+    readonly property bool recording: p.state === "recording"
+    readonly property bool wide: width > height   // sideways: the microphone beside the words, not under them
+    property var meanings: ({})                   // the other side's words whose meaning is shown, by their number
+
+    Component.onCompleted: app.openSpeak()
+    Component.onDestruction: if (app) app.leaveSpeak()
+
+    background: Rectangle { color: page.theme.bg }
+    header: Rectangle {
+        height: 112
+        color: page.theme.bg
+        IconButton {
+            id: back
+            objectName: "speakBack"
+            x: 4
+            y: 4
+            theme: page.theme
+            iconName: "back"
+            text: qsTr("Back")
+            onClicked: page.closeRequested()
+        }
+        Label {
+            anchors.left: back.right
+            anchors.verticalCenter: back.verticalCenter
+            text: qsTr("Speak")
+            font.pixelSize: page.theme.title
+            font.weight: Font.DemiBold
+            color: page.theme.fg
+        }
+        // The two ways, in one segmented control (as Practice's sections).
+        Rectangle {
+            id: ways
+            objectName: "speakWays"
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: 56
+            width: Math.min(parent.width - 32, 460)
+            height: 48
+            radius: height / 2
+            color: page.theme.pop
+            border.color: page.theme.line
+            readonly property real part: (width - 8) / 2
+            Rectangle {
+                x: 4 + (page.talk ? ways.part : 0)
+                y: 4
+                width: ways.part
+                height: ways.height - 8
+                radius: height / 2
+                color: page.theme.accent
+                Behavior on x { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+            }
+            Row {
+                x: 4
+                Repeater {
+                    model: [{ mode: "repeat", text: qsTr("Repeat After Me"), id: "speakRepeat" },
+                            { mode: "talk", text: qsTr("Conversation"), id: "speakConversation" }]
+                    delegate: AbstractButton {
+                        id: way
+                        required property var modelData
+                        objectName: modelData.id
+                        width: ways.part
+                        height: ways.height
+                        background: Item {}
+                        Accessible.name: modelData.text
+                        contentItem: Label {
+                            text: way.modelData.text
+                            font.pixelSize: page.theme.small + 1
+                            font.weight: Font.DemiBold
+                            fontSizeMode: Text.HorizontalFit
+                            minimumPixelSize: 9
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                            color: (way.modelData.mode === "talk") === page.talk ? page.theme.accentText : page.theme.muted
+                        }
+                        onClicked: page.app.setSpeakMode(modelData.mode)
+                    }
+                }
+            }
+        }
+    }
+
+    component Box: Rectangle {
+        default property alias content: inside.data
+        width: parent ? parent.width : 0
+        implicitHeight: inside.implicitHeight + 32
+        radius: 14
+        color: page.theme.pop
+        border.color: page.theme.line
+        ColumnLayout {
+            id: inside
+            x: 16
+            y: 16
+            width: parent.width - 32
+            spacing: 10
+        }
+    }
+
+    GridLayout {
+        anchors.fill: parent
+        columns: page.wide ? 2 : 1
+        rowSpacing: 0
+        columnSpacing: 0
+
+        Flickable {
+            id: scroll
+            objectName: "speakScroll"
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            contentHeight: words.height + 32
+            // The newest words of the conversation in view.
+            readonly property int turnCount: page.talk ? (page.p.turns || []).length : 0
+            onTurnCountChanged: Qt.callLater(toEnd)
+            onHeightChanged: if (page.talk) Qt.callLater(toEnd)
+            function toEnd() { if (page.talk) contentY = Math.max(0, contentHeight - height) }
+
+            Column {
+                id: words
+                anchors.horizontalCenter: parent.horizontalCenter
+                y: 16
+                width: Math.min(parent.width - 32, 640)
+                spacing: 14
+
+                // ---- Repeat After Me
+                Box {
+                    visible: !page.talk
+                    Label {
+                        objectName: "speakFrom"
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        text: page.p.own === true ? qsTr("A sentence to start with")
+                              : (page.p.word || "").length > 0 ? qsTr("From your word list: %1").arg(page.p.word) : qsTr("From your word list")
+                        font.pixelSize: 12
+                        font.weight: Font.DemiBold
+                        color: page.theme.muted
+                    }
+                    Label {
+                        objectName: "speakSentence"
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        textFormat: Text.StyledText
+                        text: page.p.sentence || ""
+                        font.family: page.theme.serif
+                        font.pixelSize: 21
+                        lineHeight: 1.25
+                        color: page.theme.fg
+                    }
+                    Label {
+                        objectName: "speakTranslation"
+                        Layout.fillWidth: true
+                        visible: text.length > 0
+                        wrapMode: Text.Wrap
+                        text: page.p.translation || ""
+                        font.pixelSize: 14
+                        color: page.theme.muted
+                    }
+                    Flow {
+                        Layout.fillWidth: true
+                        spacing: 8
+                        Button { objectName: "speakHearIt"; implicitHeight: 48; text: qsTr("Hear It"); enabled: !page.recording; onClicked: page.app.hearSpeakSentence() }
+                        Button { objectName: "speakHearMe"; implicitHeight: 48; text: page.p.playing === true ? qsTr("Stop") : qsTr("Hear Me"); enabled: page.p.canHearMe === true; onClicked: page.app.hearMySpeaking() }
+                        Button { objectName: "speakNext"; implicitHeight: 48; text: qsTr("Next Sentence"); enabled: !page.recording; onClicked: page.app.nextSpeakSentence() }
+                    }
+                }
+                Box {
+                    objectName: "speakResult"
+                    visible: !page.talk && page.p.checked === true
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+                        Icon { visible: (page.p.clear || 0) > 0; name: "check"; color: page.theme.accent; Layout.preferredWidth: 24; Layout.preferredHeight: 24 }
+                        Label {
+                            objectName: "speakResultTitle"
+                            Layout.fillWidth: true
+                            wrapMode: Text.Wrap
+                            text: page.p.title || ""
+                            font.pixelSize: 16
+                            font.weight: Font.DemiBold
+                            color: page.theme.fg
+                        }
+                    }
+                    Repeater {
+                        model: page.p.notes || []
+                        delegate: Label {
+                            required property string modelData
+                            objectName: "speakNote"
+                            Layout.fillWidth: true
+                            wrapMode: Text.Wrap
+                            textFormat: Text.StyledText
+                            text: modelData
+                            font.pixelSize: page.theme.body
+                            lineHeight: 1.2
+                            color: page.theme.fg
+                        }
+                    }
+                }
+
+                // ---- Conversation: mine on the right, the other side's on the left (a tap shows what it means).
+                Repeater {
+                    model: page.talk ? (page.p.turns || []) : []
+                    delegate: Item {
+                        id: turn
+                        required property var modelData
+                        required property int index
+                        readonly property bool mine: modelData.mine === true
+                        readonly property bool meaning: !mine && page.meanings[index] === modelData.text
+                        width: words.width
+                        height: bubble.height
+                        Rectangle {
+                            id: bubble
+                            objectName: turn.mine ? "speakMine" : "speakTheirs"
+                            readonly property real most: turn.width * 0.82
+                            anchors.right: turn.mine ? parent.right : undefined
+                            anchors.left: turn.mine ? undefined : parent.left
+                            width: Math.min(most, Math.max(said.implicitWidth, note.visible ? note.implicitWidth : 0) + 28 + (turn.mine ? 0 : hear.width))
+                            height: inBubble.height + 24
+                            radius: 14
+                            color: turn.mine ? Qt.tint(page.theme.pop, Qt.rgba(page.theme.accent.r, page.theme.accent.g, page.theme.accent.b, 0.2)) : page.theme.pop
+                            border.color: page.theme.line
+                            TapHandler {
+                                enabled: !turn.mine && (turn.modelData.translation || "").length > 0
+                                onTapped: {
+                                    const m = Object.assign({}, page.meanings)
+                                    m[turn.index] = turn.meaning ? "" : turn.modelData.text
+                                    page.meanings = m
+                                }
+                            }
+                            Column {
+                                id: inBubble
+                                x: 14
+                                y: 12
+                                width: parent.width - 28 - (turn.mine ? 0 : hear.width - 10)
+                                spacing: 8
+                                Label {
+                                    id: said
+                                    objectName: "speakBubbleText"
+                                    width: parent.width
+                                    wrapMode: Text.Wrap
+                                    text: turn.modelData.text
+                                    textFormat: Text.PlainText
+                                    font.pixelSize: 16
+                                    color: page.theme.fg
+                                }
+                                Rectangle { visible: note.visible; width: parent.width; height: 1; color: page.theme.line }
+                                Label {
+                                    id: note
+                                    objectName: "speakBubbleNote"
+                                    visible: turn.mine || turn.meaning
+                                    width: parent.width
+                                    wrapMode: Text.Wrap
+                                    text: turn.mine ? turn.modelData.note : turn.modelData.translation
+                                    textFormat: turn.mine ? Text.StyledText : Text.PlainText
+                                    font.pixelSize: 13
+                                    color: turn.mine ? page.theme.fg : page.theme.muted
+                                }
+                            }
+                            IconButton {
+                                id: hear
+                                objectName: "speakHearTurn"
+                                visible: !turn.mine
+                                anchors.right: parent.right
+                                theme: page.theme
+                                iconName: "speaker"
+                                iconColor: page.theme.muted
+                                text: qsTr("Hear It")
+                                onClicked: page.app.hearSpeakTurn(turn.index)
+                            }
+                        }
+                    }
+                }
+                Button {
+                    objectName: "speakStartOver"
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    visible: page.talk && (page.p.turns || []).length > 1 && !page.recording
+                    flat: true
+                    implicitHeight: 48
+                    text: qsTr("Start Over")
+                    onClicked: { page.meanings = ({}); page.app.startSpeakOver() }
+                }
+            }
+        }
+
+        // ---- What went wrong, the microphone, and where the recording goes.
+        ColumnLayout {
+            Layout.fillWidth: !page.wide
+            Layout.preferredWidth: page.wide ? 230 : -1
+            Layout.fillHeight: page.wide
+            Layout.leftMargin: 16
+            Layout.rightMargin: 16
+            Layout.topMargin: 8
+            Layout.bottomMargin: page.wide ? 8 : 16
+            spacing: 8
+            Item { visible: page.wide; Layout.fillHeight: true }
+            Label {
+                objectName: "speakProblem"
+                Layout.fillWidth: true
+                visible: text.length > 0
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.Wrap
+                text: page.p.missing || page.p.problem || page.app.message
+                font.pixelSize: 14
+                color: page.theme.fg
+            }
+            Button {
+                objectName: "speakSettings"
+                Layout.alignment: Qt.AlignHCenter
+                visible: (page.p.missing || "").length > 0
+                implicitHeight: 48
+                text: qsTr("Settings")
+                onClicked: page.settingsRequested()
+            }
+            AbstractButton {
+                id: mic
+                objectName: "speakMic"
+                Layout.alignment: Qt.AlignHCenter
+                implicitWidth: 100
+                implicitHeight: 100
+                enabled: (page.p.missing || "").length === 0
+                focusPolicy: Qt.NoFocus
+                Accessible.name: page.p.button || ""
+                onClicked: page.app.speakButton()
+                background: Item {
+                    // Around the button while it listens: as loud as the voice.
+                    Rectangle {
+                        anchors.centerIn: parent
+                        visible: page.recording
+                        width: 82 + 18 * Math.min(1, page.app.speakLevel)
+                        height: width
+                        radius: width / 2
+                        color: page.theme.accent
+                        opacity: 0.28
+                    }
+                    Rectangle {
+                        anchors.centerIn: parent
+                        width: 76
+                        height: 76
+                        radius: 38
+                        color: !mic.enabled ? page.theme.line : mic.pressed ? Qt.darker(page.theme.accent, 1.12) : page.theme.accent
+                    }
+                }
+                contentItem: Item {
+                    Icon {
+                        anchors.centerIn: parent
+                        visible: page.p.state === "ready"
+                        name: "mic"
+                        scale: 1.4
+                        color: mic.enabled ? page.theme.accentText : page.theme.muted
+                    }
+                    Rectangle {
+                        anchors.centerIn: parent
+                        visible: page.recording
+                        width: 24
+                        height: 24
+                        radius: 5
+                        color: page.theme.accentText
+                    }
+                    BusyIndicator {
+                        anchors.centerIn: parent
+                        visible: page.p.state === "asking"
+                        running: visible
+                        width: 44
+                        height: 44
+                        palette.dark: page.theme.accentText
+                    }
+                }
+            }
+            Label {
+                objectName: "speakMicText"
+                Layout.fillWidth: true
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.Wrap
+                text: page.p.button || ""
+                font.pixelSize: 14
+                color: page.theme.muted
+            }
+            Label {
+                Layout.fillWidth: true
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.Wrap
+                text: qsTr("Your recordings go to Google's Gemini to be checked. Biblioglot doesn't keep them.")
+                font.pixelSize: 12
+                color: page.theme.muted
+            }
+            Item { visible: page.wide; Layout.fillHeight: true }
+        }
+    }
+}

@@ -254,6 +254,7 @@ private:
     ReaderView* m_reader;
     PracticeView* m_practice = nullptr;
     PracticeView* m_practiceSide = nullptr;   // the practice workspace beside the page (in the reader)
+    class SpeakSession* m_speak = nullptr;    // Speak, shown by both
     HelpPanel* m_help = nullptr;
     QWidget* m_body = nullptr;            // the central widget: the screens and the guide
     class QHBoxLayout* m_bodyLay = nullptr;

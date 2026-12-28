@@ -46,6 +46,7 @@ public:
     bool explainOnly() const { return m_explainOnly; }
     void setKey(const QString& key) { m_key = key.trimmed(); }
     bool hasKey() const { return !m_key.isEmpty(); }
+    QString key() const { return m_key; }   // for Speak, which asks Gemini too (core/practice/Speaking.h)
     void setModel(const QString& model) { m_model = model.trimmed().isEmpty() ? QString::fromLatin1(kDefaultModel) : model.trimmed(); }
     QString model() const { return m_model; }
     void setEnabled(bool on) { m_enabled = on; }

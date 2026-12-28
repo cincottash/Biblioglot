@@ -55,10 +55,12 @@ QPushButton#Outlined:disabled { border-color: @line; color: @muted; }
 QFrame#Segmented { background: @input; border: 1px solid @line; border-radius: 13px; }
 #SegmentPill { background: @accent; border-radius: 9px; }
 QPushButton#Segment { background: transparent; color: @muted; border: 0; border-radius: 9px; padding: 7px 16px; font-weight: 600; }
+QPushButton#Segment[tight="true"] { padding: 7px 5px; }
 QPushButton#Segment:hover:!checked { background: @hover; color: @fg; }
 QPushButton#Segment:checked { color: @accentFg; }
 QFrame#TranslateBox { background: @input; border: 1px solid @line; border-radius: 14px; }
 QFrame#TranslateResult { background: @pop; border: 1px solid @line; border-radius: 14px; }
+QFrame#SpeakMine { background: @hl; border: 1px solid @line; border-radius: 14px; }
 QFrame#TranslateBox QPlainTextEdit { background: transparent; border: 0; selection-background-color: @accent; selection-color: @accentFg; }
 QPushButton#Chip { background: @pop; color: @fg; border: 1px solid @line; border-radius: 16px; padding: 6px 14px; }
 QPushButton#Chip:hover { border-color: @accent; }

@@ -14,6 +14,7 @@ Page {
     // page): a smaller header, and Close instead of Back.
     property bool docked: false
     signal closeRequested()
+    signal speakRequested()   // Speak: a screen of its own (SpeakPage)
     readonly property var p: app ? app.practice : ({})
 
     function startPractice() { tab = 0; app.startPractice() }
@@ -1071,6 +1072,28 @@ Page {
                             font.pixelSize: words.theme.small
                             color: words.theme.muted
                         }
+                    }
+                }
+                // Speak: saying the words' sentences aloud, or a conversation (the owner's request, 2026-12-28).
+                AbstractButton {
+                    id: speakButton
+                    objectName: "openSpeak"
+                    Layout.fillWidth: true
+                    implicitHeight: Math.max(64, speakFace.implicitHeight + 24)
+                    Accessible.name: qsTr("Speak")
+                    onClicked: words.speakRequested()
+                    background: Rectangle { radius: 20; color: speakButton.pressed ? Qt.darker(words.theme.surface, 1.08) : words.theme.surface }
+                    contentItem: RowLayout {
+                        id: speakFace
+                        spacing: 12
+                        Icon { Layout.leftMargin: 18; Layout.preferredWidth: 24; Layout.preferredHeight: 24; name: "mic"; color: words.theme.accent }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 2
+                            Label { Layout.fillWidth: true; text: qsTr("Speak"); font.pixelSize: words.theme.body + 1; font.weight: Font.DemiBold; color: words.theme.fg; elide: Text.ElideRight }
+                            Label { Layout.fillWidth: true; text: qsTr("Practice your pronunciation, or have a conversation"); font.pixelSize: words.theme.small; color: words.theme.muted; wrapMode: Text.Wrap }
+                        }
+                        Icon { Layout.rightMargin: 14; Layout.preferredWidth: 20; Layout.preferredHeight: 20; name: "chevronRight"; color: words.theme.muted }
                     }
                 }
 

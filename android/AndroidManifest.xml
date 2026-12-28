@@ -7,11 +7,15 @@
     android:versionCode="-- %%INSERT_VERSION_CODE%% --"
     android:versionName="-- %%INSERT_VERSION_NAME%% --">
     <!-- The permissions are listed here instead of Qt's %%INSERT_PERMISSIONS... line, which adds every Qt module's
-         list: Qt Multimedia (which the phone's voices bring in) would add the camera, the microphone, Bluetooth and
-         audio settings, none of which the app uses. Internet and the network state: Gemini, LM Studio, the
-         dictionary downloads; external storage: Qt Core's (saving files on older Android). -->
+         list: Qt Multimedia (which the phone's voices bring in) would add the camera, Bluetooth and audio settings,
+         none of which the app uses. Internet and the network state: Gemini, LM Studio, the dictionary downloads; the
+         microphone: Practice > Speak, asked for the first time it records; external storage: Qt Core's (saving files on
+         older Android). -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- A tablet without a microphone still gets the app. -->
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
     <!-- %%INSERT_FEATURES -->
     <!-- enableOnBackInvokedCallback (below): Back goes to the app's own handler (BackHandler.java) on every Android from

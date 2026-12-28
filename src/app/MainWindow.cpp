@@ -6,6 +6,8 @@
 #include "ReaderView.h"
 #include "LibraryView.h"
 #include "PracticeView.h"
+#include "SpeakSession.h"
+#include "SpeakTool.h"
 #include "StartupTrace.h"
 #include "TranslateTool.h"
 #include "LibrarySearchView.h"
@@ -185,9 +187,30 @@ MainWindow::MainWindow(Settings& settings, core::Library* library, bool interact
     m_practiceSide->setInteractive(interactive);
     m_practiceSide->setTranslator(m_translator);
     m_reader->setPracticeView(m_practiceSide);
+    // Speak: one for both, so a conversation goes on when the panel becomes the whole window. It is read aloud with the
+    // reader's voices, which are quiet while the microphone listens.
+    m_speak = new SpeakSession(this);
+    m_speak->setMouse(true);
+    m_speak->setWordLog(m_words.get());
+    m_speak->setAround([this] {
+        SpeakSession::Around a;
+        a.offlineBooks = m_settings.offlineBooks;
+        if (m_engine->isOpen() && !m_reader->bookIsOffline()) {
+            const core::LibraryBook b = m_library->book(m_reader->bookId());
+            a.title = b.title;
+            a.author = b.author;
+        }
+        return a;
+    });
+    connect(m_speak, &SpeakSession::sayRequested, this, [this](const QString& text, const QString& language) {
+        if (const QString problem = m_reader->speechProblem(language); !problem.isEmpty()) m_speak->setProblem(problem);
+        else m_reader->speak(text, language);
+    });
+    connect(m_speak, &SpeakSession::hushRequested, m_reader, &ReaderView::stopReadingAloud);
     // The Word List's Dictionary (right-click a word): the same dictionaries as the reader's, and its voice.
     for (PracticeView* v : {m_practice, m_practiceSide}) {
         v->translateTool()->setOfflineTranslator(m_offline);
+        v->speakTool()->setSession(m_speak);
         v->setDictionaries({m_definitionsEs, m_dictionaryEn, m_dictionary, m_dictionaryEnEs});
         connect(v, &PracticeView::speakRequested, m_reader, &ReaderView::speak);
         // A card's word read aloud by itself, with the voices and settings of reading (the owner's request, 2026-12-16).
@@ -1105,6 +1128,7 @@ void MainWindow::applyTranslationSettings()
     m_gemini->setEnabled(m_settings.useGemini);
     m_gemini->setModel(m_settings.geminiModel);
     m_gemini->setExplainOnly(m_settings.geminiExplainOnly);
+    m_speak->setGemini(m_gemini->key(), m_settings.geminiModel, m_settings.useGemini);
     m_lmStudio->setEnabled(m_settings.useLmStudio);
     m_lmStudio->setAddress(m_settings.lmStudioAddress);
     m_lmStudio->setModel(m_settings.lmStudioModel);
