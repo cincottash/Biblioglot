@@ -2,6 +2,7 @@
 
 #include "SlowMoments.h"
 
+#include "CardPlace.h"
 #include "FlipAnimation.h"
 #include "HeadButtons.h"
 #include "Icons.h"
@@ -596,11 +597,7 @@ void DictionaryPopup::place()
         h = qMin(cap, h + missing);
         setFixedHeight(h);
     }
-    int x = qBound(16, m_anchor.center().x() - w / 2, qMax(16, p->width() - w - 16));
-    int y = m_anchor.bottom() + 10;
-    if (y + height() > p->height() - 16) y = m_anchor.top() - height() - 10;
-    if (y < 16) y = qMax(16, p->height() - height() - 16);
-    move(x, y);
+    move(cardPlace(m_anchor, QSize(w, height()), p->size()));
     show();
     raise();
 }
