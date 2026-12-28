@@ -61,6 +61,17 @@ const QHash<QString, QString>& shapes()
         // Speak: a microphone, and a tick for the words that were clear.
         {"mic", "<rect x='9' y='3.5' width='6' height='11' rx='3'/><path d='M5.5 11.5a6.5 6.5 0 0013 0M12 18v3'/>"},
         {"check", "<path d='M5 12.5l4.5 4.5L19 7.5'/>"},
+        // Kept on this computer only, synced, audiobooks, and the audiobook player's buttons.
+        {"computer", "<rect x='3.5' y='4.5' width='17' height='12' rx='1.8'/><path d='M12 16.5v3.5M8 20h8'/>"},
+        {"cloud", "<path d='M7 18.5a4 4 0 01-.6-7.95A5.6 5.6 0 0117.2 9.1 4.7 4.7 0 0116.8 18.5z'/>"},
+        {"headphones", "<path d='M4.5 17v-4a7.5 7.5 0 0115 0v4'/><rect x='3.5' y='14' width='4' height='6' rx='1.6'/><rect x='16.5' y='14' width='4' height='6' rx='1.6'/>"},
+        {"play", "<path d='M8 5.5l10.5 6.5L8 18.5z'/>"},
+        {"pause", "<path d='M9 5.5v13M15 5.5v13'/>"},
+        {"previousChapter", "<path d='M6 5.5v13M18.5 6v12l-9-6z'/>"},
+        {"nextChapter", "<path d='M18 5.5v13M5.5 6v12l9-6z'/>"},
+        {"skipBack", "<path d='M4.5 4.5v5h5'/><path d='M5.2 9.5A7.6 7.6 0 1112 19.6 7.6 7.6 0 014.7 14.4'/>"},
+        {"skipOn", "<path d='M19.5 4.5v5h-5'/><path d='M18.8 9.5A7.6 7.6 0 1012 19.6 7.6 7.6 0 0019.3 14.4'/>"},
+        {"moon", "<path d='M19.5 14.2A8 8 0 019.8 4.5a8 8 0 109.7 9.7z'/>"},
     };
     return s;
 }
@@ -69,6 +80,10 @@ const QHash<QString, QString>& shapes()
 
 QIcon icon(const char* name, const QColor& color, int size)
 {
+    // Drawn once each: a list asks for its marks at every paint.
+    static QHash<QString, QIcon> drawn;
+    const QString key = QString::fromLatin1(name) + color.name() + QString::number(size);
+    if (const auto it = drawn.constFind(key); it != drawn.constEnd()) return *it;
     const QString body = shapes().value(QString::fromLatin1(name));
     const QString svg = QStringLiteral("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%1' "
                                        "stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'>%2</svg>")
@@ -84,6 +99,8 @@ QIcon icon(const char* name, const QColor& color, int size)
         pm.setDevicePixelRatio(dpr);
         ic.addPixmap(pm);
     }
+    if (drawn.size() > 500) drawn.clear();   // themes tried one after the other
+    drawn.insert(key, ic);
     return ic;
 }
 

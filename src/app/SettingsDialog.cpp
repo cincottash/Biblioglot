@@ -1,5 +1,6 @@
 #include "SettingsDialog.h"
 
+#include "Icons.h"
 #include "Settings.h"
 
 #include "core/services/Secrets.h"
@@ -28,6 +29,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QLocale>
+#include <QPainter>
 #include <QPointer>
 #include <QProgressBar>
 #include <QPushButton>
@@ -38,6 +40,7 @@
 #include <QSignalBlocker>
 #include <QSlider>
 #include <QTabWidget>
+#include <QTimer>
 
 #include <algorithm>
 #include <climits>
@@ -57,6 +60,27 @@ QLabel* sectionTitle(const QString& text)
     l->setStyleSheet(QStringLiteral("padding: 12px 0 2px 0;"));
     return l;
 }
+
+// A folder's path: shortened in its middle when the row is narrow, whole in its tooltip.
+class PathLabel : public QLabel {
+public:
+    explicit PathLabel(const QString& path) : QLabel(path)
+    {
+        setTextFormat(Qt::PlainText);
+        setToolTip(path);
+        setStyleSheet(QStringLiteral("font-weight: 600;"));
+        setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    }
+
+protected:
+    void paintEvent(QPaintEvent*) override
+    {
+        QPainter p(this);
+        p.setPen(palette().color(foregroundRole()));
+        p.setFont(font());
+        p.drawText(rect(), Qt::AlignVCenter | Qt::AlignLeft, fontMetrics().elidedText(text(), Qt::ElideMiddle, width()));
+    }
+};
 
 QLabel* muted(const QString& text)
 {
@@ -1613,36 +1637,30 @@ QWidget* SettingsDialog::buildGeneralTab()
     // In plain words (the owner's request, 2026-11-26: the wording before read awkwardly).
     lay->addWidget(muted(tr("Biblioglot checks these folders, and the folders inside them, every time it starts, and adds "
                             "any new books it finds. Books already in the library are skipped.")));
-    // The list in a frame, its buttons beside it (not floating below).
-    auto* foldersRow = new QHBoxLayout;
-    foldersRow->setSpacing(10);
+    // The folders in a frame, each with where its books stay (the approved drawing of 2026-12-28).
     m_libraryFolders = new QListWidget;
     m_libraryFolders->setProperty("testId", "libraryFolders");
     m_libraryFolders->setFrameShape(QFrame::StyledPanel);
     m_libraryFolders->setObjectName(QStringLiteral("FramedList"));   // a border in every theme (Theme.cpp)
-    m_libraryFolders->setFixedHeight(104);
-    foldersRow->addWidget(m_libraryFolders, 1);
-    auto* folderButtons = new QVBoxLayout;
-    folderButtons->setSpacing(6);
+    m_libraryFolders->setSelectionMode(QAbstractItemView::NoSelection);
+    m_libraryFolders->setFocusPolicy(Qt::NoFocus);
+    m_libraryFolders->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+    m_libraryFolders->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    lay->addWidget(m_libraryFolders);
+    auto* folderButtons = new QHBoxLayout;
+    folderButtons->setSpacing(10);
     auto* addFolder = new QPushButton(tr("Add Folder…"));
-    addFolder->setToolTip(tr("Choose a folder of books. Its books are added now, and new ones each time Biblioglot starts."));
+    addFolder->setToolTip(tr("Choose a folder of books, and whether they are synced or stay on this computer only."));
     addFolder->setProperty("testId", "addLibraryFolder");
-    m_removeFolder = new QPushButton(tr("Remove Folder"));
-    m_removeFolder->setToolTip(tr("Biblioglot stops checking this folder. Its books stay in the library."));
-    m_removeFolder->setProperty("testId", "removeLibraryFolder");
-    m_removeFolder->setEnabled(false);
+    auto* addAudio = new QPushButton(tr("Add Audiobooks Folder…"));
+    addAudio->setToolTip(tr("Choose a folder of audiobooks. They are listed under Audiobooks in the library, on this computer only."));
+    addAudio->setProperty("testId", "addAudiobooksFolder");
     folderButtons->addWidget(addFolder);
-    folderButtons->addWidget(m_removeFolder);
+    folderButtons->addWidget(addAudio);
     folderButtons->addStretch(1);
-    foldersRow->addLayout(folderButtons);
-    lay->addLayout(foldersRow);
+    lay->addLayout(folderButtons);
     connect(addFolder, &QPushButton::clicked, this, &SettingsDialog::addLibraryFolderRequested);
-    connect(m_removeFolder, &QPushButton::clicked, this, [this] {
-        if (QListWidgetItem* it = m_libraryFolders->currentItem()) removeLibraryFolder(it->data(Qt::UserRole).toString());
-    });
-    connect(m_libraryFolders, &QListWidget::currentItemChanged, this, [this](QListWidgetItem* it) {
-        m_removeFolder->setEnabled(it && !it->data(Qt::UserRole).toString().isEmpty());
-    });
+    connect(addAudio, &QPushButton::clicked, this, &SettingsDialog::addAudiobooksFolderRequested);
 
     lay->addStretch(1);
     frameSections(lay);
@@ -2197,17 +2215,76 @@ void SettingsDialog::fillVoices()
 void SettingsDialog::fillLibraryFolders()
 {
     m_libraryFolders->clear();
-    for (const QString& f : m_settings.libraryFolders) {
-        auto* it = new QListWidgetItem(QDir::toNativeSeparators(f), m_libraryFolders);
-        it->setData(Qt::UserRole, f);
-        if (!QFileInfo(f).isDir()) it->setText(it->text() + tr("  (not found now)"));
+    QList<LibraryView::FolderRow> rows;
+    if (m_folderRows) rows = m_folderRows();
+    else
+        for (const QString& f : m_settings.libraryFolders) rows << LibraryView::FolderRow{f, false, QFileInfo(f).isDir() ? QString() : tr("not found now"), false};
+    constexpr int kRow = 58;
+    const QColor sign = palette().color(QPalette::PlaceholderText);
+    for (const LibraryView::FolderRow& f : std::as_const(rows)) {
+        auto* it = new QListWidgetItem(m_libraryFolders);
+        it->setData(Qt::UserRole, f.path);
+        it->setData(Qt::UserRole + 1, f.local);
+        it->setData(Qt::AccessibleTextRole, QDir::toNativeSeparators(f.path));
+        it->setFlags(Qt::ItemIsEnabled);
+        it->setSizeHint(QSize(100, kRow));
+        auto* w = new QWidget;
+        auto* h = new QHBoxLayout(w);
+        h->setContentsMargins(8, 4, 8, 4);
+        h->setSpacing(10);
+        auto* kind = new QLabel;
+        kind->setPixmap(icons::icon(f.audio ? "headphones" : f.local ? "computer" : "cloud", sign, 20).pixmap(QSize(20, 20), devicePixelRatioF()));
+        h->addWidget(kind);
+        auto* words = new QVBoxLayout;
+        words->setSpacing(1);
+        auto* path = new PathLabel(QDir::toNativeSeparators(f.path));
+        path->setProperty("testId", "folderPath");
+        auto* what = new QLabel(f.what);
+        what->setObjectName(QStringLiteral("Muted"));
+        what->setProperty("testId", "folderWhat");
+        what->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        words->addStretch(1);
+        words->addWidget(path);
+        if (!f.what.isEmpty()) words->addWidget(what);
+        else delete what;
+        words->addStretch(1);
+        h->addLayout(words, 1);
+        if (!f.audio) {   // audiobooks are never uploaded
+            auto* stays = new QComboBox;
+            stays->addItem(tr("This Computer Only"));
+            stays->addItem(tr("Synced"));
+            stays->setCurrentIndex(f.local ? 0 : 1);
+            stays->setToolTip(tr("Where the books of this folder stay"));
+            stays->setProperty("testId", "folderStays");
+            h->addWidget(stays);
+            // Once the choice is over: the rows are made again.
+            connect(stays, &QComboBox::activated, this, [this, f](int i) {
+                if ((i == 0) != f.local) QTimer::singleShot(0, this, [this, f, i] { emit folderStayRequested(f.path, i == 0); });
+            });
+        }
+        auto* remove = new QPushButton(tr("Remove"));
+        remove->setToolTip(f.local ? tr("Its books leave the library, except those opened. The files stay in the folder.")
+                                   : tr("Biblioglot stops checking this folder. Its books stay in the library."));
+        remove->setProperty("testId", "removeLibraryFolder");
+        h->addWidget(remove);
+        connect(remove, &QPushButton::clicked, this, [this, f] {
+            QTimer::singleShot(0, this, [this, f] {
+                if (f.local) {
+                    emit localFolderRemoved(f.path);
+                    fillLibraryFolders();
+                } else {
+                    removeLibraryFolder(f.path);
+                }
+            });
+        });
+        m_libraryFolders->setItemWidget(it, w);
     }
-    if (m_settings.libraryFolders.isEmpty()) {
+    m_libraryFolders->setFixedHeight(qBound(1, int(rows.size()), 4) * kRow + 12);
+    if (rows.isEmpty()) {
         // In Title Case, as every label (the owner's rule, repeated 2026-11-26); the button beside it says how to add one.
         auto* it = new QListWidgetItem(tr("No Folders Added Yet"), m_libraryFolders);
         it->setFlags(Qt::NoItemFlags);
     }
-    if (m_removeFolder) m_removeFolder->setEnabled(false);
 }
 
 void SettingsDialog::removeLibraryFolder(const QString& folder)

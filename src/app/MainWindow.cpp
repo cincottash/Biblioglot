@@ -2,6 +2,8 @@
 #include "Icons.h"
 
 #include "AppData.h"
+#include "AudiobookPage.h"
+#include "AudiobookPlayer.h"
 #include "Popups.h"
 #include "ReaderView.h"
 #include "LibraryView.h"
@@ -29,6 +31,7 @@
 #include "core/services/BookEngine.h"
 #include "core/services/Importer.h"
 #include "core/services/Library.h"
+#include "core/services/LocalCatalog.h"
 #include "core/services/GoogleAccount.h"
 #include "core/services/GoogleDrive.h"
 #include "core/services/Secrets.h"
@@ -264,7 +267,14 @@ MainWindow::MainWindow(Settings& settings, core::Library* library, bool interact
     m_help->setMaximumWidth(420);
     m_help->hide();
     m_bodyLay->addWidget(m_help);
-    setCentralWidget(m_body);   // its size decides where the guide goes (placeHelp, from eventFilter: the app's filter)
+    // Its size decides where the guide goes (placeHelp, from eventFilter: the app's filter). Below it, across the whole
+    // window: the bar of the audiobook that plays.
+    auto* central = new QWidget;
+    m_centralLay = new QVBoxLayout(central);
+    m_centralLay->setContentsMargins(0, 0, 0, 0);
+    m_centralLay->setSpacing(0);
+    m_centralLay->addWidget(m_body, 1);
+    setCentralWidget(central);
     connect(m_help, &HelpPanel::closeRequested, this, [this] { setHelpVisible(false); });
     connect(m_stack, &QStackedWidget::currentChanged, this, [this] {
         if (helpVisible()) QTimer::singleShot(0, this, &MainWindow::placeHelp);   // below the new screen's top bar
@@ -306,6 +316,15 @@ MainWindow::MainWindow(Settings& settings, core::Library* library, bool interact
         syncIfAutomatic();
     });
     connect(m_start, &LibraryView::markedUnread, this, &MainWindow::syncIfAutomatic);
+    connect(m_start, &LibraryView::bookSynced, this, &MainWindow::syncIfAutomatic);
+    connect(m_start, &LibraryView::audiobookRequested, this, &MainWindow::openAudiobook);
+    connect(m_start, &LibraryView::audiobookLeft, this, &MainWindow::showPlayerBar);
+    connect(m_stack, &QStackedWidget::currentChanged, this, &MainWindow::showPlayerBar);
+    // Folders kept on this computer only: their list is opened when there is one.
+    m_start->setCatalog([this] { return openCatalog(); });
+    connect(m_start, &LibraryView::localFoldersChanged, this, [this] {
+        if (m_settingsDialog) m_settingsDialog->fillLibraryFolders();
+    });
     // The library's folders: books put there since the last start are added (quietly when there are none).
     if (interactive) QTimer::singleShot(400, m_start, &LibraryView::checkFolders);
     m_start->setPrompt([this](const QString& title, const QString& placeholder, std::function<QString(const QString&)> accept) {
@@ -580,6 +599,19 @@ void MainWindow::buildCommands()
         showLibrary();
         if (m_interactive) m_start->chooseFilesToAdd();
     }, nullptr, tr("Add EPUB files to the library. They stay where they are."));
+    addCommand(QStringLiteral("add-audiobooks"), tr("Add Audiobooks Folder…"), QKeySequence(), [this] {
+        if (m_interactive) m_start->chooseAudiobooksToAdd();
+    }, nullptr, tr("A folder of audiobooks: listed under Audiobooks in the library, on this computer only."));
+    auto audiobook = [this] { return m_audio != nullptr && !m_audio->path().isEmpty(); };
+    addCommand(QStringLiteral("audiobook"), tr("Show the Audiobook"), QKeySequence(), [this] {
+        if (!m_audio) return;
+        showLibrary();
+        m_start->showAudiobook(true);
+        showPlayerBar();
+    }, audiobook, tr("The page of the audiobook that is open: its chapters, speed and sleep timer."));
+    addCommand(QStringLiteral("audiobook-play"), tr("Play or Pause the Audiobook"), QKeySequence(Qt::Key_MediaTogglePlayPause), [this] {
+        if (m_audio) m_audio->toggle();
+    }, audiobook, tr("Works in every screen, while reading too."));
     addCommand(QStringLiteral("add-folder"), tr("Add Folder…"), QKeySequence(), [this] {
         showLibrary();
         if (m_interactive) m_start->chooseFolderToAdd();
@@ -758,6 +790,7 @@ QString MainWindow::whyUnavailable(const QString& id) const
     if (id == QLatin1String("new-collection") || id == QLatin1String("library-grid") || id == QLatin1String("library-list"))
         return tr("Only in the library.");
     if (id == QLatin1String("gemini-explain-only")) return tr("Gemini is off (Settings > Translation).");
+    if (id == QLatin1String("audiobook") || id == QLatin1String("audiobook-play")) return tr("Open an audiobook in the library first.");
     if (!isReading()) return tr("Open a book first.");
     if (id == QLatin1String("back")) return tr("Nowhere to go back to yet: Back returns to where you were before a jump (a link, a search result, Go to Page).");
     if (id == QLatin1String("copy") || id == QLatin1String("translate") || id == QLatin1String("explain"))
@@ -811,7 +844,7 @@ QList<MainWindow::MenuSpec> MainWindow::menuLayout() const
     // changes the book or the words); Go: moving in the book and to the library; Tools: translating and the words.
     return {
         {"menuFile", tr("&File"),
-         {QStringLiteral("open"), QStringLiteral("add-books"), QStringLiteral("add-folder"), QStringLiteral("new-collection"), sep,
+         {QStringLiteral("open"), QStringLiteral("add-books"), QStringLiteral("add-folder"), QStringLiteral("add-audiobooks"), QStringLiteral("new-collection"), sep,
           QStringLiteral("import-kindle"), QStringLiteral("recently-deleted"), sep, QStringLiteral("quit")}},
         {"menuEdit", tr("&Edit"), {QStringLiteral("copy"), sep, QStringLiteral("search-book"), QStringLiteral("search-library")}},
         {"menuView", tr("&View"),
@@ -819,12 +852,12 @@ QList<MainWindow::MenuSpec> MainWindow::menuLayout() const
              QStringList{sep, QStringLiteral("library-grid"), QStringLiteral("library-list"), sep, QStringLiteral("practice-width"),
                          QStringLiteral("fullscreen")}},
         {"menuGo", tr("&Go"),
-         {QStringLiteral("library"), sep, QStringLiteral("back"), QStringLiteral("next-page"), QStringLiteral("previous-page"),
+         {QStringLiteral("library"), QStringLiteral("audiobook"), sep, QStringLiteral("back"), QStringLiteral("next-page"), QStringLiteral("previous-page"),
           QStringLiteral("next-chapter"), QStringLiteral("previous-chapter"), QStringLiteral("book-start"), QStringLiteral("goto"),
           QStringLiteral("set-place"), sep,
           QStringLiteral("bookmark"), QStringLiteral("latest-bookmark")}},
         {"menuTools", tr("&Tools"),
-         QStringList{QStringLiteral("translate"), QStringLiteral("explain"), QStringLiteral("read-aloud"), sep, QStringLiteral("practice"),
+         QStringList{QStringLiteral("translate"), QStringLiteral("explain"), QStringLiteral("read-aloud"), QStringLiteral("audiobook-play"), sep, QStringLiteral("practice"),
                      QStringLiteral("word-list"), QStringLiteral("statistics"), sep} +
              translation},
         settings,
@@ -1214,8 +1247,87 @@ QString MainWindow::currentBookPath() const
     return m_library->book(m_reader->bookId()).path;
 }
 
+core::LocalCatalog* MainWindow::openCatalog()
+{
+    if (m_catalog) return m_catalog;
+    auto* c = new core::LocalCatalog(this);
+    QString error;
+    if (!c->open(QDir(appdata::folder()).filePath(QStringLiteral("local-books.sqlite")), &error)) {
+        delete c;
+        return nullptr;
+    }
+    m_catalog = c;
+    return c;
+}
+
+void MainWindow::openAudiobook(const QString& path, const QString& title, const QString& author)
+{
+    if (!m_audio) {
+        auto* engine = m_audioEngine ? dynamic_cast<AudiobookPlayer::Engine*>(m_audioEngine(nullptr)) : AudiobookPlayer::systemEngine(nullptr);
+        if (!engine) {
+            m_start->setMessage(tr("This build can't play sound."));
+            return;
+        }
+        m_audio = new AudiobookPlayer(engine, this);
+        m_audioPage = new AudiobookPage(m_audio);
+        m_playerBar = new PlayerBar(m_audio);
+        m_playerBar->hide();
+        m_audioPage->setTheme(m_theme);
+        m_playerBar->setTheme(m_theme);
+        m_start->setAudiobookPage(m_audioPage);
+        m_centralLay->addWidget(m_playerBar);
+        connect(m_audioPage, &AudiobookPage::leaveRequested, this, [this] { m_start->showAudiobook(false); });
+        connect(m_playerBar, &PlayerBar::pageRequested, this, [this] { runCommand(QStringLiteral("audiobook")); });
+        connect(m_playerBar, &PlayerBar::closeRequested, this, &MainWindow::closeAudiobook);
+    }
+    if (m_audio->path() != path || !m_audio->isOpen()) {
+        m_audio->close();   // the place in the one before is kept
+        // What is written outlives the window: the library, not this.
+        m_audio->keep = [library = m_library, title, author](const QString& p, const AudiobookPlayer::Saved& s) {
+            if (!library) return;
+            core::AudioPlace a;
+            a.path = p;
+            a.title = title;
+            a.author = author;
+            a.file = s.file;
+            a.ms = s.ms;
+            a.progress = s.progress;
+            a.speed = s.speed;
+            a.finished = s.finished;
+            library->saveAudioPlace(a);
+        };
+        AudiobookPlayer::Saved saved;
+        if (m_library)
+            if (const core::AudioPlace a = m_library->audioPlace(path); !a.path.isEmpty()) saved = {a.file, a.ms, a.progress, a.speed, a.finished};
+        m_audioPage->setBook(title, author);
+        m_playerBar->setBook(title, author);
+        m_audio->open(path, saved, false);
+    }
+    m_start->showAudiobook(true);
+    m_audioPage->setFocus();
+    showPlayerBar();
+}
+
+void MainWindow::closeAudiobook()
+{
+    if (!m_audio) return;
+    m_audio->close();
+    m_start->showAudiobook(false);
+    showPlayerBar();
+    m_start->refreshSoon();   // the place reached
+}
+
+void MainWindow::showPlayerBar()
+{
+    if (!m_playerBar) return;
+    // Everywhere but on the audiobook's own page.
+    const bool page = m_stack->currentWidget() == m_start && m_start->showsAudiobook();
+    m_playerBar->setVisible(!page && !m_audio->path().isEmpty());
+}
+
 void MainWindow::prepareToClose()
 {
+    if (m_audio) m_audio->close();
     m_reader->closeBook();   // keeps the place in the book
     saveSettingsNow();
 }
@@ -1287,6 +1399,16 @@ void MainWindow::ensureSettingsDialog()
             changeDataFolder();
             m_settingsDialog->setDataFolder(appdata::folder(), appdata::isTemporary());
         });
+        m_settingsDialog->setFolderSource([this] { return m_start->folderRows(); });
+        connect(m_settingsDialog, &SettingsDialog::addAudiobooksFolderRequested, this, [this] {
+            if (m_interactive) m_start->chooseAudiobooksToAdd();
+        });
+        connect(m_settingsDialog, &SettingsDialog::folderStayRequested, this, [this](const QString& folder, bool here) {
+            m_start->setFolderStays(folder, here);
+            m_settingsDialog->fillLibraryFolders();   // answered No: as it was
+            saveSettingsSoon();
+        });
+        connect(m_settingsDialog, &SettingsDialog::localFolderRemoved, m_start, &LibraryView::removeLocalFolder);
         connect(m_settingsDialog, &SettingsDialog::addLibraryFolderRequested, this, [this] {
             if (m_interactive) m_start->chooseFolderToAdd();
             m_settingsDialog->fillLibraryFolders();
@@ -1785,7 +1907,10 @@ void MainWindow::showTheme(const Theme& t, bool preview)
         m_previewTarget = target;
         applyThemeTo(target, t);
         if (target == m_reader) m_reader->setTheme(t);
-        else if (target == m_start) m_start->setTheme(t);
+        else if (target == m_start) {
+            m_start->setTheme(t);
+            if (m_audioPage) m_audioPage->setTheme(t);
+        }
         else if (target == m_practice) m_practice->setTheme(t);
         else if (target == m_librarySearch) m_librarySearch->setTheme(t);
         else if (target == m_statistics) m_statistics->setTheme(t);
@@ -1798,6 +1923,10 @@ void MainWindow::showTheme(const Theme& t, bool preview)
     m_help->setTheme(t);
     m_reader->setTheme(t);
     m_start->setTheme(t);
+    if (m_audioPage) {
+        m_audioPage->setTheme(t);
+        m_playerBar->setTheme(t);
+    }
     m_practice->setTheme(t);
     m_librarySearch->setTheme(t);
     m_statistics->setTheme(t);

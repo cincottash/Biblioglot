@@ -32,10 +32,11 @@ struct CatalogItem {
 };
 
 struct CatalogQuery {
-    enum Sort { Title, Author, Newest };
+    enum Sort { Title, Author, Newest, Language };   // Language: by its code, the titles inside it from A to Z
     QString text;              // every word of it somewhere in the title, the author or the number
     QString language;          // a language code, empty for all
     int kind = -1;             // CatalogItem::Kind, -1 for both
+    qint64 folder = 0;         // one folder's, 0 for all
     Sort sort = Title;
     bool reversed = false;
 };
@@ -45,6 +46,22 @@ struct CatalogFolder {
     QString path;
     int books = 0, audiobooks = 0;
     QDateTime scanned;         // invalid: not looked through to the end yet
+    int only = -1;             // CatalogItem::Kind: only these are listed (-1: both)
+    bool watched = true;       // looked through again at every start
+    bool gutenberg = false;    // Project Gutenberg's own list names its books
+    QString name() const { return gutenberg ? QStringLiteral("Project Gutenberg") : path.mid(path.lastIndexOf(QLatin1Char('/'), -2) + 1); }
+};
+
+// Where something that isn't in the catalog belongs in one of its orders (LocalCatalog::find): the same letters its own
+// items are ordered by.
+struct CatalogKey {
+    QString first, second;     // Title: the title. Author: the author, the title. Language: the language, the title.
+    static CatalogKey of(CatalogQuery::Sort sort, const QString& title, const QString& author, const QString& language);
+    friend bool operator<(const CatalogKey& a, const CatalogKey& b)
+    {
+        const int c = QString::compare(a.first, b.first);
+        return c != 0 ? c < 0 : a.second < b.second;
+    }
 };
 
 struct CatalogScan {
@@ -74,7 +91,7 @@ public:
     bool isOpen() const { return m_open; }
 
     QList<CatalogFolder> folders() const;
-    qint64 addFolder(const QString& path);      // its id (the same one when it is there already), 0 on failure
+    qint64 addFolder(const QString& path, int only = -1, bool watched = true);   // its id (the same one when it is there already), 0 on failure
     void removeFolder(qint64 id);               // from the list only; no file is touched
 
     // Looks through a folder in the background: what is new, changed or gone since the last time. What it has found so far
@@ -85,11 +102,24 @@ public:
 
     // The items of a query, in its order: their ids only, so a list of 78,000 scrolls freely; the rows on the screen are
     // read with items().
-    QList<qint64> find(const CatalogQuery& query) const;
+    QList<qint64> find(const CatalogQuery& query) const { return find(query, {}, nullptr); }
+    // With others among them (the library's own books), `among` in the query's order: `places` says before which of the ids
+    // each belongs. Not for the Newest order.
+    QList<qint64> find(const CatalogQuery& query, const QList<CatalogKey>& among, QList<int>* places) const;
+    QList<qint64> idsOf(const QStringList& paths) const;        // one for each, 0 for a path that isn't in the list
     QList<CatalogItem> items(const QList<qint64>& ids) const;   // in the order asked
     CatalogItem item(qint64 id) const;
-    QList<QPair<QString, int>> languages(int kind = -1) const;  // the most books first
+    QList<QPair<QString, int>> languages(int kind = -1, qint64 folder = 0) const;  // the most books first
     int count(int kind = -1) const;
+
+    // What a folder holds, before it is added: counted without opening a file. `so_far` is told as it goes; ends early when
+    // `stop` is set.
+    struct Contents {
+        int books = 0, audiobooks = 0;
+        qint64 bookBytes = 0, audioBytes = 0;
+        bool gutenberg = false;                      // Project Gutenberg's list is beside it
+    };
+    static Contents contents(const QString& folder, const std::atomic<bool>& stop, const std::function<void(const Contents&)>& soFar = {});
 
     struct Name {
         QString title, author;

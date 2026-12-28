@@ -78,6 +78,14 @@ QString folded(const QString& s)
 
 // The order of titles and authors as text SQLite compares byte by byte: letters and digits only, numbers by their size
 // ("Volume 2" before "Volume 10"). A title without either comes last.
+QString orderKey(const QString& s);
+// Authors by their last name, those without one last.
+QString authorKey(const QString& author)
+{
+    return author.isEmpty() ? QString(QChar(0xFFFD))
+                            : orderKey(author.section(QStringLiteral(", "), 0, 0).section(QLatin1Char(' '), -1) + QLatin1Char(' ') + author);
+}
+
 QString orderKey(const QString& s)
 {
     const QString f = folded(s);
@@ -178,6 +186,15 @@ CatalogItem readItem(const QSqlQuery& q)
 
 }  // namespace
 
+CatalogKey CatalogKey::of(CatalogQuery::Sort sort, const QString& title, const QString& author, const QString& language)
+{
+    switch (sort) {
+    case CatalogQuery::Author: return {authorKey(author), orderKey(title)};
+    case CatalogQuery::Language: return {language, orderKey(title)};
+    default: return {orderKey(title), QString()};
+    }
+}
+
 LocalCatalog::LocalCatalog(QObject* parent) : QObject(parent), m_lister(listFiles)
 {
     m_pool.setMaxThreadCount(1);   // one folder at a time: a hard disk reads two at once more slowly than one after the other
@@ -213,7 +230,7 @@ bool LocalCatalog::open(const QString& databaseFile, QString* error)
         // Another version's list: the folders stay, their items are looked for again.
         db.transaction();
         for (const char* sql : {"CREATE TABLE IF NOT EXISTS folders (id INTEGER PRIMARY KEY, path TEXT NOT NULL UNIQUE, scanned TEXT NOT NULL DEFAULT '', "
-                                "list_stamp TEXT NOT NULL DEFAULT '')",
+                                "list_stamp TEXT NOT NULL DEFAULT '', only_kind INTEGER NOT NULL DEFAULT -1, watched INTEGER NOT NULL DEFAULT 1)",
                                 "DROP TABLE IF EXISTS items",
                                 "UPDATE folders SET scanned='', list_stamp=''",
                                 "CREATE TABLE items (id INTEGER PRIMARY KEY, folder_id INTEGER NOT NULL REFERENCES folders(id) ON DELETE CASCADE, "
@@ -222,9 +239,9 @@ bool LocalCatalog::open(const QString& databaseFile, QString* error)
                                 "search TEXT NOT NULL, title_key TEXT NOT NULL, author_key TEXT NOT NULL, UNIQUE(folder_id, path))",
                                 // Each order holds what find() asks about too, so a search reads only the index: with
                                 // 78,000 books that is quick enough for every letter typed.
-                                "CREATE INDEX items_title ON items(title_key, kind, language, search)",
-                                "CREATE INDEX items_author ON items(author_key, title_key, kind, language, search)",
-                                "CREATE INDEX items_newest ON items(number, modified, kind, language, search)",
+                                "CREATE INDEX items_title ON items(title_key, kind, language, folder_id, search)",
+                                "CREATE INDEX items_author ON items(author_key, title_key, kind, language, folder_id, search)",
+                                "CREATE INDEX items_newest ON items(number, modified, kind, language, folder_id, search)",
                                 "CREATE INDEX items_folder ON items(folder_id, kind)",
                                 "CREATE INDEX items_language ON items(kind, language)"})
             if (!q.exec(QString::fromLatin1(sql))) {
@@ -249,21 +266,24 @@ QList<CatalogFolder> LocalCatalog::folders() const
     if (!m_open) return out;
     QSqlQuery q(QSqlDatabase::database(m_connection));
     if (!q.exec(QStringLiteral("SELECT id, path, scanned, (SELECT COUNT(*) FROM items i WHERE i.folder_id=f.id AND i.kind=0), "
-                               "(SELECT COUNT(*) FROM items i WHERE i.folder_id=f.id AND i.kind=1) FROM folders f ORDER BY path")))
+                               "(SELECT COUNT(*) FROM items i WHERE i.folder_id=f.id AND i.kind=1), only_kind, watched, list_stamp<>'' FROM folders f ORDER BY path")))
         return out;
     while (q.next())
         out << CatalogFolder{q.value(0).toLongLong(), q.value(1).toString(), q.value(3).toInt(), q.value(4).toInt(),
-                             QDateTime::fromString(q.value(2).toString(), Qt::ISODate)};
+                             QDateTime::fromString(q.value(2).toString(), Qt::ISODate), q.value(5).toInt(), q.value(6).toBool(), q.value(7).toBool()};
     return out;
 }
 
-qint64 LocalCatalog::addFolder(const QString& path)
+qint64 LocalCatalog::addFolder(const QString& path, int only, bool watched)
 {
     if (!m_open || path.trimmed().isEmpty()) return 0;
     const QString p = Library::canonicalPath(path);
     QSqlQuery q(QSqlDatabase::database(m_connection));
-    q.prepare(QStringLiteral("INSERT INTO folders (path) VALUES (?) ON CONFLICT(path) DO NOTHING"));
+    q.prepare(QStringLiteral("INSERT INTO folders (path, only_kind, watched) VALUES (?,?,?) ON CONFLICT(path) DO UPDATE SET only_kind=excluded.only_kind, "
+                             "watched=excluded.watched"));
     q.addBindValue(p);
+    q.addBindValue(only);
+    q.addBindValue(watched ? 1 : 0);
     if (!q.exec()) return 0;
     q.prepare(QStringLiteral("SELECT id FROM folders WHERE path=?"));
     q.addBindValue(p);
@@ -317,13 +337,14 @@ CatalogScan LocalCatalog::look(const QString& databaseFile, qint64 folderId, con
     q.exec(QStringLiteral("PRAGMA cache_size=-65536"));
     q.exec(QStringLiteral("PRAGMA wal_autocheckpoint=32768"));
     q.finish();
-    q.prepare(QStringLiteral("SELECT path, list_stamp FROM folders WHERE id=?"));
+    q.prepare(QStringLiteral("SELECT path, list_stamp, only_kind FROM folders WHERE id=?"));
     q.addBindValue(folderId);
     if (!q.exec() || !q.next()) {
         r.outcome = CatalogScan::Stopped;   // taken off the list meanwhile
         return r;
     }
     const QString root = q.value(0).toString(), oldStamp = q.value(1).toString();
+    const int only = q.value(2).toInt();
     q.finish();
 
     // Project Gutenberg's list, when it is there. Another edition of it: every title is looked up again.
@@ -395,8 +416,7 @@ CatalogScan LocalCatalog::look(const QString& databaseFile, qint64 folderId, con
                 w.bindValue(9, f.files);
                 w.bindValue(10, folded(n.title + QLatin1Char(' ') + n.author + (number ? QStringLiteral(" %1").arg(number) : QString())));
                 w.bindValue(11, orderKey(n.title));
-                w.bindValue(12, n.author.isEmpty() ? QString(QChar(0xFFFD)) : orderKey(n.author.section(QStringLiteral(", "), 0, 0).section(QLatin1Char(' '), -1) +
-                                                                                       QLatin1Char(' ') + n.author));
+                w.bindValue(12, authorKey(n.author));
                 if (!w.exec()) {
                     writeError = w.lastError().text();
                     break;
@@ -417,6 +437,7 @@ CatalogScan LocalCatalog::look(const QString& databaseFile, qint64 folderId, con
     };
     // One item there: new, changed, or as it was.
     auto take = [&](const Found& f) -> bool {
+        if (only >= 0 && int(f.kind) != only) return true;   // the folder is there for the other kind
         ++found;
         const auto k = known.find(f.file.path);
         if (k != known.end()) {
@@ -472,7 +493,7 @@ CatalogScan LocalCatalog::look(const QString& databaseFile, qint64 folderId, con
         }
         if (sinceProgress.elapsed() > 200) {
             sinceProgress.restart();
-            progress(found + int(audiobooks.size()));
+            progress(found + (only == CatalogItem::Book ? 0 : int(audiobooks.size())));
         }
         return writing;
     });
@@ -528,9 +549,10 @@ CatalogScan LocalCatalog::look(const QString& databaseFile, qint64 folderId, con
     return r;
 }
 
-QList<qint64> LocalCatalog::find(const CatalogQuery& query) const
+QList<qint64> LocalCatalog::find(const CatalogQuery& query, const QList<CatalogKey>& among, QList<int>* places) const
 {
     QList<qint64> out;
+    if (places) *places = QList<int>(among.size(), 0);
     if (!m_open) return out;
     QStringList where;
     QVariantList values;
@@ -541,6 +563,10 @@ QList<qint64> LocalCatalog::find(const CatalogQuery& query) const
     if (!query.language.isEmpty()) {
         where << QStringLiteral("language=?");
         values << query.language;
+    }
+    if (query.folder > 0) {
+        where << QStringLiteral("folder_id=?");
+        values << query.folder;
     }
     for (const QString& word : folded(query.text).split(QLatin1Char(' '), Qt::SkipEmptyParts)) {
         where << QStringLiteral("instr(search, ?)>0");
@@ -556,11 +582,72 @@ QList<qint64> LocalCatalog::find(const CatalogQuery& query) const
                                                                : QStringLiteral("items_title");
     QSqlQuery q(QSqlDatabase::database(m_connection));
     q.setForwardOnly(true);
-    q.prepare(QStringLiteral("SELECT id FROM items INDEXED BY %1 ").arg(index) +
+    const bool byLanguage = query.sort == CatalogQuery::Language, merging = places && !among.isEmpty() && query.sort != CatalogQuery::Newest;
+    const QString keys = byLanguage                            ? QStringLiteral(", language, title_key")
+                         : !merging                            ? QString()
+                         : query.sort == CatalogQuery::Author ? QStringLiteral(", author_key, title_key")
+                                                              : QStringLiteral(", title_key");
+    q.prepare(QStringLiteral("SELECT id%1 FROM items INDEXED BY %2 ").arg(keys, index) +
               (where.isEmpty() ? QString() : QStringLiteral("WHERE ") + where.join(QStringLiteral(" AND "))) + QStringLiteral(" ORDER BY ") + order);
     for (const QVariant& v : std::as_const(values)) q.addBindValue(v);
     if (!q.exec()) return out;
-    while (q.next()) out << q.value(0).toLongLong();
+    // The next of the others goes in front of the first item that comes after it.
+    qsizetype next = 0;
+    auto before = [&](const CatalogKey& item) { return query.reversed ? item < among.at(next) : among.at(next) < item; };
+    if (!byLanguage) {
+        while (q.next()) {
+            if (merging && next < among.size()) {
+                const CatalogKey item{q.value(1).toString(), query.sort == CatalogQuery::Author ? q.value(2).toString() : QString()};
+                while (next < among.size() && before(item)) (*places)[next++] = int(out.size());
+            }
+            out << q.value(0).toLongLong();
+        }
+    } else {
+        // One look along the titles, sorted into the languages on the way.
+        struct Item {
+            qint64 id;
+            QString title;
+        };
+        QMap<QString, QList<Item>> all;
+        while (q.next()) all[q.value(1).toString()] << Item{q.value(0).toLongLong(), merging ? q.value(2).toString() : QString()};
+        QStringList languages = all.keys();
+        if (query.reversed) std::reverse(languages.begin(), languages.end());
+        for (const QString& language : std::as_const(languages))
+            for (const Item& i : std::as_const(all[language])) {
+                while (merging && next < among.size() && before({language, i.title})) (*places)[next++] = int(out.size());
+                out << i.id;
+            }
+    }
+    while (places && next < among.size()) (*places)[next++] = int(out.size());
+    return out;
+}
+
+QList<qint64> LocalCatalog::idsOf(const QStringList& paths) const
+{
+    QList<qint64> out;
+    if (!m_open || paths.isEmpty()) return out;
+    const QList<CatalogFolder> in = [this] {
+        QList<CatalogFolder> all;
+        QSqlQuery q(QSqlDatabase::database(m_connection));
+        if (q.exec(QStringLiteral("SELECT id, path FROM folders")))
+            while (q.next()) all << CatalogFolder{q.value(0).toLongLong(), q.value(1).toString()};
+        return all;
+    }();
+    QSqlQuery q(QSqlDatabase::database(m_connection));
+    q.prepare(QStringLiteral("SELECT id FROM items WHERE folder_id=? AND path=?"));
+    for (const QString& path : paths) {
+        const QString p = QDir::fromNativeSeparators(path);
+        out << 0;
+        for (const CatalogFolder& f : in) {
+            const QString root = f.path.endsWith(QLatin1Char('/')) ? f.path : f.path + QLatin1Char('/');
+            if (p.compare(f.path, Qt::CaseInsensitive) != 0 && !p.startsWith(root, Qt::CaseInsensitive)) continue;
+            q.bindValue(0, f.id);
+            q.bindValue(1, p.size() > root.size() ? p.mid(root.size()) : QStringLiteral(""));
+            if (q.exec() && q.next()) out.last() = q.value(0).toLongLong();
+            q.finish();
+            if (out.constLast()) break;
+        }
+    }
     return out;
 }
 
@@ -588,13 +675,16 @@ QList<CatalogItem> LocalCatalog::items(const QList<qint64>& ids) const
 
 CatalogItem LocalCatalog::item(qint64 id) const { return items({id}).value(0); }
 
-QList<QPair<QString, int>> LocalCatalog::languages(int kind) const
+QList<QPair<QString, int>> LocalCatalog::languages(int kind, qint64 folder) const
 {
     QList<QPair<QString, int>> out;
     if (!m_open) return out;
     QSqlQuery q(QSqlDatabase::database(m_connection));
+    QStringList where;
+    if (kind >= 0) where << QStringLiteral("kind=%1").arg(kind);
+    if (folder > 0) where << QStringLiteral("folder_id=%1").arg(folder);
     if (q.exec(QStringLiteral("SELECT language, COUNT(*) FROM items %1 GROUP BY language ORDER BY COUNT(*) DESC, language")
-                   .arg(kind < 0 ? QString() : QStringLiteral("WHERE kind=%1").arg(kind))))
+                   .arg(where.isEmpty() ? QString() : QStringLiteral("WHERE ") + where.join(QStringLiteral(" AND ")))))
         while (q.next()) out << qMakePair(q.value(0).toString(), q.value(1).toInt());
     return out;
 }
@@ -606,6 +696,35 @@ int LocalCatalog::count(int kind) const
     return q.exec(QStringLiteral("SELECT COUNT(*) FROM items %1").arg(kind < 0 ? QString() : QStringLiteral("WHERE kind=%1").arg(kind))) && q.next()
                ? q.value(0).toInt()
                : 0;
+}
+
+LocalCatalog::Contents LocalCatalog::contents(const QString& folder, const std::atomic<bool>& stop, const std::function<void(const Contents&)>& soFar)
+{
+    Contents c;
+    const QString root = QDir::cleanPath(folder);
+    c.gutenberg = !gutenbergList(root).isEmpty();
+    const QStringList bookSuffixes = FormatRegistry::instance().fileSuffixes(), soundSuffixes = audioSuffixes();
+    const QSet<QString> books(bookSuffixes.begin(), bookSuffixes.end()), sounds(soundSuffixes.begin(), soundSuffixes.end());
+    QSet<QString> audiobooks;
+    QElapsedTimer since;
+    since.start();
+    listFiles(root, [&](const File& f) {
+        const QString suffix = suffixOf(f.path);
+        if (sounds.contains(suffix)) {
+            audiobooks.insert(suffix == QLatin1String("m4b") ? f.path : audiobookFolder(f.path));
+            c.audiobooks = int(audiobooks.size());
+            c.audioBytes += f.size;
+        } else if (books.contains(suffix)) {
+            ++c.books;
+            c.bookBytes += f.size;
+        }
+        if (soFar && since.elapsed() > 150) {
+            since.restart();
+            soFar(c);
+        }
+        return !stop;
+    });
+    return c;
 }
 
 QStringList LocalCatalog::audioSuffixes()

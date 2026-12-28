@@ -1,14 +1,17 @@
 #include "LibraryView.h"
 
+#include "AddFolderDialog.h"
 #include "Icons.h"
+#include "LibraryRows.h"
 #include "Settings.h"
 
 #include "core/format/FormatPlugin.h"
 #include "core/services/BookFiles.h"
 #include "core/services/Importer.h"
-#include "core/translate/LanguagePacks.h"
+#include "core/services/LocalCatalog.h"
 
 #include <QAction>
+#include <QActionGroup>
 #include <QApplication>
 #include <QCollator>
 #include <QComboBox>
@@ -49,54 +52,26 @@
 #include <QTreeView>
 #include <QUrl>
 #include <QVBoxLayout>
+#include <QtConcurrent>
 
+#include <algorithm>
 #include <cmath>
+
+using librarytext::folded;
+using librarytext::languageName;
+using librarytext::primaryLanguage;
 
 namespace {
 
 const char* kBookMime = "application/x-freereader-book-ids";
 
-enum Role {
-    RoleId = Qt::UserRole + 1,
-    RoleAuthor,
-    RoleProgress,
-    RoleFinished,
-    RoleStarted,
-    RoleMissing,
-    RoleLang,
-    RoleSearch,
-    RoleRecent,
-    RoleAdded,
-    RoleHasCover,
-    RoleCollections,
-    RoleOnDrive,   // a book only on Google Drive (Sync): what its tile says instead of its progress
-};
-
 bool onlyOnDrive(const QString& path) { return path.startsWith(QLatin1String("sync:")); }
-
-// Lowercase without accents, so "quijote" finds "Quijote" and "cancion" finds "canción".
-QString folded(const QString& s)
-{
-    const QString d = s.normalized(QString::NormalizationForm_D);
-    QString out;
-    out.reserve(d.size());
-    for (QChar c : d)
-        if (c.category() != QChar::Mark_NonSpacing) out += c.toLower();
-    return out;
-}
-
-QString languageName(const QString& code)
-{
-    const QString c = code.section(QLatin1Char('-'), 0, 0).section(QLatin1Char('_'), 0, 0).toLower();
-    if (c.isEmpty()) return QObject::tr("Unknown Language");
-    const QLocale loc(c);
-    return loc.language() == QLocale::C ? c : core::languages::displayTitle(c);   // in the app's language
-}
 
 // "1 book", "1,180 books": the system's number format, a real singular.
 QString count(int n, const QString& one, const QString& many) { return (n == 1 ? one : many).arg(QLocale().toString(n)); }
 
-QString primaryLanguage(const QString& code) { return code.section(QLatin1Char('-'), 0, 0).section(QLatin1Char('_'), 0, 0).toLower(); }
+constexpr int kLanguagesShown = 8;     // on the left, before More Languages
+constexpr int kAskAbove = 200;         // so many books at once are read only after a question
 
 }  // namespace
 
@@ -431,12 +406,19 @@ public:
             f.setLetterSpacing(QFont::AbsoluteSpacing, 1);
             p->setPen(theme->muted);
         } else {
-            const bool link = i.data(Qt::UserRole).toString() == QLatin1String("new-collection");
+            const QString key = i.data(Qt::UserRole).toString();
+            const bool link = key == QLatin1String("new-collection") || key == QLatin1String("more-languages");
             p->setPen(link ? theme->accent : theme->fg);
             if (i.data(Qt::UserRole + 3).toBool()) f.setWeight(QFont::DemiBold);   // the current filter
         }
         p->setFont(f);
-        const QRect r = opt.rect.adjusted(header ? 12 : 14, header ? 8 : 0, -12, 0);
+        QRect r = opt.rect.adjusted(header ? 12 : 14, header ? 8 : 0, -12, 0);
+        // Headphones, or a computer: what kind of list it is.
+        if (const QByteArray sign = i.data(Qt::UserRole + 4).toByteArray(); !sign.isEmpty()) {
+            const QRect at(r.left(), r.center().y() - 8, 17, 17);
+            icons::icon(sign.constData(), i.data(Qt::UserRole + 3).toBool() ? theme->accent : theme->muted, 17).paint(p, at);
+            r.setLeft(at.right() + 9);
+        }
         // A long name (a collection's) is shortened with "…" before it reaches the count.
         const QFontMetrics nameFm(f), countFm(opt.font);
         const int room = r.width() - (count.isEmpty() ? 0 : countFm.horizontalAdvance(count) + 10);
@@ -460,6 +442,9 @@ public:
     QString sortKey = QStringLiteral("recent");
     bool reversed = false;   // the sort the other way round (Z to A, oldest first...)
     QHash<int, int> customRanks;   // the Custom sort: book id -> its place (Settings::customRanks)
+    QString show = QStringLiteral("all");   // "local": only those kept on this computer, "synced": the others
+    QHash<qint64, QSet<int>> inFolder;      // the books of each folder that has its own section
+    QString folderLanguage;
     const QHash<int, QSet<int>>* members = nullptr;
     QCollator collator;
 
@@ -475,7 +460,15 @@ protected:
     bool filterAcceptsRow(int row, const QModelIndex& parent) const override
     {
         const QModelIndex i = sourceModel()->index(row, 0, parent);
-        if (!search.isEmpty() && !i.data(RoleSearch).toString().contains(search)) return false;
+        // Every word typed, wherever it is.
+        for (const QString& word : search.split(QLatin1Char(' '), Qt::SkipEmptyParts))
+            if (!i.data(RoleSearch).toString().contains(word)) return false;
+        if (filter.startsWith(QLatin1String("audio:"))) return false;   // audiobooks are the folders'
+        if (filter.startsWith(QLatin1String("folder:")))
+            return inFolder.value(filter.mid(7).toLongLong()).contains(i.data(RoleId).toInt()) &&
+                   (folderLanguage.isEmpty() || i.data(RoleLang).toString() == folderLanguage);
+        if (show != QLatin1String("all") && !filter.startsWith(QLatin1String("collection:")) && i.data(RoleLocal).toBool() != (show == QLatin1String("local")))
+            return false;
         const bool finished = i.data(RoleFinished).toBool(), started = i.data(RoleStarted).toBool();
         if (filter == QLatin1String("reading")) return started && !finished;
         if (filter == QLatin1String("finished")) return finished;
@@ -557,11 +550,12 @@ public:
             path.addRoundedRect(QRectF(r).adjusted(4, 2, -4, -2), 10, 10);
             p->fillPath(path, bg);
         }
-        const bool missing = i.data(RoleMissing).toBool();
+        const bool missing = i.data(RoleMissing).toBool(), audio = i.data(RoleAudio).toBool(), local = i.data(RoleLocal).toBool();
         const QString onDrive = i.data(RoleOnDrive).toString();
         const QString title = i.data(Qt::DisplayRole).toString(), author = i.data(RoleAuthor).toString();
         const int kW = tileW();
         QRectF coverRect(r.left() + (kW - coverW()) / 2.0, r.top() + 10, coverW(), coverH());
+        if (audio) coverRect.setTop(coverRect.bottom() - coverW());   // square, as a record's
         const QImage img = i.data(RoleHasCover).toBool() ? cover(i.data(RoleId).toInt()) : QImage();
         if (missing) p->setOpacity(0.35);
         else if (!onDrive.isEmpty()) p->setOpacity(0.6);   // not here yet: a little faded
@@ -619,7 +613,12 @@ public:
         p->setPen(theme->muted);
         const QFontMetrics am(af);
         int y = textR.top() + used + 2;
-        p->drawText(QRect(textR.left(), y, textR.width(), am.height()), Qt::AlignLeft, am.elidedText(author, Qt::ElideRight, textR.width()));
+        QRect authorR(textR.left(), y, textR.width(), am.height());
+        if (local) {   // on this computer only
+            icons::icon("computer", theme->muted, 14).paint(p, QRect(authorR.left(), authorR.center().y() - 7, 14, 14));
+            authorR.setLeft(authorR.left() + 19);
+        }
+        p->drawText(authorR, Qt::AlignLeft, am.elidedText(author, Qt::ElideRight, authorR.width()));
         y += am.height() + 6;
         const double prog = i.data(RoleProgress).toDouble();
         if (!onDrive.isEmpty()) {
@@ -632,8 +631,9 @@ public:
             p->setPen(theme->accent);
             p->drawText(QRect(textR.left(), y - 3, textR.width(), am.height()), Qt::AlignLeft, QObject::tr("✓ Finished"));
         } else if (!i.data(RoleStarted).toBool()) {
+            // Not on each of a folder's thousands of books.
             p->setPen(theme->accent);
-            p->drawText(QRect(textR.left(), y - 3, textR.width(), am.height()), Qt::AlignLeft, QObject::tr("New"));
+            if (i.data(RoleId).toInt() > 0) p->drawText(QRect(textR.left(), y - 3, textR.width(), am.height()), Qt::AlignLeft, QObject::tr("New"));
         } else {
             const int barW = textR.width() - 44;
             p->fillRect(QRect(textR.left(), y + 3, barW, 3), theme->line);
@@ -647,6 +647,16 @@ public:
 };
 
 }  // namespace
+
+// What the folders kept on this computer only hold, read by readFolders().
+struct LibraryView::Folders {
+    QList<core::CatalogFolder> list;
+    int books = 0, audiobooks = 0;                     // `books` without those the library has a row for
+    QMap<QString, int> languages;                      // of `books`
+    QSet<qint64> opened;                               // the items the library has a row for
+    QList<qint64> listening, finishedAudio, lastHeard;  // audiobooks, the last heard first
+    QHash<qint64, LibraryRows::Heard> heard;
+};
 
 LibraryView::LibraryView(core::Library* library, Settings& settings, QWidget* parent)
     : QWidget(parent), m_library(library), m_settings(settings)
@@ -712,6 +722,7 @@ LibraryView::LibraryView(core::Library* library, Settings& settings, QWidget* pa
     auto* addMenu = new QMenu(m_add);
     addMenu->addAction(tr("Add Books…"), this, &LibraryView::chooseFilesToAdd);
     addMenu->addAction(tr("Add Folder…"), this, &LibraryView::chooseFolderToAdd);
+    addMenu->addAction(tr("Add Audiobooks Folder…"), this, &LibraryView::chooseAudiobooksToAdd);
     m_add->setMenu(addMenu);
     h->addWidget(m_add);
     lay->addWidget(bar);
@@ -750,9 +761,18 @@ LibraryView::LibraryView(core::Library* library, Settings& settings, QWidget* pa
     m_heading->setProperty("testId", "heading");
     top->addWidget(m_heading);
     top->addStretch(1);
-    auto* sortLabel = new QLabel(tr("Sort"));
-    sortLabel->setObjectName(QStringLiteral("Muted"));
-    top->addWidget(sortLabel);
+    // Which books All Books holds, once there is a folder kept on this computer only.
+    m_show = new QPushButton;
+    m_show->setObjectName(QStringLiteral("DropDown"));
+    m_show->setProperty("testId", "libraryShow");
+    m_show->setCursor(Qt::PointingHandCursor);
+    m_showMenu = new QMenu(m_show);
+    m_show->setMenu(m_showMenu);
+    m_show->hide();
+    top->addWidget(m_show);
+    m_sortLabel = new QLabel(tr("Sort"));
+    m_sortLabel->setObjectName(QStringLiteral("Muted"));
+    top->addWidget(m_sortLabel);
     m_sort = new QComboBox;
     m_sort->setProperty("testId", "sort");
     const struct { const char* key; QString text; } sorts[] = {{"recent", tr("Recently Read")}, {"title", tr("Title")}, {"author", tr("Author")},
@@ -795,12 +815,20 @@ LibraryView::LibraryView(core::Library* library, Settings& settings, QWidget* pa
     m_message->setTextFormat(Qt::PlainText);
     m_message->hide();
     main->addWidget(m_message);
+    m_scanLine = new QLabel;
+    m_scanLine->setObjectName(QStringLiteral("Muted"));
+    m_scanLine->setProperty("testId", "scanLine");
+    m_scanLine->setTextFormat(Qt::PlainText);
+    m_scanLine->hide();
+    main->addWidget(m_scanLine);
 
     m_model = new BookItemModel(this);
     m_model->setHorizontalHeaderLabels({tr("Title"), tr("Author"), tr("Language"), tr("Progress"), tr("Last Read"), tr("Added")});
     m_proxy = new BookFilter(this);
     m_proxy->setSourceModel(m_model);
     m_proxy->members = &m_members;
+    m_rows = new LibraryRows(m_model, this);
+    m_folders = std::make_unique<Folders>();
 
     m_views = new QStackedWidget;
     m_grid = new BookGridView;
@@ -842,12 +870,7 @@ LibraryView::LibraryView(core::Library* library, Settings& settings, QWidget* pa
     m_list->setContextMenuPolicy(Qt::CustomContextMenu);
     m_list->setSortingEnabled(false);
     m_list->header()->setStretchLastSection(false);
-    // The title takes the room; the author a fixed share; language, progress and the dates as wide as they need,
-    // so a small window still shows titles (before 2026-11-24 the fixed columns left a title "Una …" at 1024 px).
-    m_list->header()->setSectionResizeMode(0, QHeaderView::Stretch);
-    m_list->header()->setSectionResizeMode(1, QHeaderView::Interactive);
-    m_list->header()->resizeSection(1, 170);
-    for (int c = 2; c < 6; ++c) m_list->header()->setSectionResizeMode(c, QHeaderView::ResizeToContents);
+    setUpColumns();
     m_list->header()->setMinimumSectionSize(60);
     m_list->setStyleSheet(QStringLiteral("QHeaderView::section { padding: 6px 6px 6px 10px; border: 0; } QTreeView::item { padding: 6px 4px; }"));
     m_list->header()->setDefaultAlignment(Qt::AlignLeft | Qt::AlignVCenter);
@@ -855,6 +878,18 @@ LibraryView::LibraryView(core::Library* library, Settings& settings, QWidget* pa
     m_views->addWidget(m_grid);
     m_views->addWidget(m_list);
     main->addWidget(m_views, 1);
+    m_markNote = new QWidget;
+    auto* note = new QHBoxLayout(m_markNote);
+    note->setContentsMargins(0, 0, 0, 10);
+    note->setSpacing(8);
+    m_markIcon = new QLabel;
+    note->addWidget(m_markIcon);
+    auto* noteText = new QLabel(tr("This mark means the book is on this computer only."));
+    noteText->setObjectName(QStringLiteral("Muted"));
+    note->addWidget(noteText, 1);
+    m_markNote->setProperty("testId", "markNote");
+    m_markNote->hide();
+    main->addWidget(m_markNote);
     // Where dragged books would go: a bar between two covers, or between two rows of the list.
     m_dropLine = new QWidget(m_grid->viewport());
     m_dropLine->setAttribute(Qt::WA_TransparentForMouseEvents);
@@ -879,7 +914,12 @@ LibraryView::LibraryView(core::Library* library, Settings& settings, QWidget* pa
     m_empty->setWordWrap(true);
     m_empty->setProperty("testId", "empty");
     main->addWidget(m_empty, 1);
-    body->addLayout(main, 1);
+    m_pages = new QStackedWidget;
+    auto* booksPage = new QWidget;
+    main->setParent(nullptr);
+    booksPage->setLayout(main);
+    m_pages->addWidget(booksPage);
+    body->addWidget(m_pages, 1);
     lay->addLayout(body, 1);
 
     // Continue Reading
@@ -915,7 +955,18 @@ LibraryView::LibraryView(core::Library* library, Settings& settings, QWidget* pa
     connect(m_filters, &QListWidget::itemClicked, this, [this](QListWidgetItem* it) {
         const QString key = it->data(Qt::UserRole).toString();
         if (key == QLatin1String("new-collection")) newCollection();
-        else if (!key.isEmpty()) setFilter(key);
+        else if (key == QLatin1String("more-languages")) {
+            // Once this click is over: the list is made again.
+            m_allLanguages = !m_allLanguages;
+            QTimer::singleShot(0, this, [this] {
+                const int at = m_filters->verticalScrollBar()->value();
+                rebuildFilters();
+                m_filters->verticalScrollBar()->setValue(at);
+            });
+        } else if (!key.isEmpty()) {
+            showAudiobook(false);
+            setFilter(key);
+        }
     });
     connect(m_filters, &QWidget::customContextMenuRequested, this,
             [this](const QPoint& p) { showCollectionMenu(m_filters->viewport()->mapToGlobal(p), m_filters->itemAt(p)); });
@@ -964,8 +1015,14 @@ LibraryView::LibraryView(core::Library* library, Settings& settings, QWidget* pa
         // Added while a collection is showing: into that collection too, those already in the library included (the
         // owner's report, 2026-11-30: books "successfully added" to a collection that then showed none).
         QString intoCollection;
-        if (!quiet && m_library && m_filter.startsWith(QLatin1String("collection:")) && !named.isEmpty()) {
-            const int c = m_filter.mid(11).toInt();
+        const int into = std::exchange(m_importInto, 0);
+        if (std::exchange(m_importSync, false) && m_library) {
+            // Sync This Book, of a folder kept on this computer only.
+            for (int id : named) m_library->setLocalOnly(id, false);
+            emit bookSynced();
+        }
+        if (!quiet && m_library && (into || m_filter.startsWith(QLatin1String("collection:"))) && !named.isEmpty()) {
+            const int c = into ? into : m_filter.mid(11).toInt();
             for (const core::Collection& col : m_library->collections())
                 if (col.id == c) intoCollection = col.name;
             if (!intoCollection.isEmpty())
@@ -1010,6 +1067,11 @@ void LibraryView::setTheme(const Theme& t)
     m_grid->viewport()->update();
     m_filters->viewport()->update();
     m_practice->setIcon(icons::icon("cards", t.fg, 18));
+    const QIcon mark = icons::icon("computer", t.muted, 16);
+    m_rows->setMark(mark);
+    m_markIcon->setPixmap(mark.pixmap(QSize(16, 16), devicePixelRatioF()));
+    for (int r = 0; r < m_model->rowCount(); ++r)
+        if (QStandardItem* it = m_model->item(r); it && it->data(RoleLocal).toBool()) it->setIcon(mark);
 }
 
 void LibraryView::updatePracticeCount()
@@ -1041,8 +1103,14 @@ void LibraryView::refresh()
     m_books = m_library ? m_library->books(m_files && (!m_driveAvailable || m_driveAvailable())) : QList<core::LibraryBook>();
     m_members = m_library ? m_library->collectionMembers() : QHash<int, QSet<int>>();
     if (auto* d = dynamic_cast<CoverDelegate*>(m_grid->itemDelegate())) d->covers.clear();
+    // The place in a long list is kept: the first book on the screen stays there.
+    QAbstractItemView* view = shownView();
+    const int scrolled = view->verticalScrollBar()->value();
+    int first = 0;
+    if (view->model() == m_rows && scrolled > 0) first = bookIdAt(view->indexAt(QPoint(view == m_list ? 20 : m_grid->spacing() + 30, 20)));
     m_model->removeRows(0, m_model->rowCount());
     const QLocale loc;
+    const QIcon mark = icons::icon("computer", m_theme.muted, 16);
     for (const core::LibraryBook& b : m_books) {
         const QString title = b.title.isEmpty() ? QFileInfo(b.path).completeBaseName() : b.title;
         auto* it = new QStandardItem(title);
@@ -1059,6 +1127,8 @@ void LibraryView::refresh()
         it->setData(b.lastOpened.isValid() ? b.lastOpened.toMSecsSinceEpoch() : -1 - (QDateTime::currentMSecsSinceEpoch() - b.added.toMSecsSinceEpoch()), RoleRecent);
         it->setData(b.added.toMSecsSinceEpoch(), RoleAdded);
         it->setData(b.hasCover, RoleHasCover);
+        it->setData(b.localOnly, RoleLocal);
+        if (b.localOnly) it->setIcon(mark);
         it->setToolTip(title + (b.author.isEmpty() ? QString() : QStringLiteral("\n") + b.author) + QStringLiteral("\n") +
                        (onlyOnDrive(b.path) ? tr("On Google Drive: opening it downloads it") : QDir::toNativeSeparators(b.path)));
         QList<QStandardItem*> row{it};
@@ -1069,11 +1139,20 @@ void LibraryView::refresh()
         for (QStandardItem* s : row) s->setEditable(false);
         m_model->appendRow(row);
     }
+    readFolders();
     m_proxy->refilter();
     m_proxy->sort(0);
     rebuildFilters();
-    updateHeading();
+    updateShow();
+    updateRows();
     updateContinue();
+    if (first && view->model() == m_rows)
+        if (const int row = m_rows->rowOf(first); row >= 0) {
+            view->scrollTo(m_rows->index(row, 0), QAbstractItemView::PositionAtTop);
+            // The same row where it was: to the pixel.
+            if (bookIdAt(view->indexAt(QPoint(view == m_list ? 20 : m_grid->spacing() + 30, 20))) == first && qAbs(view->verticalScrollBar()->value() - scrolled) < 400)
+                view->verticalScrollBar()->setValue(scrolled);
+        }
 }
 
 void LibraryView::rebuildFilters()
@@ -1088,29 +1167,72 @@ void LibraryView::rebuildFilters()
         auto* it = new QListWidgetItem(text, m_filters);
         it->setData(Qt::UserRole, key);
         it->setData(Qt::UserRole + 1, count >= 0 ? QLocale().toString(count) : QString());
+        it->setData(Qt::UserRole + 5, count);
         it->setData(Qt::UserRole + 3, key == m_filter);
         return it;
     };
-    int reading = 0, finished = 0, notStarted = 0;
+    int all = 0, reading = 0, finished = 0, notStarted = 0;
     QMap<QString, int> langs;
+    // The folders in a section of their own: the rest of the left side is about the other books.
+    const bool own = m_settings.libraryOwnSection && !m_folders->list.isEmpty();
     for (const core::LibraryBook& b : m_books) {
+        if (own && b.localOnly) continue;
+        ++all;
         if (b.finished()) ++finished;
         else if (b.progress > 0.0005) ++reading;
         else ++notStarted;
         langs[primaryLanguage(b.language)]++;
     }
+    const QStringList ofTheLibrary = langs.keys();
+    if (!own) {
+        all += m_folders->books;
+        notStarted += m_folders->books;
+        for (auto it = m_folders->languages.cbegin(); it != m_folders->languages.cend(); ++it) langs[it.key()] += it.value();
+    }
     header(tr("LIBRARY"));
-    entry(tr("All Books"), QStringLiteral("all"), int(m_books.size()));
+    entry(tr("All Books"), QStringLiteral("all"), all);
     entry(tr("Reading"), QStringLiteral("reading"), reading);
     entry(tr("Finished"), QStringLiteral("finished"), finished);
     entry(tr("Not Started"), QStringLiteral("notstarted"), notStarted);
     updatePracticeCount();
+    if (own) {
+        bool any = false;
+        for (const core::CatalogFolder& f : std::as_const(m_folders->list)) {
+            if (f.only == core::CatalogItem::Audiobook || (f.books == 0 && f.audiobooks > 0)) continue;
+            if (!any) header(tr("THIS COMPUTER ONLY"));
+            any = true;
+            QListWidgetItem* it = entry(f.name(), QStringLiteral("folder:%1").arg(f.id), f.books);
+            it->setData(Qt::UserRole + 4, QByteArray("computer"));
+            it->setToolTip(QDir::toNativeSeparators(f.path));
+        }
+    }
+    if (m_folders->audiobooks > 0) {
+        header(tr("AUDIOBOOKS"));
+        entry(tr("All Audiobooks"), QStringLiteral("audio:all"), m_folders->audiobooks)->setData(Qt::UserRole + 4, QByteArray("headphones"));
+        entry(tr("Listening"), QStringLiteral("audio:listening"), int(m_folders->listening.size()));
+        entry(tr("Finished"), QStringLiteral("audio:finished"), int(m_folders->finishedAudio.size()));
+    }
     if (!langs.isEmpty()) {
         header(tr("LANGUAGES"));
+        // Dozens of languages (Project Gutenberg has 70): those of the library's own books and the biggest, the others
+        // one click away.
+        QSet<QString> shown;
+        if (langs.size() > kLanguagesShown + 2 && !m_allLanguages) {
+            QList<QPair<int, QString>> bySize;
+            for (auto it = langs.cbegin(); it != langs.cend(); ++it)
+                if (!it.key().isEmpty()) bySize << qMakePair(-it.value(), it.key());
+            std::sort(bySize.begin(), bySize.end());
+            for (const auto& l : bySize.mid(0, kLanguagesShown)) shown.insert(l.second);
+            for (const QString& l : ofTheLibrary) shown.insert(l);
+            if (m_filter.startsWith(QLatin1String("lang:"))) shown.insert(m_filter.mid(5));
+        }
         QList<QPair<QString, QString>> sorted;
-        for (auto it = langs.cbegin(); it != langs.cend(); ++it) sorted << qMakePair(languageName(it.key()), it.key());
+        for (auto it = langs.cbegin(); it != langs.cend(); ++it)
+            if (shown.isEmpty() || shown.contains(it.key())) sorted << qMakePair(languageName(it.key()), it.key());
         std::sort(sorted.begin(), sorted.end());
         for (const auto& l : sorted) entry(l.first, QStringLiteral("lang:") + l.second, langs.value(l.second));
+        if (langs.size() > sorted.size()) entry(tr("More Languages"), QStringLiteral("more-languages"), int(langs.size() - sorted.size()));
+        else if (langs.size() > kLanguagesShown + 2) entry(tr("Fewer Languages"), QStringLiteral("more-languages"), -1);
     }
     header(tr("COLLECTIONS"));
     if (m_library)
@@ -1132,13 +1254,25 @@ void LibraryView::updateHeading()
     QString name = tr("All Books");
     for (int i = 0; i < m_filters->count(); ++i)
         if (m_filters->item(i)->data(Qt::UserRole).toString() == m_filter) name = m_filters->item(i)->text();
-    const int n = m_proxy->rowCount();
-    m_heading->setText(name + QStringLiteral(" · ") + count(n, tr("%1 book"), tr("%1 books")));
-    const bool emptyLibrary = m_books.isEmpty();
+    const int n = shownModel()->rowCount();
+    // Part of what the entry on the left counts: "78,440 of 78,454".
+    int of = -1;
+    if (m_proxy->show != QLatin1String("all") && !m_settings.libraryOwnSection && m_search->text().trimmed().isEmpty() && !m_filter.startsWith(QLatin1String("collection:")))
+        for (int i = 0; i < m_filters->count(); ++i)
+            if (m_filters->item(i)->data(Qt::UserRole).toString() == m_filter) of = m_filters->item(i)->data(Qt::UserRole + 5).toInt();
+    const bool audio = m_filter.startsWith(QLatin1String("audio:"));
+    if (audio) name = m_filter == QLatin1String("audio:listening") ? tr("Listening") : m_filter == QLatin1String("audio:finished") ? tr("Finished") : tr("All Audiobooks");
+    m_heading->setText(name + QStringLiteral(" · ") +
+                       (of >= 0 ? tr("%1 of %2").arg(QLocale().toString(n), QLocale().toString(of))
+                        : audio ? count(n, tr("%1 audiobook"), tr("%1 audiobooks"))
+                                : count(n, tr("%1 book"), tr("%1 books"))));
+    const bool emptyLibrary = m_books.isEmpty() && m_folders->books == 0;
     m_empty->setText(emptyLibrary ? tr("No books yet.\nClick Add Books, or drop EPUB files or a folder anywhere in this window.\nThe files stay where they are.")
-                                  : tr("No books match."));
+                                  : audio && m_search->text().isEmpty() ? tr("None yet.") : audio ? tr("No audiobooks match.") : tr("No books match."));
     m_empty->setVisible(n == 0);
     m_views->setVisible(n > 0);
+    m_markNote->setVisible(n > 0 && !audio && !m_folders->list.isEmpty() && !m_filter.startsWith(QLatin1String("folder:")) &&
+                           m_proxy->show != QLatin1String("synced"));
 }
 
 void LibraryView::updateContinue()
@@ -1161,12 +1295,15 @@ void LibraryView::updateContinue()
 
 void LibraryView::setFilter(const QString& key)
 {
+    if (key != m_filter) m_folderLanguage.clear();
     m_filter = key;
     m_proxy->filter = key;
-    m_proxy->refilter();
+    m_proxy->folderLanguage = m_folderLanguage;
     for (int i = 0; i < m_filters->count(); ++i)
         m_filters->item(i)->setData(Qt::UserRole + 3, m_filters->item(i)->data(Qt::UserRole).toString() == key);
-    updateHeading();
+    updateShow();
+    m_proxy->refilter();
+    updateRows();
 }
 
 QString LibraryView::searchText() const { return m_search->text().trimmed(); }
@@ -1174,9 +1311,9 @@ QString LibraryView::searchText() const { return m_search->text().trimmed(); }
 void LibraryView::setSearch(const QString& text)
 {
     if (m_search->text() != text) m_search->setText(text);
-    m_proxy->search = folded(text.trimmed());
+    m_proxy->search = folded(text.simplified());
     m_proxy->refilter();
-    updateHeading();
+    updateRows();
 }
 
 void LibraryView::setSort(const QString& key)
@@ -1198,6 +1335,7 @@ void LibraryView::setSort(const QString& key)
     m_proxy->sort(0);
     m_settings.librarySort = key;
     updateSortButtons();
+    if (shownModel() == m_rows) updateRows();
 }
 
 void LibraryView::setSortReversed(bool reversed)
@@ -1207,6 +1345,7 @@ void LibraryView::setSortReversed(bool reversed)
     m_proxy->invalidate();
     m_proxy->sort(0);
     updateSortButtons();
+    if (shownModel() == m_rows) updateRows();
 }
 
 void LibraryView::updateSortButtons()
@@ -1337,6 +1476,10 @@ void LibraryView::setListMode(bool list)
 QList<int> LibraryView::visibleBookIds() const
 {
     QList<int> out;
+    if (shownModel() == m_rows) {
+        for (int r = 0; r < m_rows->rowCount(); ++r) out << m_rows->idAt(r);
+        return out;
+    }
     for (int r = 0; r < m_proxy->rowCount(); ++r) out << m_proxy->index(r, 0).data(RoleId).toInt();
     return out;
 }
@@ -1358,6 +1501,10 @@ void LibraryView::activate(const QModelIndex& index)
 
 void LibraryView::openBookById(int id)
 {
+    if (id < 0) {
+        openFolderItem(id);
+        return;
+    }
     const core::LibraryBook* b = bookById(id);
     if (!b) return;
     if (onlyOnDrive(b->path)) {
@@ -1467,8 +1614,13 @@ void LibraryView::removeBook(int id)
 void LibraryView::addToCollection(int collectionId, const QList<int>& bookIds)
 {
     if (!m_library) return;
-    for (int id : bookIds) m_library->addToCollection(collectionId, id);
+    QList<int> fromFolders;
+    for (int id : bookIds) {
+        if (id > 0) m_library->addToCollection(collectionId, id);
+        else if (id < 0) fromFolders << id;
+    }
     refresh();
+    if (!fromFolders.isEmpty()) importFolderItems(fromFolders, collectionId, false);   // read first: the library has no row for them yet
 }
 
 void LibraryView::setFinished(int id, bool finished)
@@ -1498,6 +1650,7 @@ void LibraryView::addBooks(const QStringList& filesOrFolders)
 {
     if (filesOrFolders.isEmpty()) return;
     setMessage(tr("Adding books…"));
+    if (m_library) m_importer->setFoldersLeftOut(m_library->localFolders());   // their books are listed already
     m_importer->add(filesOrFolders);
 }
 
@@ -1517,7 +1670,41 @@ void LibraryView::chooseFolderToAdd()
     const QString dir = QFileDialog::getExistingDirectory(this, tr("Add a Folder of Books"), m_settings.lastFolder.isEmpty() ? QDir::homePath() : m_settings.lastFolder);
     if (dir.isEmpty()) return;
     m_settings.lastFolder = dir;
-    addFolder(dir);
+    askAboutFolder(dir, false);
+}
+
+void LibraryView::chooseAudiobooksToAdd()
+{
+    const QString dir = QFileDialog::getExistingDirectory(this, tr("Add a Folder of Audiobooks"), m_settings.lastFolder.isEmpty() ? QDir::homePath() : m_settings.lastFolder);
+    if (dir.isEmpty()) return;
+    m_settings.lastFolder = dir;
+    askAboutFolder(dir, true);
+}
+
+AddFolderDialog* LibraryView::askAboutFolder(const QString& dir, bool audiobooks)
+{
+    // Where its books stay, asked before anything is added (the owner's request, 2026-12-28: "make sure that when I go to
+    // add this folder, there's like an option to exclude that folder and only add that folder as a local copy").
+    const QString d = QDir::cleanPath(QDir::fromNativeSeparators(dir));
+    if (audiobooks) {   // never uploaded: nothing to choose
+        addLocalFolder(d, core::CatalogItem::Audiobook);
+        return nullptr;
+    }
+    auto* dialog = new AddFolderDialog(d, m_theme, window());
+    dialog->setSyncOn(m_files && m_driveAvailable && m_driveAvailable());
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setConfirm(m_confirm);
+    connect(dialog, &QDialog::accepted, this, [this, dialog, d] {
+        if (dialog->thisComputerOnly()) {
+            addLocalFolder(d, dialog->skipsAudio() ? int(core::CatalogItem::Book) : -1, dialog->looksForNew());
+        } else if (dialog->looksForNew()) {
+            addFolder(d);
+        } else {
+            addBooks({d});
+        }
+    });
+    dialog->open();
+    return dialog;
 }
 
 void LibraryView::addFolder(const QString& dir)
@@ -1532,12 +1719,16 @@ void LibraryView::addFolder(const QString& dir)
 
 void LibraryView::checkFolders()
 {
+    if (m_catalog)
+        for (const core::CatalogFolder& f : m_catalog->folders())
+            if (f.watched || !f.scanned.isValid()) m_catalog->scan(f.id);
     if (!m_library || m_settings.libraryFolders.isEmpty() || isImporting()) return;
     QStringList existing;
     for (const QString& f : m_settings.libraryFolders)
-        if (QFileInfo(f).isDir()) existing << f;   // a folder that is gone (an unplugged drive) is skipped this time
+        if (QFileInfo(f).isDir() && !m_library->isInLocalFolder(f + QStringLiteral("/x"))) existing << f;   // a folder that is gone (an unplugged drive) is skipped this time
     if (existing.isEmpty()) return;
     m_quietImport = true;
+    m_importer->setFoldersLeftOut(m_library->localFolders());
     m_importer->add(existing, m_library->bookPaths());
 }
 
@@ -1560,13 +1751,17 @@ void LibraryView::showBookMenu(const QPoint& globalPos, const QModelIndex& index
 {
     const int id = bookIdAt(index);
     const core::LibraryBook* b = bookById(id);
-    if (!b) return;
+    if (!b && id >= 0) return;
     QAbstractItemView* view = m_views->currentWidget() == m_list ? static_cast<QAbstractItemView*>(m_list) : m_grid;
     if (!view->selectionModel()->isSelected(index)) view->selectionModel()->select(index, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
     QList<int> ids;
     for (const QModelIndex& i : view->selectionModel()->selectedIndexes())
         if (i.column() == 0) ids << i.data(RoleId).toInt();
     if (ids.isEmpty()) ids << id;
+    if (std::any_of(ids.cbegin(), ids.cend(), [](int i) { return i < 0; })) {
+        showFolderItemMenu(globalPos, ids, id);
+        return;
+    }
 
     QMenu menu(this);
     const bool onDrive = onlyOnDrive(b->path);
@@ -1604,6 +1799,7 @@ void LibraryView::showBookMenu(const QPoint& globalPos, const QModelIndex& index
     if (b->finished()) menu.addAction(tr("Mark as Not Finished"), this, [this, ids] { for (int i : ids) setFinished(i, false); });
     else menu.addAction(tr("Mark as Finished"), this, [this, ids] { for (int i : ids) setFinished(i, true); });
     if (b->finished() || b->started()) menu.addAction(tr("Mark as Unread"), this, [this, ids] { markUnread(ids); });
+    if (b->localOnly) menu.addAction(tr("Sync This Book"), this, [this, ids] { syncBooks(ids); });
     menu.addSeparator();   // what takes the book away, apart from the rest
     menu.addAction(tr("Remove from Library"), this, [this, ids] {
         const QString what = ids.size() == 1 ? tr("\"%1\"").arg(bookById(ids.first()) ? bookById(ids.first())->title : QString())
@@ -1688,10 +1884,32 @@ void LibraryView::dragEnterEvent(QDragEnterEvent* e)
 void LibraryView::dropEvent(QDropEvent* e)
 {
     QStringList paths;
+    QStringList folders;
     for (const QUrl& u : e->mimeData()->urls())
-        if (u.isLocalFile()) paths << u.toLocalFile();
-    addBooks(paths);
+        if (u.isLocalFile()) (QFileInfo(u.toLocalFile()).isDir() ? folders : paths) << u.toLocalFile();
     e->acceptProposedAction();
+    if (!paths.isEmpty()) addBooks(paths);
+    for (const QString& f : std::as_const(folders)) addDroppedFolder(f);
+}
+
+void LibraryView::addDroppedFolder(const QString& dir)
+{
+    // A folder of a few books is added at once, as ever; one of thousands (all of Project Gutenberg) never without asking
+    // where they stay.
+    setMessage(tr("Looking at %1…").arg(QDir::toNativeSeparators(dir)));
+    auto* watch = new QFutureWatcher<int>(this);
+    connect(watch, &QFutureWatcher<int>::finished, this, [this, watch, dir] {
+        watch->deleteLater();
+        setMessage(QString());
+        if (watch->result() > AddFolderDialog::kManyBooks) askAboutFolder(dir, false);
+        else addBooks({dir});
+    });
+    watch->setFuture(QtConcurrent::run([dir] {
+        std::atomic<bool> stop{false};
+        return core::LocalCatalog::contents(dir, stop, [&stop](const core::LocalCatalog::Contents& so) {
+                   if (so.books > AddFolderDialog::kManyBooks) stop = true;
+               }).books;
+    }));
 }
 
 int LibraryView::zoom() const { return m_settings.libraryZoomPct; }
@@ -1703,7 +1921,7 @@ void LibraryView::zoomTo(int pct)
     m_settings.libraryZoomPct = pct;
     static_cast<CoverDelegate*>(m_coverDelegate)->scale = pct / 100.0;
     // The tiles have a new size: lay the grid out again so as many as fit go on each row.
-    emit m_coverDelegate->sizeHintChanged(m_proxy->index(0, 0));
+    emit m_coverDelegate->sizeHintChanged(shownModel()->index(0, 0));
     m_grid->setUniformItemSizes(false);
     m_grid->setUniformItemSizes(true);
     m_grid->doItemsLayout();
@@ -1762,6 +1980,14 @@ bool LibraryView::dropPlace(QAbstractItemView* view, const QPoint& at, int* anch
 
 bool LibraryView::handleDrag(QAbstractItemView* view, QEvent* e)
 {
+    // Among a folder's thousands of books there is no order to arrange: they can only be dragged onto a collection.
+    if (shownModel() == m_rows && e->type() != QEvent::DragLeave) {
+        auto* d = static_cast<QDropEvent*>(e);
+        if (d->mimeData()->hasFormat(QString::fromLatin1(kBookMime))) {
+            d->ignore();
+            return true;
+        }
+    }
     auto stop = [this] {
         m_dropLine->hide();
         m_dragScroll->stop();
@@ -1891,4 +2117,510 @@ bool LibraryView::eventFilter(QObject* watched, QEvent* e)
         }
     }
     return QWidget::eventFilter(watched, e);
+}
+
+// ---------------------------------------------------------------- Folders kept on this computer only, and audiobooks
+
+QAbstractItemModel* LibraryView::shownModel() const { return m_grid->model(); }
+
+bool LibraryView::showsFolders() const
+{
+    if (!m_catalog || m_folders->list.isEmpty()) return false;
+    if (m_filter.startsWith(QLatin1String("audio:")) || m_filter.startsWith(QLatin1String("folder:"))) return true;
+    if (m_proxy->show == QLatin1String("synced") || m_folders->books == 0) return false;
+    // Those being read, those finished and a collection's are books of the library.
+    return m_filter == QLatin1String("all") || m_filter == QLatin1String("notstarted") || m_filter.startsWith(QLatin1String("lang:"));
+}
+
+void LibraryView::setCatalog(std::function<core::LocalCatalog*()> open)
+{
+    m_openCatalog = std::move(open);
+    if (m_library && !m_library->localFolders().isEmpty()) takeCatalog(m_openCatalog ? m_openCatalog() : nullptr);
+    refresh();
+}
+
+void LibraryView::takeCatalog(core::LocalCatalog* catalog)
+{
+    if (!catalog || catalog == m_catalog) return;
+    m_catalog = catalog;
+    m_rows->setCatalog(catalog);
+    // The library says which folders stay here (a book of theirs is never synced); the catalog can be made again from them.
+    if (m_library) {
+        QSet<QString> known;
+        for (const core::CatalogFolder& f : catalog->folders()) known.insert(f.path);
+        for (const QString& f : m_library->localFolders())
+            if (!known.contains(core::Library::canonicalPath(f))) catalog->addFolder(f);
+    }
+    m_scanTimer = new QTimer(this);
+    m_scanTimer->setInterval(3000);
+    connect(m_scanTimer, &QTimer::timeout, this, &LibraryView::refresh);   // what a folder's first look has found so far
+    connect(catalog, &core::LocalCatalog::progress, this, [this](qint64 folder, int found) {
+        m_scanning[folder] = found;
+        m_scanLine->setText(scanMessage());
+        m_scanLine->setVisible(!m_scanLine->text().isEmpty());
+        if (!m_scanTimer->isActive() && !m_scanLine->text().isEmpty()) m_scanTimer->start();
+    });
+    connect(catalog, &core::LocalCatalog::scanned, this, &LibraryView::onFolderScanned);
+}
+
+QString LibraryView::scanMessage() const
+{
+    // Only a folder's first look is said: the ones at each start are quiet.
+    for (const core::CatalogFolder& f : std::as_const(m_folders->list))
+        if (m_scanning.contains(f.id) && !f.scanned.isValid())
+            return tr("Looking through %1… %2 found so far").arg(QDir::toNativeSeparators(f.path), QLocale().toString(m_scanning.value(f.id)));
+    return {};
+}
+
+void LibraryView::onFolderScanned(qint64 folder, const core::CatalogScan& r)
+{
+    bool first = false;
+    QString path;
+    for (const core::CatalogFolder& f : std::as_const(m_folders->list))
+        if (f.id == folder) {
+            first = !f.scanned.isValid();
+            path = QDir::toNativeSeparators(f.path);
+        }
+    m_scanning.remove(folder);
+    if (m_scanning.isEmpty()) m_scanTimer->stop();
+    if (first || r.added + r.changed + r.removed > 0) refresh();
+    m_scanLine->setText(scanMessage());
+    m_scanLine->setVisible(!m_scanLine->text().isEmpty());
+    if (r.outcome == core::CatalogScan::Failed) setMessage(tr("%1 couldn't be looked through: %2").arg(path, r.error));
+    else if (first && r.outcome == core::CatalogScan::Missing) setMessage(tr("%1 can't be read now. It is looked for again at the next start.").arg(path));
+    else if (first && r.outcome == core::CatalogScan::Done) {
+        for (const core::CatalogFolder& f : std::as_const(m_folders->list)) {
+            if (f.id != folder) continue;
+            QStringList what;
+            if (f.books || !f.audiobooks) what << count(f.books, tr("%1 book"), tr("%1 books"));
+            if (f.audiobooks) what << count(f.audiobooks, tr("%1 audiobook"), tr("%1 audiobooks"));
+            setMessage(tr("%1: %2, on this computer only.").arg(path, what.join(QStringLiteral(" · "))));
+        }
+    }
+    emit localFoldersChanged();
+}
+
+void LibraryView::readFolders()
+{
+    Folders f;
+    if (m_catalog) f.list = m_catalog->folders();
+    m_proxy->inFolder.clear();
+    if (!f.list.isEmpty()) {
+        // The library's own row stands for a folder's book once it has been opened.
+        QStringList paths;
+        for (const core::LibraryBook& b : std::as_const(m_books)) paths << b.path;
+        const QList<qint64> items = m_catalog->idsOf(paths);
+        for (const qint64 id : items)
+            if (id) f.opened.insert(id);
+        for (const core::CatalogFolder& c : std::as_const(f.list)) {
+            f.books += c.books;
+            f.audiobooks += c.audiobooks;
+            const QString root = c.path + QLatin1Char('/');
+            for (const core::LibraryBook& b : std::as_const(m_books))
+                if (b.path.startsWith(root, Qt::CaseInsensitive)) m_proxy->inFolder[c.id].insert(b.id);
+        }
+        f.books -= int(f.opened.size());
+        for (const auto& l : m_catalog->languages(core::CatalogItem::Book)) f.languages[l.first] = l.second;
+        for (const core::CatalogItem& i : m_catalog->items(QList<qint64>(f.opened.cbegin(), f.opened.cend())))
+            if (--f.languages[i.language] <= 0) f.languages.remove(i.language);
+        // Where each audiobook was left, the last heard first.
+        if (m_library && f.audiobooks > 0) {
+            const QList<core::AudioPlace> heard = m_library->audioPlaces(100000);
+            paths.clear();
+            for (const core::AudioPlace& a : heard) paths << a.path;
+            const QList<qint64> ids = m_catalog->idsOf(paths);
+            for (qsizetype k = 0; k < heard.size(); ++k) {
+                if (!ids.value(k)) continue;
+                const core::AudioPlace& a = heard.at(k);
+                f.heard.insert(ids.at(k), {a.progress, a.finished, QLocale().toString(a.heard.toLocalTime().date(), QLocale::ShortFormat)});
+                (a.finished ? f.finishedAudio : f.listening) << ids.at(k);
+                f.lastHeard << ids.at(k);
+            }
+        }
+    }
+    *m_folders = std::move(f);
+}
+
+void LibraryView::updateRows()
+{
+    using Query = core::CatalogQuery;
+    const bool folders = showsFolders();
+    if (folders) {
+        LibraryRows::Shown s;
+        const QString sort = m_proxy->sortKey;
+        const bool audio = m_filter.startsWith(QLatin1String("audio:")), reversed = m_proxy->reversed;
+        s.query.text = m_search->text();
+        s.query.kind = audio ? core::CatalogItem::Audiobook : core::CatalogItem::Book;
+        s.query.sort = sort == QLatin1String("author") ? Query::Author : sort == QLatin1String("language") ? Query::Language : sort == QLatin1String("added") ? Query::Newest : Query::Title;
+        s.merged = sort == QLatin1String("title") || sort == QLatin1String("author") || sort == QLatin1String("language");
+        // Recently read, progress, a custom order: about the library's own books. The others follow them from A to Z.
+        s.query.reversed = reversed && (s.merged || s.query.sort == Query::Newest);
+        s.behind = reversed && !s.merged && sort != QLatin1String("custom");
+        if (m_filter.startsWith(QLatin1String("lang:"))) s.query.language = m_filter.mid(5);
+        if (m_filter.startsWith(QLatin1String("folder:"))) {
+            s.query.folder = m_filter.mid(7).toLongLong();
+            s.query.language = m_folderLanguage;
+        }
+        if (!audio) {
+            s.without = m_folders->opened;
+            for (int r = 0; r < m_proxy->rowCount(); ++r) s.books << m_proxy->mapToSource(m_proxy->index(r, 0));
+        } else {
+            s.audio = true;
+            s.heard = m_folders->heard;
+            const bool listening = m_filter == QLatin1String("audio:listening"), finished = m_filter == QLatin1String("audio:finished");
+            s.only = listening || finished;
+            QList<qint64> own = listening ? m_folders->listening : finished ? m_folders->finishedAudio : m_folders->lastHeard;
+            if (sort == QLatin1String("progress")) {
+                const auto& heard = m_folders->heard;
+                auto far = [&heard](qint64 id) { return heard.value(id).finished ? 2.0 : heard.value(id).progress; };
+                std::stable_sort(own.begin(), own.end(), [&far](qint64 a, qint64 b) { return far(a) > far(b); });
+            }
+            // Those that match what is typed, and in the catalog's order when that is the one chosen.
+            const bool byList = s.merged || sort == QLatin1String("added");
+            if (byList ? s.only : !s.query.text.trimmed().isEmpty()) {
+                const QList<qint64> match = m_catalog->find(s.query);
+                const QSet<qint64> which = byList ? QSet<qint64>(own.cbegin(), own.cend()) : QSet<qint64>(match.cbegin(), match.cend());
+                const QList<qint64> from = byList ? match : own;
+                own.clear();
+                for (const qint64 id : from)
+                    if (which.contains(id)) own << id;
+            } else if (reversed && !byList) {
+                std::reverse(own.begin(), own.end());
+            }
+            if (!byList || s.only) s.first = own;
+            s.merged = false;
+        }
+        m_rows->show(std::move(s));
+    }
+    QAbstractItemModel* want = folders ? static_cast<QAbstractItemModel*>(m_rows) : m_proxy;
+    if (m_grid->model() != want) {
+        for (QAbstractItemView* v : {static_cast<QAbstractItemView*>(m_grid), static_cast<QAbstractItemView*>(m_list)}) {
+            QItemSelectionModel* old = v->selectionModel();
+            v->setModel(want);
+            delete old;
+        }
+        setUpColumns();
+    }
+    if (!folders) m_rows->clear();
+    updateHeading();
+}
+
+void LibraryView::setUpColumns()
+{
+    // The title takes the room; the author a fixed share; language, progress and the dates as wide as they need,
+    // so a small window still shows titles (before 2026-11-24 the fixed columns left a title "Una …" at 1024 px).
+    QHeaderView* h = m_list->header();
+    h->setResizeContentsPrecision(shownModel() == m_rows ? 0 : 1000);   // of thousands of rows only those on the screen are measured
+    h->setSectionResizeMode(0, QHeaderView::Stretch);
+    h->setSectionResizeMode(1, QHeaderView::Interactive);
+    h->resizeSection(1, 170);
+    for (int c = 2; c < 6; ++c) h->setSectionResizeMode(c, QHeaderView::ResizeToContents);
+}
+
+void LibraryView::updateShow()
+{
+    bool any = false;   // folders with books in them
+    for (const core::CatalogFolder& f : std::as_const(m_folders->list)) any = any || (f.only != core::CatalogItem::Audiobook && (f.books > 0 || f.audiobooks == 0));
+    const bool own = any && m_settings.libraryOwnSection;
+    m_proxy->show = !any ? QStringLiteral("all") : own ? QStringLiteral("synced") : m_settings.libraryShow;
+    const bool folder = m_filter.startsWith(QLatin1String("folder:"));
+    const bool here = any && !m_filter.startsWith(QLatin1String("audio:")) && !m_filter.startsWith(QLatin1String("collection:"));
+    m_show->setVisible(here);
+    m_sortLabel->setVisible(!here);
+    if (!here) return;
+    m_showMenu->clear();
+    const bool narrow = width() < 1060;
+    if (folder) {
+        // Inside its own section: the folder's languages.
+        auto pick = [this](const QString& code) {
+            QTimer::singleShot(0, this, [this, code] {
+                m_folderLanguage = code;
+                m_proxy->folderLanguage = code;
+                updateShow();
+                m_proxy->refilter();
+                updateRows();
+            });
+        };
+        QAction* all = m_showMenu->addAction(tr("All Languages"), this, [pick] { pick({}); });
+        all->setCheckable(true);
+        all->setChecked(m_folderLanguage.isEmpty());
+        QList<QPair<QString, QString>> sorted;
+        for (const auto& l : m_catalog->languages(core::CatalogItem::Book, m_filter.mid(7).toLongLong())) sorted << qMakePair(languageName(l.first), l.first);
+        std::sort(sorted.begin(), sorted.end());
+        for (const auto& l : std::as_const(sorted)) {
+            if (l.second.isEmpty()) continue;
+            QAction* a = m_showMenu->addAction(l.first, this, [pick, code = l.second] { pick(code); });
+            a->setCheckable(true);
+            a->setChecked(m_folderLanguage == l.second);
+        }
+        m_show->setText(m_folderLanguage.isEmpty() ? tr("All Languages") : languageName(m_folderLanguage));
+        m_show->setToolTip(tr("Which language's books are shown"));
+        return;
+    }
+    const struct { const char* key; QString text; } choices[] = {{"all", tr("All Books")}, {"local", tr("Only on This Computer")}, {"synced", tr("Synced With Other Devices")}};
+    QString shown;
+    for (const auto& c : choices) {
+        QAction* a = m_showMenu->addAction(c.text, this, [this, key = QString::fromLatin1(c.key)] { QTimer::singleShot(0, this, [this, key] { setShow(key); }); });
+        a->setCheckable(true);
+        a->setChecked(!own && m_settings.libraryShow == QLatin1String(c.key));
+        a->setEnabled(!own);
+        if (m_proxy->show == QLatin1String(c.key)) shown = c.text;
+    }
+    m_showMenu->addSeparator();
+    QAction* section = m_showMenu->addAction(tr("Own Section for Local Folders"), this, [this](bool on) { QTimer::singleShot(0, this, [this, on] { setOwnSection(on); }); });
+    section->setCheckable(true);
+    section->setChecked(own);
+    m_show->setText(narrow ? shown : tr("Show: %1").arg(shown));
+    m_show->setToolTip(tr("Which books are shown: all, those on this computer only, or those synced"));
+}
+
+void LibraryView::setShow(const QString& which)
+{
+    if (which != QLatin1String("all") && which != QLatin1String("local") && which != QLatin1String("synced")) return;
+    m_settings.libraryShow = which;
+    emit settingsChanged();
+    updateShow();
+    m_proxy->refilter();
+    updateRows();
+}
+
+void LibraryView::setOwnSection(bool on)
+{
+    m_settings.libraryOwnSection = on;
+    emit settingsChanged();
+    updateShow();
+    m_proxy->refilter();
+    rebuildFilters();   // a folder's own entry that is gone: back to All Books
+    updateRows();
+}
+
+void LibraryView::resizeEvent(QResizeEvent* e)
+{
+    QWidget::resizeEvent(e);
+    if ((e->oldSize().width() < 1060) != (e->size().width() < 1060)) updateShow();
+}
+
+bool LibraryView::addLocalFolder(const QString& dir, int only, bool watched)
+{
+    if (!m_library) return false;
+    if (!m_catalog && m_openCatalog) takeCatalog(m_openCatalog());
+    const QString path = core::Library::canonicalPath(dir);
+    if (!m_catalog || !m_library->addLocalFolder(path)) {
+        setMessage(tr("%1 couldn't be added: the list of its books can't be kept.").arg(QDir::toNativeSeparators(dir)));
+        return false;
+    }
+    // One of the folders checked for books to sync until now: no longer.
+    const auto inside = [&path](const QString& f) {
+        const QString c = core::Library::canonicalPath(f);
+        return c.compare(path, Qt::CaseInsensitive) == 0 || c.startsWith(path + QLatin1Char('/'), Qt::CaseInsensitive);
+    };
+    if (m_settings.libraryFolders.removeIf(inside) > 0) emit settingsChanged();
+    const qint64 id = m_catalog->addFolder(path, only, watched);
+    if (!id) return false;
+    m_scanning.insert(id, 0);
+    refresh();
+    m_scanLine->setText(scanMessage());
+    m_scanLine->setVisible(!m_scanLine->text().isEmpty());
+    m_scanTimer->start();
+    m_catalog->scan(id);
+    emit localFoldersChanged();
+    return true;
+}
+
+void LibraryView::removeLocalFolder(const QString& dir)
+{
+    if (!m_library) return;
+    const QString path = core::Library::canonicalPath(dir);
+    m_library->removeLocalFolder(path);
+    if (m_catalog)
+        for (const core::CatalogFolder& f : m_catalog->folders())
+            if (f.path.compare(path, Qt::CaseInsensitive) == 0) {
+                m_scanning.remove(f.id);
+                m_catalog->removeFolder(f.id);
+            }
+    refresh();
+    emit localFoldersChanged();
+}
+
+QList<LibraryView::FolderRow> LibraryView::folderRows() const
+{
+    QList<FolderRow> out;
+    for (const core::CatalogFolder& f : m_catalog ? m_catalog->folders() : QList<core::CatalogFolder>()) {
+        QStringList what;
+        if (f.books || !f.audiobooks) what << count(f.books, tr("%1 book"), tr("%1 books"));
+        if (f.audiobooks) what << count(f.audiobooks, tr("%1 audiobook"), tr("%1 audiobooks"));
+        what << (!QFileInfo(f.path).isDir() ? tr("not found now") : !f.scanned.isValid() ? tr("still being looked through") : tr("never uploaded"));
+        out << FolderRow{f.path, true, what.join(QStringLiteral(" · ")), f.only == core::CatalogItem::Audiobook || (f.books == 0 && f.audiobooks > 0)};
+    }
+    const bool signedIn = m_files && m_driveAvailable && m_driveAvailable();
+    for (const QString& f : std::as_const(m_settings.libraryFolders)) {
+        const QString root = core::Library::canonicalPath(f) + QLatin1Char('/');
+        const int n = int(std::count_if(m_books.cbegin(), m_books.cend(), [&](const core::LibraryBook& b) { return !b.localOnly && b.path.startsWith(root, Qt::CaseInsensitive); }));
+        out << FolderRow{f, false,
+                         count(n, tr("%1 book"), tr("%1 books")) + QStringLiteral(" · ") +
+                             (!QFileInfo(f).isDir() ? tr("not found now") : signedIn ? tr("uploaded to Google Drive") : tr("synced once Sync is on")),
+                         false};
+    }
+    return out;
+}
+
+bool LibraryView::setFolderStays(const QString& dir, bool onThisComputer)
+{
+    const QString shown = QDir::toNativeSeparators(dir);
+    if (onThisComputer) {
+        if (m_confirm && !m_confirm(tr("This Computer Only"), tr("Keep the books in %1 on this computer only from now on? Those already on Google Drive stay there, and on the "
+                                                                "other devices.").arg(shown)))
+            return false;
+        return addLocalFolder(dir);
+    }
+    QString what = shown;
+    for (const core::CatalogFolder& f : std::as_const(m_folders->list))
+        if (f.path.compare(core::Library::canonicalPath(dir), Qt::CaseInsensitive) == 0) {
+            qint64 bytes = 0;
+            core::CatalogQuery q;
+            q.folder = f.id;
+            q.kind = core::CatalogItem::Book;
+            for (const core::CatalogItem& i : m_catalog->items(m_catalog->find(q))) bytes += i.size;
+            what = tr("%1 (%2) in %3").arg(count(f.books, tr("%1 book"), tr("%1 books")), QLocale().formattedDataSize(bytes, bytes < 10000000 ? 1 : 0, QLocale::DataSizeSIFormat), shown);
+        }
+    if (m_confirm && !m_confirm(tr("Sync With Other Devices"), tr("Sync %1? They are read one by one, uploaded to Google Drive and listed on the other devices.").arg(what))) return false;
+    // The books opened from it until now are synced too.
+    const QString root = core::Library::canonicalPath(dir) + QLatin1Char('/');
+    QList<int> opened;
+    for (const core::LibraryBook& b : std::as_const(m_books))
+        if (b.localOnly && b.path.startsWith(root, Qt::CaseInsensitive)) opened << b.id;
+    removeLocalFolder(dir);
+    for (int id : std::as_const(opened)) m_library->setLocalOnly(id, false);
+    addFolder(dir);
+    return true;
+}
+
+void LibraryView::openFolderItem(int id)
+{
+    const core::CatalogItem i = m_rows->item(id);
+    if (!i.id) return;
+    if (!QFileInfo::exists(i.path)) {
+        setMessage(tr("\"%1\" isn't at %2 now. If that is on another drive, connect it and try again.").arg(i.title, QDir::toNativeSeparators(i.path)));
+        return;
+    }
+    if (i.kind == core::CatalogItem::Audiobook) emit audiobookRequested(i.path, i.title, i.author);
+    else emit openRequested(i.path);
+}
+
+void LibraryView::showFolderItemMenu(const QPoint& globalPos, const QList<int>& ids, int id)
+{
+    const core::CatalogItem i = m_rows->item(id);
+    const bool audio = m_rows->isAudio();
+    QMenu menu(this);
+    menu.setProperty("testId", "folderBookMenu");
+    menu.addAction(tr("Open"), this, [this, id] { openBookById(id); });
+    if (i.id)
+        menu.addAction(audio ? tr("Show Files in Folder") : tr("Show File in Folder"), this, [i] {
+            const QFileInfo fi(i.path);
+            QDesktopServices::openUrl(QUrl::fromLocalFile(fi.isDir() ? fi.absoluteFilePath() : fi.absolutePath()));
+        });
+    if (audio) {
+        const core::AudioPlace a = m_library ? m_library->audioPlace(i.path) : core::AudioPlace();
+        menu.addSeparator();
+        if (!a.finished && ids.size() == 1)
+            menu.addAction(tr("Mark as Finished"), this, [this, a, i] {
+                core::AudioPlace p = a;
+                p.path = i.path;
+                p.title = i.title;
+                p.author = i.author;
+                p.finished = true;
+                m_library->saveAudioPlace(p);
+                refresh();
+            });
+        if (!a.path.isEmpty() && ids.size() == 1)
+            menu.addAction(tr("Mark as Not Started"), this, [this, i] {
+                if (m_confirm && !m_confirm(tr("Mark as Not Started"), tr("Forget the place reached in \"%1\"?").arg(i.title))) return;
+                m_library->removeAudioPlace(i.path);
+                refresh();
+            });
+    } else {
+        QMenu* add = menu.addMenu(tr("Add to Collection"));
+        if (m_library)
+            for (const core::Collection& c : m_library->collections()) add->addAction(c.name, this, [this, c, ids] { addToCollection(c.id, ids); });
+        if (!add->isEmpty()) add->addSeparator();
+        add->addAction(tr("New Collection…"), this, [this, ids] {
+            if (!m_prompt) return;
+            m_prompt(tr("New Collection"), tr("Collection name"), [this, ids](const QString& name) -> QString {
+                const int c = m_library ? m_library->createCollection(name) : 0;
+                if (!c) return name.trimmed().isEmpty() ? tr("Type a name for the collection.") : tr("There is already a collection called \"%1\".").arg(name.trimmed());
+                addToCollection(c, ids);
+                return {};
+            });
+        });
+        menu.addSeparator();
+        menu.addAction(ids.size() == 1 ? tr("Sync This Book") : tr("Sync These Books"), this, [this, ids] { syncBooks(ids); });
+    }
+    menu.exec(globalPos);
+}
+
+void LibraryView::syncBooks(const QList<int>& ids)
+{
+    if (!m_library || ids.isEmpty()) return;
+    const core::LibraryBook* b = ids.size() == 1 ? bookById(ids.first()) : nullptr;
+    const QString what = ids.size() > 1 ? count(int(ids.size()), tr("%1 book"), tr("%1 books"))
+                                        : tr("\"%1\"").arg(b ? b->title : m_rows->item(ids.first()).title);
+    if (m_confirm && !m_confirm(tr("Sync With Other Devices"),
+                                tr("Sync %1? It is uploaded to Google Drive and listed on the other devices, with its place and highlights. The other "
+                                   "books of its folder stay on this computer only.").arg(what)))
+        return;
+    QList<int> fromFolders;
+    bool any = false;
+    for (int id : ids) {
+        if (id < 0) fromFolders << id;
+        else any = m_library->setLocalOnly(id, false) || any;
+    }
+    if (any) {
+        refresh();
+        emit bookSynced();
+    }
+    if (!fromFolders.isEmpty()) importFolderItems(fromFolders, 0, true);
+}
+
+void LibraryView::importFolderItems(const QList<int>& ids, int collection, bool sync)
+{
+    if (!m_catalog || ids.isEmpty()) return;
+    if (isImporting()) {
+        setMessage(tr("Other books are being added now. Try again when that is done."));
+        return;
+    }
+    if (ids.size() > kAskAbove && m_confirm &&
+        !m_confirm(tr("Add to the Library"), tr("%1 are read one by one to add them. That can take long. Go on?").arg(count(int(ids.size()), tr("%1 book"), tr("%1 books")))))
+        return;
+    QList<qint64> items;
+    for (int id : ids) items << -qint64(id);
+    QStringList paths;
+    for (const core::CatalogItem& i : m_catalog->items(items))
+        if (i.kind == core::CatalogItem::Book) paths << i.path;
+    m_importInto = collection;
+    m_importSync = sync;
+    addBooks(paths);
+}
+
+void LibraryView::setAudiobookPage(QWidget* page)
+{
+    if (m_audioPage || !page) return;
+    m_audioPage = page;
+    m_pages->addWidget(page);
+}
+
+bool LibraryView::showsAudiobook() const { return m_audioPage && m_pages->currentWidget() == m_audioPage; }
+
+void LibraryView::showAudiobook(bool on)
+{
+    if (!m_audioPage || on == showsAudiobook()) return;
+    m_pages->setCurrentIndex(on ? m_pages->indexOf(m_audioPage) : 0);
+    if (!on) {
+        refreshSoon();   // the place reached
+        emit audiobookLeft();
+    }
+}
+
+void LibraryView::audiobookHeard()
+{
+    if (!showsAudiobook() && m_filter.startsWith(QLatin1String("audio:"))) refreshSoon();
 }

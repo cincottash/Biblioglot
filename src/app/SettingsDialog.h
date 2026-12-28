@@ -10,6 +10,7 @@
 #pragma once
 
 #include "Commands.h"
+#include "LibraryView.h"
 #include "core/translate/AiProviders.h"
 #include "core/translate/DictionaryDownload.h"
 
@@ -138,6 +139,8 @@ public:
     QString playSample(const QString& language);
     // The library's folders (checked for new books at every start).
     void fillLibraryFolders();
+    // The folders with what is in them; without it (tests) those of the settings.
+    void setFolderSource(std::function<QList<LibraryView::FolderRow>()> rows) { m_folderRows = std::move(rows); }
     void removeLibraryFolder(const QString& folder);
 
 protected:
@@ -154,6 +157,9 @@ signals:
     void restartRequested();     // Restart Now: the window again, in the language chosen
     void libraryFoldersChanged();
     void addLibraryFolderRequested();
+    void addAudiobooksFolderRequested();
+    void folderStayRequested(const QString& folder, bool onThisComputer);
+    void localFolderRemoved(const QString& folder);
     void cancelled();   // the settings were put back: apply them again
     void pageTurnChanged();   // the page turn animation, its duration or motion, or the arrows changed: apply and save
 
@@ -192,7 +198,7 @@ private:
     QLabel* m_message;
     QLabel* m_folder;
     class QListWidget* m_libraryFolders;
-    QPushButton* m_removeFolder = nullptr;
+    std::function<QList<LibraryView::FolderRow>()> m_folderRows;
     std::shared_ptr<Settings> m_before;   // as they were when the window opened
     bool m_lookReset = false;
 
