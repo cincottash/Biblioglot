@@ -321,8 +321,9 @@ QWidget* SettingsDialog::buildTranslationTab()
 
     // The order the engines are asked in (the owner's request, 2026-12-06, on the phone and the desktop alike).
     lay->addWidget(sectionTitle(tr("TRANSLATION ORDER")));
-    lay->addWidget(muted(tr("A word or passage goes to the first engine; when it has no answer, or doesn't answer in "
-                            "time, the next one is asked. The Word List always comes last.")));
+    lay->addWidget(muted(tr("A single word starts with the offline dictionary. Everything else goes to the first engine; "
+                            "when it has no answer, or doesn't answer in time, the next one is asked. The Word List always "
+                            "comes last.")));
     {
         auto* row = new QHBoxLayout;
         m_order = new QListWidget;
@@ -384,7 +385,7 @@ QWidget* SettingsDialog::buildTranslationTab()
     // The key, model and address boxes: one moderate width (a key or a model's name fits), their buttons right
     // beside them, and the labels of both sections in one column (the owner's request, 2026-11-25: boxes as wide
     // as the window looked odd).
-    const int fieldWidth = page->fontMetrics().averageCharWidth() * 46;
+    const int fieldWidth = page->fontMetrics().averageCharWidth() * 43;
     QList<QLabel*> fieldLabels;
     auto fieldGrid = [&] {
         auto* g = new QGridLayout;
@@ -1045,6 +1046,18 @@ void SettingsDialog::removeDictionary(const QString& language)
 void SettingsDialog::setOfflineTranslator(core::OfflineTranslator* translator)
 {
     m_translatorEngine = translator;
+    if (translator) {
+        connect(translator, &core::OfflineTranslator::modelProgress, this, [this](const QString& pair, qint64 got, qint64) {
+            if (m_packPart == QStringLiteral("model-") + pair) packProgress(got);
+        });
+        connect(translator, &core::OfflineTranslator::modelFinished, this, [this](const QString& pair, const QString& error) {
+            m_message->setText(error.isEmpty() ? tr("The translation model is installed.") : error);
+            m_message->show();
+            refreshTranslation();
+            emit translationChanged();
+            packPartDone(QStringLiteral("model-") + pair);
+        });
+    }
     refreshTranslation();
 }
 
@@ -1057,14 +1070,8 @@ void SettingsDialog::setTranslatorSource(const core::DictionaryDownload::Source&
 bool SettingsDialog::isDownloadingTranslator() const { return m_translatorDownload && m_translatorDownload->isRunning(); }
 
 namespace {
-// The translator's own folder in the app data folder, and nothing else: the only folder the app ever replaces or
-// removes as a whole. Empty when the path isn't one (then nothing is removed).
-QString ownTranslatorFolder(const core::OfflineTranslator* t)
-{
-    if (!t) return {};
-    const QString f = QDir::cleanPath(t->folder());
-    return QFileInfo(f).fileName() == QLatin1String("translator") && QFileInfo(f).isAbsolute() ? f : QString();
-}
+// The only folder the app ever replaces or removes as a whole. Empty: nothing is removed.
+QString ownTranslatorFolder(const core::OfflineTranslator* t) { return t ? t->ownFolder() : QString(); }
 }  // namespace
 
 void SettingsDialog::downloadTranslator()
@@ -1138,71 +1145,23 @@ void SettingsDialog::installTranslator(const QString& unpacked, const QString& e
     done(tr("The offline translator is installed."));
 }
 
-bool SettingsDialog::isDownloadingTranslatorModel() const { return m_modelDownload && m_modelDownload->isRunning(); }
+bool SettingsDialog::isDownloadingTranslatorModel() const { return m_translatorEngine && !m_translatorEngine->downloadingModel().isEmpty(); }
 
 void SettingsDialog::setTranslatorModelSource(const QString& pair, const core::DictionaryDownload::Source& s)
 {
-    m_modelSources.insert(pair, s);
+    if (m_translatorEngine) m_translatorEngine->setModelSource(pair, s);
 }
 
 void SettingsDialog::downloadTranslatorModel(const QString& pair)
 {
-    const QString folder = ownTranslatorFolder(m_translatorEngine);
-    const core::DictionaryDownload::Source source = m_modelSources.value(pair, core::DictionaryDownload::translatorModel(pair));
-    if (folder.isEmpty() || isDownloadingTranslatorModel() || source.size <= 0) return;
-    if (!m_modelDownload) {
-        m_modelDownload = new core::DictionaryDownload(this);
-        connect(m_modelDownload, &core::DictionaryDownload::progress, this, [this](qint64 got, qint64) {
-            if (m_packPart == QStringLiteral("model-") + m_modelPair) packProgress(got);
-        });
-        connect(m_modelDownload, &core::DictionaryDownload::finished, this, [this](const QString& unpacked, const QString& error) {
-            const QString pair = std::exchange(m_modelPair, QString());
-            installTranslatorModel(pair, unpacked, error);
-            packPartDone(QStringLiteral("model-") + pair);
-        });
-    }
-    m_modelPair = pair;
-    // Unpacked beside the translator's folder, then its pair folder moved in.
-    const QString temp = folder + QStringLiteral(".model.download");
-    QDir(temp).removeRecursively();
+    if (!m_translatorEngine || !m_translatorEngine->downloadModel(pair)) return;
     m_message->setText(tr("Downloading the translation model…"));
     m_message->show();
-    m_modelDownload->start(source, temp);
 }
 
 void SettingsDialog::cancelTranslatorModelDownload()
 {
-    if (m_modelDownload) m_modelDownload->cancel();
-}
-
-void SettingsDialog::installTranslatorModel(const QString& pair, const QString& unpacked, const QString& error)
-{
-    const QString folder = ownTranslatorFolder(m_translatorEngine);
-    auto done = [this](const QString& message) {
-        m_message->setText(message);
-        m_message->show();
-        refreshTranslation();
-        emit translationChanged();
-    };
-    if (folder.isEmpty() || unpacked != folder + QStringLiteral(".model.download")) return done(tr("The translation model wasn't installed."));
-    if (!error.isEmpty()) {
-        QDir(unpacked).removeRecursively();
-        return done(error);
-    }
-    const QStringList two = pair.split(QLatin1Char('-'));
-    core::OfflineTranslator check;
-    check.setFolder(unpacked);
-    if (two.size() != 2 || !check.hasPair(two[0], two[1])) {
-        QDir(unpacked).removeRecursively();
-        return done(tr("The download doesn't contain the translation model, so it wasn't installed."));
-    }
-    QDir().mkpath(folder);
-    QDir(QDir(folder).filePath(pair)).removeRecursively();
-    const bool moved = QDir().rename(QDir(unpacked).filePath(pair), QDir(folder).filePath(pair));
-    QDir(unpacked).removeRecursively();
-    if (!moved) return done(tr("The translation model couldn't be put in the app data folder."));
-    m_translatorEngine->setFolder(folder);
-    done(tr("The translation model is installed."));
+    if (m_translatorEngine) m_translatorEngine->cancelModelDownload();
 }
 
 void SettingsDialog::removeTranslatorModel(const QString& pair)
@@ -2077,7 +2036,7 @@ QWidget* SettingsDialog::buildAudioTab()
         grid->addWidget(new QLabel(name), row, 0);
         s = new QSlider(Qt::Horizontal);
         s->setRange(min, max);
-        s->setSingleStep(10);
+        s->setSingleStep(1);   // a step of 1 % (the owner's requests: the volume 2026-12-16, the speed 2026-12-28)
         s->setPageStep(10);
         s->setProperty("testId", id);
         grid->addWidget(s, row, 1);
@@ -2088,7 +2047,6 @@ QWidget* SettingsDialog::buildAudioTab()
     };
     slider(0, tr("Speed"), -100, 100, "speechRate", m_rate, m_rateLabel);
     slider(1, tr("Volume"), 0, 100, "speechVolume", m_volume, m_volumeLabel);
-    m_volume->setSingleStep(1);   // a step of 1 % (the owner's request, 2026-12-16; it was 10)
     m_rate->setToolTip(tr("How fast words and passages are read. Normal is the voice's own speed."));
     m_volume->setToolTip(tr("How loud Biblioglot reads, next to the computer's own volume."));
     grid->setColumnStretch(1, 1);
@@ -2148,7 +2106,7 @@ void SettingsDialog::fillAudio()
 
 void SettingsDialog::setSpeechRate(int pct)
 {
-    pct = qBound(-100, int(std::lround(pct / 10.0)) * 10, 100);
+    pct = qBound(-100, pct, 100);
     if (pct == m_settings.speechRatePct && m_rate->value() == pct) return;
     m_settings.speechRatePct = pct;
     fillAudio();

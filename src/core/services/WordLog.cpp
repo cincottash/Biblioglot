@@ -24,6 +24,7 @@
 #include <QSqlDatabase>
 #include <QSqlError>
 #include <QSqlQuery>
+#include <QSqlRecord>
 #include <QTextStream>
 #include <QVariant>
 
@@ -1106,6 +1107,234 @@ QString WordLog::combinedPlaces(const QString& a, const QString& b)
     QList<QJsonObject> list;
     for (const QString& k : std::as_const(order)) list << byKey.value(k);
     return placesJson(list);
+}
+
+QString WordLog::withoutRemovedPlaces(const QString& places, const std::function<QString(const QString& placeKey)>& removed)
+{
+    QList<QJsonObject> left;
+    bool any = false;
+    for (const QJsonValue& v : placesFrom(places)) {
+        const QJsonObject p = v.toObject();
+        const QString when = removed(placeKey(p));
+        if (!when.isEmpty() && p.value(QLatin1String("seen")).toString() <= when) any = true;
+        else left << p;
+    }
+    return any ? placesJson(left) : places;
+}
+
+namespace {
+
+// A table's rows as JSON objects, every column by its name (for WordLog::restoreHighlighted).
+QJsonArray rowsOf(const QSqlDatabase& db, const QString& sql, int id)
+{
+    QJsonArray out;
+    QSqlQuery q(db);
+    q.prepare(sql);
+    q.addBindValue(id);
+    if (!q.exec()) return out;
+    while (q.next()) {
+        const QSqlRecord r = q.record();
+        QJsonObject o;
+        for (int i = 0; i < r.count(); ++i) o[r.fieldName(i)] = r.isNull(i) ? QJsonValue() : QJsonValue::fromVariant(r.value(i));
+        out.append(o);
+    }
+    return out;
+}
+
+// Written back: a new row, or the row with this id again. Its change time isn't: writing it is a change made now, which
+// wins over the deletion on the other devices.
+bool putRow(const QSqlDatabase& db, const QString& table, const QJsonObject& row, bool exists)
+{
+    QStringList names, marks, sets;
+    QVariantList values;
+    for (auto it = row.begin(); it != row.end(); ++it) {
+        if (it.key() == QLatin1String("sync_modified")) continue;
+        names << it.key();
+        marks << QStringLiteral("?");
+        sets << it.key() + QStringLiteral("=?");
+        values << (it.value().isNull() ? QVariant(QMetaType(QMetaType::QString)) : it.value().toVariant());
+    }
+    QSqlQuery q(db);
+    q.prepare(exists ? QStringLiteral("UPDATE %1 SET %2 WHERE id=?").arg(table, sets.join(QLatin1Char(',')))
+                     : QStringLiteral("INSERT INTO %1 (%2) VALUES (%3)").arg(table, names.join(QLatin1Char(',')), marks.join(QLatin1Char(','))));
+    for (const QVariant& v : std::as_const(values)) q.addBindValue(v);
+    if (exists) q.addBindValue(row.value(QLatin1String("id")).toVariant());
+    if (q.exec()) return true;
+    qWarning("word log: %s", qPrintable(q.lastError().text()));
+    return false;
+}
+
+bool hasTable(const QSqlDatabase& db, const char* name) { return db.tables().contains(QLatin1String(name)); }
+
+// A removed place's key for the other devices (Sync): the word's own key, then the place's.
+QString removedPlaceKey(const QString& language, const QString& wordKey, const QString& place)
+{
+    return language + QChar(31) + wordKey + QChar(31) + place;
+}
+
+}  // namespace
+
+WordLog::Unhighlighted WordLog::removeHighlighted(const Annotation& a)
+{
+    Unhighlighted out;
+    const QString text = a.kind == Annotation::Highlight ? vocabularyText(a.text) : QString();
+    if (!isOpen() || text.isEmpty() || a.bookId <= 0) return out;
+    QSqlDatabase db = QSqlDatabase::database(m_connection);
+    QSqlQuery q(db);
+    q.prepare(QStringLiteral("SELECT content_hash FROM books WHERE id=?"));
+    q.addBindValue(a.bookId);
+    if (!q.exec() || !q.next()) return out;
+    const QString hash = q.value(0).toString();
+    // The words with a place in this highlight: the highlight's own word, never another one only looked up inside a
+    // highlighted phrase.
+    struct Hit {
+        int id;
+        QString language, key, name;
+        QList<QJsonObject> left;
+        QStringList gone;
+        bool shownGone;
+    };
+    QList<Hit> hits;
+    q.prepare(QStringLiteral("SELECT w.id, w.language, w.word_key, w.text, w.lemma, w.places, COALESCE(w.book_id, 0), w.spine, w.sel_start, w.sel_end, "
+                             "COALESCE(n.norm, '') FROM words w LEFT JOIN word_norms n ON n.word_id=w.id "
+                             "WHERE w.passage=0 AND (w.book_id=? OR (?<>'' AND w.places LIKE '%' || ? || '%'))"));
+    q.addBindValue(a.bookId);
+    q.addBindValue(bindable(hash));
+    q.addBindValue(bindable(hash));
+    if (!q.exec()) return out;
+    QHash<QString, QString> matchFor;   // language -> the highlight's matching key
+    while (q.next()) {
+        const QString language = q.value(1).toString(), wordText = q.value(3).toString();
+        if (!matchFor.contains(language)) matchFor.insert(language, matchKey(text, QString(), language));
+        const QString match = matchFor.value(language);
+        const bool sameWord = wordText.compare(text, Qt::CaseInsensitive) == 0 || q.value(2).toString() == keyFor(text, QString(), false) ||
+                              (!match.isEmpty() && match == q.value(10).toString());
+        auto here = [&](int spine, int start, int end) {
+            return spine == a.spine && start >= a.start && start < a.end && (sameWord || (start == a.start && end == a.end));
+        };
+        Hit h{q.value(0).toInt(), language, q.value(2).toString(), q.value(4).toString().isEmpty() ? wordText : q.value(4).toString(), {}, {}, false};
+        const bool shownHere = q.value(6).toInt() == a.bookId && here(q.value(7).toInt(), q.value(8).toInt(), q.value(9).toInt());
+        const QJsonArray places = placesFrom(q.value(5).toString());
+        for (const QJsonValue& v : places) {
+            const QJsonObject p = v.toObject();
+            if (p.value(QLatin1String("book")).toString() == hash &&
+                here(p.value(QLatin1String("spine")).toInt(-1), p.value(QLatin1String("start")).toInt(), p.value(QLatin1String("end")).toInt()))
+                h.gone << placeKey(p);
+            else
+                h.left << p;
+        }
+        h.shownGone = shownHere;
+        if (!h.gone.isEmpty() || (places.isEmpty() && shownHere)) hits << h;
+    }
+    if (hits.isEmpty()) return out;
+    const Hit h = hits.first();   // one word a highlight
+    out.word = h.name;
+    out.before[QStringLiteral("word")] = rowsOf(db, QStringLiteral("SELECT * FROM words WHERE id=?"), h.id).first();
+    out.places = h.gone;
+    // The place it shows can be missing from its list (a word from before the list was kept): then it still has that one.
+    const QJsonObject row = out.before.value(QLatin1String("word")).toObject();
+    out.wordRemoved = h.left.isEmpty() && (h.shownGone || row.value(QLatin1String("book_id")).toInt() <= 0);
+    db.transaction();
+    if (out.wordRemoved) {
+        out.before[QStringLiteral("norms")] = rowsOf(db, QStringLiteral("SELECT * FROM word_norms WHERE word_id=?"), h.id);
+        out.before[QStringLiteral("cards")] = rowsOf(db, QStringLiteral("SELECT * FROM cards WHERE word_id=?"), h.id);
+        out.before[QStringLiteral("reviews")] = rowsOf(db, QStringLiteral("SELECT r.* FROM reviews r JOIN cards c ON c.id=r.card_id WHERE c.word_id=?"), h.id);
+        out.before[QStringLiteral("deck_words")] = rowsOf(db, QStringLiteral("SELECT * FROM deck_words WHERE word_id=?"), h.id);
+        remove(h.id);
+    } else {
+        q.prepare(QStringLiteral("UPDATE words SET places=? WHERE id=?"));
+        q.addBindValue(placesJson(h.left));
+        q.addBindValue(h.id);
+        q.exec();
+        if (h.shownGone) {
+            // Book and Page, and Go to Word, showed the place that went: the latest of the others now.
+            const QJsonObject p = placesFrom(placesJson(h.left)).first().toObject();
+            auto field = [&p](const char* name) { return bindable(p.value(QLatin1String(name)).toString()); };
+            q.prepare(QStringLiteral("UPDATE words SET book_id=(SELECT id FROM books WHERE content_hash=? LIMIT 1), book_title=?, spine=?, sel_start=?, "
+                                     "sel_end=?, cfi=?, page_label=?, chapter=?, sentence=?, sentence_translation=? WHERE id=?"));
+            q.addBindValue(field("book"));
+            q.addBindValue(field("title"));
+            q.addBindValue(p.value(QLatin1String("spine")).toInt(-1));
+            q.addBindValue(p.value(QLatin1String("start")).toInt());
+            q.addBindValue(p.value(QLatin1String("end")).toInt());
+            q.addBindValue(field("cfi"));
+            q.addBindValue(field("page"));
+            q.addBindValue(field("chapter"));
+            q.addBindValue(field("sentence"));
+            q.addBindValue(field("en"));
+            q.addBindValue(h.id);
+            q.exec();
+        }
+    }
+    // The other devices' copies of the word still have the place, and places are added together: it goes there too.
+    if (hasTable(db, "sync_tombstones"))
+        for (const QString& place : h.gone) {
+            q.prepare(QStringLiteral("INSERT OR REPLACE INTO sync_tombstones (kind, key, deleted) VALUES ('place', ?, ?)"));
+            q.addBindValue(removedPlaceKey(h.language, h.key, place));
+            q.addBindValue(iso(QDateTime::currentDateTimeUtc()));
+            q.exec();
+        }
+    db.commit();
+    return out;
+}
+
+bool WordLog::restoreHighlighted(const Unhighlighted& what)
+{
+    const QJsonObject word = what.before.value(QLatin1String("word")).toObject();
+    if (!isOpen() || word.isEmpty()) return false;
+    QSqlDatabase db = QSqlDatabase::database(m_connection);
+    const QString language = word.value(QLatin1String("language")).toString(), key = word.value(QLatin1String("word_key")).toString();
+    QSqlQuery q(db);
+    q.prepare(QStringLiteral("SELECT id FROM words WHERE language=? AND word_key=?"));
+    q.addBindValue(language);
+    q.addBindValue(key);
+    const int now = q.exec() && q.next() ? q.value(0).toInt() : 0;
+    if (now && what.wordRemoved) {
+        // The word is back already (highlighted again meanwhile): its places from before join it.
+        q.prepare(QStringLiteral("SELECT places FROM words WHERE id=?"));
+        q.addBindValue(now);
+        const QString mine = q.exec() && q.next() ? q.value(0).toString() : QString();
+        q.prepare(QStringLiteral("UPDATE words SET places=? WHERE id=?"));
+        q.addBindValue(combinedPlaces(mine, word.value(QLatin1String("places")).toString()));
+        q.addBindValue(now);
+        return q.exec();
+    }
+    if (!now && !what.wordRemoved) return false;   // the word went meanwhile some other way
+    db.transaction();
+    // Its deletion is taken back first: the other devices keep what they have.
+    if (hasTable(db, "sync_tombstones")) {
+        const QString own = language + QChar(31) + key;
+        for (const char* kind : {"word", "place", "card", "deckword"}) {
+            const bool deck = qstrcmp(kind, "deckword") == 0;
+            q.prepare(deck ? QStringLiteral("DELETE FROM sync_tombstones WHERE kind=? AND substr(key, -length(?))=?")
+                           : QStringLiteral("DELETE FROM sync_tombstones WHERE kind=? AND (key=? OR substr(key, 1, length(?)+1)=? || char(31))"));
+            q.addBindValue(QLatin1String(kind));
+            q.addBindValue(own);
+            q.addBindValue(own);
+            if (!deck) q.addBindValue(own);
+            q.exec();
+        }
+    }
+    // The place counts as seen now, so that the deletion another device may have heard of doesn't take it again.
+    QJsonObject row = word;
+    QList<QJsonObject> places;
+    const QString stamp = iso(QDateTime::currentDateTimeUtc());
+    for (const QJsonValue& v : placesFrom(word.value(QLatin1String("places")).toString())) {
+        QJsonObject p = v.toObject();
+        if (what.places.contains(placeKey(p))) p[QLatin1String("seen")] = stamp;
+        places << p;
+    }
+    if (!places.isEmpty()) row[QLatin1String("places")] = placesJson(places);
+    bool ok = putRow(db, QStringLiteral("words"), row, !what.wordRemoved);
+    if (what.wordRemoved)
+        for (const char* table : {"word_norms", "cards", "reviews", "deck_words"}) {
+            const QString name = QLatin1String(table);
+            const QJsonArray rows = what.before.value(name == QLatin1String("word_norms") ? QStringLiteral("norms") : name).toArray();
+            for (const QJsonValue& v : rows) ok = putRow(db, name, v.toObject(), false) && ok;
+        }
+    if (ok) db.commit();
+    else db.rollback();
+    return ok;
 }
 
 void WordLog::addPlace(int wordId, const WordPlace& place, const QDateTime& now)

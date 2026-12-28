@@ -917,6 +917,7 @@ int MobileApp::bookCount() const { return m_model->rowCount(); }
 void MobileApp::setMessage(const QString& text)
 {
     m_message = text;
+    m_unhighlighted = {};   // Undo belongs to its own message
     emit messageChanged();
 }
 
@@ -1178,20 +1179,13 @@ QVariantMap MobileApp::continueReading() const
     for (const core::LibraryBook& b : books)
         if (b.lastOpened.isValid() && !b.finished() && QFileInfo::exists(b.path) && (!best || b.lastOpened > best->lastOpened)) best = &b;
     if (!best) return {};
-    // The place the book opens at (another device's place read further on, or this phone's): the card said page 42
-    // while the book opened on page 45 (the owner's screenshot, 2026-12-16).
-    double progress = best->progress;
-    QString pageLabel = best->pageLabel, pageCount = best->pageCount;
-    const core::sync::PlaceChoice place = core::sync::placeToOpen(m_library.get(), best->id);
-    if (place.found && place.open.read) {
-        if (place.open.progress > 0) progress = place.open.progress;
-        if (!place.open.pageLabel.isEmpty()) pageLabel = place.open.pageLabel;
-        if (!place.open.pageCount.isEmpty()) pageCount = place.open.pageCount;
-    }
+    // Its place is the one the book opens at, whichever device it was read on (Library::books; the card said page 42
+    // while the book opened on page 45: the owner's screenshot, 2026-12-16).
     QVariantMap m{{QStringLiteral("id"), best->id}, {QStringLiteral("title"), best->title}, {QStringLiteral("hasCover"), best->hasCover},
-                  {QStringLiteral("progress"), progress},
-                  {QStringLiteral("percent"), QLocale().toString(int(std::floor(progress * 100 + 1e-6))) + QStringLiteral(" %")}};
-    if (!pageLabel.isEmpty() && !pageCount.isEmpty()) m.insert(QStringLiteral("page"), tr("Page %1 of %2").arg(pageLabel, pageCount));
+                  {QStringLiteral("progress"), best->progress},
+                  {QStringLiteral("percent"), QLocale().toString(int(std::floor(best->progress * 100 + 1e-6))) + QStringLiteral(" %")}};
+    if (!best->pageLabel.isEmpty() && !best->pageCount.isEmpty())
+        m.insert(QStringLiteral("page"), tr("Page %1 of %2").arg(best->pageLabel, best->pageCount));
     return m;
 }
 
@@ -2227,45 +2221,66 @@ void MobileApp::lookUp(QObject* object)
 {
     auto* page = qobject_cast<BookPage*>(object);
     if (!page || !page->hasSelection()) return;
-    QString text = page->selectedText();
-    if (text.size() > 2000) text = text.left(2000);
-    core::TranslationRequest r;
-    r.text = text;
-    r.sentence = page->selectionSentence();
-    if (r.sentence.size() > 600 || r.sentence == r.text) r.sentence.clear();
-    r.from = languageCode();
-    m_asked = {page->selectionSpine(), page->selectionStart(), page->selectionEnd(), r.sentence.isEmpty() ? r.text : r.sentence};
+    const core::TranslationRequest r = requestFor(page);
     readHere({page->selectionSpine(), page->selectionStart()});   // read up to this word
-    readWordAloud(text);
-    m_lookup = QVariantMap{{QStringLiteral("text"), text}, {QStringLiteral("loading"), true}, {QStringLiteral("isWord"), r.isWord()}};
+    readWordAloud(r.text);
+    m_lookup = QVariantMap{{QStringLiteral("text"), r.text}, {QStringLiteral("loading"), true}, {QStringLiteral("isWord"), r.isWord()}};
     emit lookupChanged();
-    m_lastRequest = r;
-    forgetGeminiAnswer();
     m_translator->setOfflineOnly(bookOffline());   // Keep This Book Offline: Gemini isn't asked about it
     m_lookupId = m_translator->translate(r);
 }
 
-bool MobileApp::canAskGemini(const QString& answeredBy) const
+core::TranslationRequest MobileApp::requestFor(const BookPage* page)
 {
-    return m_settings.useGemini && m_settings.geminiExplainOnly && m_translator && m_translator->canAsk(m_gemini->name()) &&
-           answeredBy != m_gemini->name() && !m_lastRequest.text.isEmpty();
+    core::TranslationRequest r;
+    r.text = page->selectedText().left(2000);
+    r.sentence = page->selectionSentence();
+    if (r.sentence.size() > 600 || r.sentence == r.text) r.sentence.clear();
+    r.from = languageCode();
+    m_asked = {page->selectionSpine(), page->selectionStart(), page->selectionEnd(), r.sentence.isEmpty() ? r.text : r.sentence};
+    m_lastRequest = r;
+    forgetAnswers();
+    return r;
 }
 
-void MobileApp::askGemini()
+QString MobileApp::shortEngineLabel(const QString& name) const
+{
+    if (name == core::OfflineDictionary::providerName()) return tr("Dictionary");
+    if (name == core::OfflineTranslator::tr("Offline translator")) return tr("Offline");
+    return name;
+}
+
+QVariantList MobileApp::enginesToChoose(const QString& answeredBy) const
+{
+    if (!m_translator || m_lastRequest.text.isEmpty()) return {};
+    m_translator->setOfflineOnly(bookOffline());
+    QVariantList out;
+    for (const QString& p : m_translator->enginesFor(m_lastRequest)) {
+        const QString key = p == core::OfflineDictionary::providerName() ? QStringLiteral("dictionary")
+                            : p == m_gemini->name()                      ? QStringLiteral("gemini")
+                            : p == QLatin1String("LM Studio")            ? QStringLiteral("lmstudio")
+                                                                         : QStringLiteral("offline");
+        out << QVariantMap{{QStringLiteral("key"), key}, {QStringLiteral("provider"), p},
+                           {QStringLiteral("label"), shortEngineLabel(p)}, {QStringLiteral("current"), p == answeredBy}};
+    }
+    return out;
+}
+
+void MobileApp::askEngine(const QString& provider)
 {
     if (!m_translator || m_lastRequest.text.isEmpty()) return;
-    if (!m_geminiLookup.isEmpty()) {
-        // Show Original / Show Gemini: the other answer, from memory (Gemini isn't asked again).
-        const bool showingGemini = m_lookup.value(QStringLiteral("geminiButton")).toString() == QLatin1String("original");
-        m_lookup = showingGemini ? m_firstLookup : m_geminiLookup;
+    if (m_answers.contains(provider)) {
+        // Answered before: its answer from memory (not asked again).
+        m_shownEngine = provider;
+        m_lookup = m_answers.value(provider);
         emit lookupChanged();
         return;
     }
-    m_askingGemini = true;
+    m_askingEngine = provider;
     core::TranslationRequest r = m_lastRequest;
-    r.onlyProvider = m_gemini->name();
+    r.onlyProvider = provider;
     m_lookup = QVariantMap{{QStringLiteral("text"), r.text}, {QStringLiteral("loading"), true}, {QStringLiteral("isWord"), r.isWord()},
-                           {QStringLiteral("gemini"), true}};
+                           {QStringLiteral("asking"), shortEngineLabel(provider)}, {QStringLiteral("gemini"), provider == m_gemini->name()}};
     emit lookupChanged();
     m_translator->setOfflineOnly(bookOffline());
     m_lookupId = m_translator->translate(r);
@@ -2273,16 +2288,16 @@ void MobileApp::askGemini()
 
 void MobileApp::stopLookup()
 {
-    // Stop while asking (as on the desktop; the owner's request, 2026-12-16): the question ends; after Ask Gemini the
-    // first answer shows again, saying so; else the sheet closes.
+    // Stop while asking (as on the desktop; the owner's request, 2026-12-16): the question ends; after Translate With
+    // the answer before shows again, saying so; else the sheet closes.
     if (!m_translator || m_lookupId <= 0) return;
     m_translator->stop(m_lookupId);
     m_lookupId = -1;
-    if (m_askingGemini && !m_firstLookup.isEmpty()) {
-        backToFirstAnswer(tr("Gemini was stopped. The earlier answer:"));
+    if (!m_askingEngine.isEmpty() && m_answers.contains(m_shownEngine)) {
+        backToFirstAnswer(tr("%1 was stopped. The earlier answer:").arg(shortEngineLabel(m_askingEngine)));
         return;
     }
-    m_askingGemini = false;
+    m_askingEngine.clear();
     m_lookup.clear();
     emit lookupChanged();
 }
@@ -2298,7 +2313,7 @@ void MobileApp::cancelLookup()
     if (m_translator && m_lookupId > 0 && m_lookup.value(QStringLiteral("loading")).toBool()) {
         m_translator->stop(m_lookupId);
         m_lookupId = -1;
-        m_askingGemini = false;
+        m_askingEngine.clear();
     }
 }
 
@@ -2307,9 +2322,8 @@ void MobileApp::retryLookup()
     if (m_translator && m_failedLookupId > 0) m_translator->stop(m_failedLookupId);
     m_failedLookupId = 0;
     if (!m_translator || m_lastRequest.text.isEmpty()) return;
-    if (m_retryGemini) {
-        m_geminiLookup.clear();
-        askGemini();
+    if (!m_retryEngine.isEmpty()) {
+        askEngine(m_retryEngine);
         return;
     }
     m_lookup = QVariantMap{{QStringLiteral("text"), m_lastRequest.text}, {QStringLiteral("loading"), true},
@@ -2323,15 +2337,11 @@ void MobileApp::backToFirstAnswer(const QString& notice)
 {
     if (m_translator && m_failedLookupId > 0) m_translator->stop(m_failedLookupId);
     m_failedLookupId = 0;
-    m_askingGemini = false;
-    m_geminiLookup.clear();
-    if (m_firstLookup.isEmpty()) {
-        m_lookup.clear();
-        emit lookupChanged();
-        return;
-    }
-    m_lookup = m_firstLookup;
-    m_lookup[QStringLiteral("notice")] = notice.isEmpty() ? tr("Gemini didn't answer. The earlier answer:") : notice;
+    const QString asked = m_askingEngine.isEmpty() ? m_retryEngine : m_askingEngine;
+    m_askingEngine.clear();
+    m_lookup = m_answers.value(m_shownEngine);
+    if (!m_lookup.isEmpty())
+        m_lookup[QStringLiteral("notice")] = notice.isEmpty() ? tr("%1 didn't answer. The earlier answer:").arg(shortEngineLabel(asked)) : notice;
     emit lookupChanged();
 }
 
@@ -2355,7 +2365,7 @@ void MobileApp::explain(QObject* object)
     m_lookup = QVariantMap{{QStringLiteral("text"), text}, {QStringLiteral("loading"), true}, {QStringLiteral("isWord"), false},
                            {QStringLiteral("explain"), true}};
     emit lookupChanged();
-    forgetGeminiAnswer();
+    forgetAnswers();
     m_translator->setOfflineOnly(bookOffline());
     m_lookupId = m_translator->translate(r);
 }
@@ -2364,15 +2374,16 @@ void MobileApp::closeLookup()
 {
     m_lookupId = -1;
     m_lookup.clear();
-    forgetGeminiAnswer();
+    forgetAnswers();
     emit lookupChanged();
 }
 
-void MobileApp::forgetGeminiAnswer()
+void MobileApp::forgetAnswers()
 {
-    m_askingGemini = false;
-    m_firstLookup.clear();
-    m_geminiLookup.clear();
+    m_answers.clear();
+    m_shownEngine.clear();
+    m_askingEngine.clear();
+    m_loggedWord = 0;
 }
 
 QString MobileApp::engineLabel(const QString& name) const
@@ -2490,18 +2501,19 @@ void MobileApp::onTranslated(int id, const core::TranslationResult& r, const QSt
     m[QStringLiteral("loading")] = false;
     const bool explaining = m_lookup.value(QStringLiteral("explain")).toBool();
     m[QStringLiteral("explain")] = explaining;
-    // Gemini asked on an answer didn't come back, or a lookup ran out of time: Retry, or Go Back to the answer before
-    // (the owner's request, 2026-12-16).
+    // An engine chosen in Translate With didn't come back, or a lookup ran out of time: Retry, or Go Back to the answer
+    // before (the owner's request, 2026-12-16).
     const bool timedOut = why == m_translator->deadlineWhy(core::TranslationRequest::Kind::Lookup);
-    if (r.isEmpty() && !explaining && (m_askingGemini || timedOut)) {
+    const QString engine = std::exchange(m_askingEngine, QString());
+    if (r.isEmpty() && !explaining && (!engine.isEmpty() || timedOut)) {
         m_failedLookupId = id;
-        m_retryGemini = m_askingGemini;
-        m_askingGemini = false;
-        const bool canGoBack = m_retryGemini && !m_firstLookup.isEmpty();
+        m_retryEngine = engine;
+        const bool canGoBack = !engine.isEmpty() && m_answers.contains(m_shownEngine);
         m[QStringLiteral("failed")] = true;
-        m[QStringLiteral("failTitle")] = timedOut ? (m_retryGemini ? tr("Gemini didn't answer in time.") : tr("No answer in time."))
-                                                  : tr("Gemini couldn't answer.");
-        m[QStringLiteral("nothing")] = (timedOut ? tr("Google may be busy right now.") : why) + QLatin1Char('\n') +
+        m[QStringLiteral("failTitle")] = engine.isEmpty() ? tr("No answer in time.")
+                                         : timedOut       ? tr("%1 didn't answer in time.").arg(shortEngineLabel(engine))
+                                                          : tr("%1 couldn't answer.").arg(shortEngineLabel(engine));
+        m[QStringLiteral("nothing")] = (timedOut && (engine.isEmpty() || engine == m_gemini->name()) ? tr("Google may be busy right now.") : why) + QLatin1Char('\n') +
                                        (canGoBack ? tr("Try again, or go back to the answer that was there before.") : tr("Try again in a moment."));
         m[QStringLiteral("canGoBack")] = canGoBack;
         m_lookup = m;
@@ -2518,10 +2530,10 @@ void MobileApp::onTranslated(int id, const core::TranslationResult& r, const QSt
         else if (bookOffline() && m_settings.useGemini)
             text += QLatin1Char('\n') + tr("This book is kept offline, so Gemini isn't asked.");
         else if (!translatingDictionary()->info().ok) text += QLatin1Char('\n') + tr("Tip: add a Gemini key, or download the offline dictionary, in Settings.");
-        if (!explaining && !m_askingGemini && m_settings.useGemini && m_settings.geminiExplainOnly)
+        if (!explaining && m_settings.useGemini && m_settings.geminiExplainOnly)
             text += QLatin1Char('\n') + tr("Gemini is used only for Explain This Sentence (Settings).");
         m[QStringLiteral("nothing")] = text;
-        m[QStringLiteral("askGemini")] = !explaining && canAskGemini(QString());
+        if (!explaining) m[QStringLiteral("engines")] = enginesToChoose(QString());
     } else if (explaining) {
         // An explanation isn't vocabulary: shown, not logged.
         m[QStringLiteral("translation")] = r.translation;
@@ -2530,17 +2542,7 @@ void MobileApp::onTranslated(int id, const core::TranslationResult& r, const QSt
         m[QStringLiteral("provider")] = r.provider;
         m[QStringLiteral("ai")] = r.provider == m_gemini->name();
     } else {
-        m[QStringLiteral("translation")] = r.translation;
-        m[QStringLiteral("alternatives")] = r.alternatives.join(QStringLiteral(", "));
-        m[QStringLiteral("partOfSpeech")] = r.partOfSpeech;
-        m[QStringLiteral("lemma")] = r.lemma;
-        m[QStringLiteral("definition")] = r.definition;
-        m[QStringLiteral("inSentence")] = r.inSentence;
-        m[QStringLiteral("note")] = r.note;
-        m[QStringLiteral("source")] = r.provider.isEmpty() ? QString() : tr("Source: %1").arg(r.provider);
-        m[QStringLiteral("provider")] = r.provider;
-        m[QStringLiteral("ai")] = r.provider == m_gemini->name();   // an AI's answer: it can be reported
-        m[QStringLiteral("askGemini")] = canAskGemini(r.provider);
+        showAnswer(m, r);
         // A lookup joins the word log, with the place it was seen, only when chosen (the desktop's Practice > Add
         // Looked-Up Words): by default the Word List is what was highlighted (the owner's rule, 2026-11-26; the phone
         // app still logged every lookup until 2026-11-27).
@@ -2560,37 +2562,50 @@ void MobileApp::onTranslated(int id, const core::TranslationResult& r, const QSt
             place.chapter = chapterTitleAt(at);
             return place;
         };
-        if (m_words && m_bookId && m_settings.practiceLookups) {
-            const int id = m_words->record(r, lookedUpAt());
+        if (m_loggedWord > 0) {
+            // Another engine's answer to the same lookup: the same entry gets it (an engine may name another dictionary
+            // form, which made a second entry), and the lookup isn't counted again.
+            if (m_settings.practiceLookups && m_words && m_words->fillMeaning(m_loggedWord, r, false)) emit wordsChanged();
+        } else if (m_words && m_bookId && m_settings.practiceLookups) {
+            const int id = m_loggedWord = m_words->record(r, lookedUpAt());
             emit wordsChanged();
             defineInContext(id);
         } else if (m_words && m_bookId && !explaining && !r.translation.isEmpty()) {
             // Not added to the Word List, but counted when the word is there (Looked Up), as on the desktop (the
             // owner's report, 2026-12-07), with its place.
             if (const int id = m_words->countLookup(r, languageCode(), QDateTime::currentDateTimeUtc(), lookedUpAt())) {
+                m_loggedWord = id;
                 emit wordsChanged();
                 defineInContext(id);
             }
         }
         if (!explaining && !r.translation.isEmpty()) m_lastLookupResult = r;   // its meaning, if it's highlighted next
     }
-    if (!explaining) {
-        // Both answers kept: after Ask Gemini, the same button shows the first one again (Show Original) and then
-        // Gemini's (Show Gemini), without asking again (the owner's request, 2026-11-28).
-        if (m_askingGemini) {
-            m_askingGemini = false;
-            m[QStringLiteral("askGemini")] = false;
-            m[QStringLiteral("geminiButton")] = QStringLiteral("original");
-            m_geminiLookup = m;
-            m_firstLookup[QStringLiteral("askGemini")] = false;
-            m_firstLookup[QStringLiteral("geminiButton")] = QStringLiteral("gemini");
-        } else {
-            m_firstLookup = m;
-            m_geminiLookup.clear();
-        }
+    if (!explaining && !r.isEmpty()) {
+        // Kept, so Translate With can go back to it without asking again (the owner's request, 2026-11-28).
+        m_shownEngine = engine.isEmpty() ? r.provider : engine;
+        m_answers.insert(m_shownEngine, m);
     }
     m_lookup = m;
     emit lookupChanged();
+}
+
+void MobileApp::showAnswer(QVariantMap& m, const core::TranslationResult& r)
+{
+    m[QStringLiteral("translation")] = r.translation;
+    m[QStringLiteral("alternatives")] = r.alternatives.join(QStringLiteral(", "));
+    m[QStringLiteral("partOfSpeech")] = r.partOfSpeech;
+    m[QStringLiteral("lemma")] = r.lemma;
+    m[QStringLiteral("definition")] = r.definition;
+    m[QStringLiteral("inSentence")] = r.inSentence;
+    m[QStringLiteral("note")] = r.note;
+    m[QStringLiteral("source")] = r.provider.isEmpty() ? QString() : tr("Source: %1").arg(r.provider);
+    m[QStringLiteral("provider")] = r.provider;
+    m[QStringLiteral("ai")] = r.provider == m_gemini->name();   // an AI's answer: it can be reported
+    m[QStringLiteral("engines")] = enginesToChoose(r.provider);
+    // A word: its whole entry at once, as the desktop's card (the owner's request, 2026-12-28: "it should auto open the
+    // card definition so that the full definition is visible").
+    if (m.value(QStringLiteral("isWord")).toBool()) m[QStringLiteral("entry")] = wordEntry(r);
 }
 
 // ---------------------------------------------------------------- Word List and practice
@@ -4485,6 +4500,18 @@ bool MobileApp::showDictionary(QObject* object)
     if (!page || !page->hasSelection()) return false;
     m_cardTrail.clear();   // a word from the page: a new trail of words looked up in the cards
     if (!showDictionaryFor(page->selectedText(), languageCode())) return false;
+    // Translate With from the card: the dictionary's meaning is the answer it has now.
+    const core::TranslationRequest r = requestFor(page);
+    const QString dictionary = core::OfflineDictionary::providerName();
+    if (const core::TranslationResult meaning = m_translator->offlineMeaning(r.text, r.from); !meaning.isEmpty()) {
+        QVariantMap m{{QStringLiteral("text"), r.text}, {QStringLiteral("isWord"), r.isWord()}, {QStringLiteral("loading"), false}};
+        showAnswer(m, meaning);
+        m_shownEngine = dictionary;
+        m_answers.insert(dictionary, m);
+    }
+    m_card[QStringLiteral("fromPage")] = true;
+    m_card[QStringLiteral("engines")] = enginesToChoose(dictionary);
+    emit cardChanged();
     readWordAloud(page->selectedText());
     return true;
 }
@@ -4523,6 +4550,16 @@ bool MobileApp::lookUpInCard(const QString& word, int sideIndex)
     return true;
 }
 
+bool MobileApp::lookUpInEntry(const QString& word, const QString& language)
+{
+    const QString w = word.trimmed();
+    if (w.isEmpty()) return false;
+    m_cardTrail.clear();
+    if (showDictionaryFor(w, language.isEmpty() ? languageCode() : language)) return true;
+    setMessage(tr("No dictionary here has “%1”.").arg(w));
+    return false;
+}
+
 QString MobileApp::wordAround(const QString& text, int position) const
 {
     const int n = int(text.size());
@@ -4551,24 +4588,89 @@ void MobileApp::cardBack()
     emit cardChanged();
 }
 
+QList<core::OfflineDictionary*> MobileApp::allDictionaries() const
+{
+    return {m_definitionsEs, m_dictionaryEn, m_dictionary, m_dictionaryEnEs};
+}
+
+QVariantMap MobileApp::cardSide(const core::DictionaryCard& card, const QString& title, const QString& source, const QUrl& url,
+                                bool offer, const QString& language) const
+{
+    const Colors c = pageColors();
+    return {{QStringLiteral("title"), title.toUpper()},
+            {QStringLiteral("html"), core::dictionaryCardHtml(card, c.fg, c.muted, c.line)},
+            {QStringLiteral("source"), source},
+            {QStringLiteral("url"), url.toString(QUrl::FullyEncoded)},
+            {QStringLiteral("offer"), offer},
+            {QStringLiteral("language"), language},
+            {QStringLiteral("word"), card.headwords.first().word}};
+}
+
+QVariantMap MobileApp::missingSide(const QString& book, const QString& word) const
+{
+    // The book's language's definitions, when none has the word: Spanish ones for a Spanish book, English ones for an
+    // English book.
+    const QString key = book == QLatin1String("en") ? QStringLiteral("en") : QStringLiteral("es-es");
+    const bool known = book == QLatin1String("es") || book == QLatin1String("en");
+    const bool installed = known && dictionaryFor(key)->info().ok;
+    return {{QStringLiteral("title"), dictionaryTitle(key).toUpper()},
+            {QStringLiteral("html"), QStringLiteral("<p>%1</p>").arg((installed ? tr("These definitions don't have this word.")
+                                                                               : tr("These definitions aren't installed.")).toHtmlEscaped())},
+            {QStringLiteral("offer"), !installed && known},
+            {QStringLiteral("offerKey"), key},
+            {QStringLiteral("language"), book},
+            {QStringLiteral("word"), word}};
+}
+
+QVariantList MobileApp::wordEntry(const core::TranslationResult& r) const
+{
+    // A word's answer as the desktop's card (ReaderView::showWordCard): the side in the reader's language first (the
+    // dictionary's own entry when it answered, else the engine's card, else one made from its meanings), then the
+    // book's (Flip).
+    const QString book = languageCode(), mine = core::languages::readerLanguage();
+    const QString source = r.provider.isEmpty() ? QString() : tr("Source: %1").arg(r.provider);
+    QVariantList sides;
+    QString word;
+    if (r.provider == core::OfflineDictionary::providerName()) {
+        const core::FoundCard t = core::findDictionaryCard(allDictionaries(), r.text, book,
+                                                           book == mine ? core::DictionaryKind::Definitions : core::DictionaryKind::Translating);
+        if (t.found()) {
+            sides << cardSide(t.card, t.title, t.source, t.fullDefinition, false, mine);
+            word = t.card.headwords.first().word;
+        }
+    }
+    if (sides.isEmpty()) {
+        const core::DictionaryCard c = r.card.isEmpty() ? core::cardFromResult(r, false, book) : r.card;
+        if (c.isEmpty()) return {};
+        const QString title = book == mine ? tr("%1 Dictionary").arg(core::languages::displayName(book))
+                                           : tr("%1–%2 Dictionary").arg(core::languages::displayName(book), core::languages::displayName(mine));
+        sides << cardSide(c, title, source, core::wiktionaryEntry(c, mine, book), false, mine);
+        word = c.headwords.first().word;
+    }
+    if (book == mine) return sides;
+    const core::DictionaryCard made = r.bookCard.isEmpty() ? core::cardFromResult(r, true, book) : r.bookCard;
+    if (const core::FoundCard d = r.bookCard.isEmpty() ? core::findDictionaryCard(allDictionaries(), r.text, book, core::DictionaryKind::Definitions)
+                                                       : core::FoundCard();
+        d.found())
+        sides << cardSide(d.card, d.title, d.source, d.fullDefinition, false, book);
+    else if (!made.isEmpty())
+        sides << cardSide(made, core::bookDictionaryTitle(book), source, core::wiktionaryEntry(made, book, book), false, book);
+    else
+        sides << missingSide(book, word);
+    return sides;
+}
+
 bool MobileApp::showDictionaryFor(const QString& text, const QString& book)
 {
-    const QList<core::OfflineDictionary*> all{m_definitionsEs, m_dictionaryEn, m_dictionary, m_dictionaryEnEs};
+    const QList<core::OfflineDictionary*> all = allDictionaries();
     const core::FoundCard f = core::findDictionaryCard(all, text, book);
     if (!f.found()) return false;
-    const Colors c = pageColors();
     auto side = [&](const core::FoundCard& card) {
         // What the side is written in: a translating dictionary's other language, else the word's own.
         const QString language = card.dictionary && !card.dictionary->info().target.isEmpty() && card.dictionary->info().target != book
                                      ? card.dictionary->info().target
                                      : book;
-        return QVariantMap{{QStringLiteral("title"), card.title.toUpper()},
-                           {QStringLiteral("html"), core::dictionaryCardHtml(card.card, c.fg, c.muted, c.line)},
-                           {QStringLiteral("source"), card.source},
-                           {QStringLiteral("url"), card.fullDefinition.toString(QUrl::FullyEncoded)},
-                           {QStringLiteral("offer"), card.offerDefinitions},
-                           {QStringLiteral("language"), language},
-                           {QStringLiteral("word"), card.card.headwords.first().word}};
+        return cardSide(card.card, card.title, card.source, card.fullDefinition, card.offerDefinitions, language);
     };
     // A book in another language: two sides, as on the desktop: the book's language first (its dictionary of
     // definitions, or why there is none), then the reader's (Flip turns the card over).
@@ -4576,22 +4678,7 @@ bool MobileApp::showDictionaryFor(const QString& text, const QString& book)
     const core::FoundCard defs = core::findDictionaryCard(all, text, book, core::DictionaryKind::Definitions);
     const core::FoundCard trans = core::findDictionaryCard(all, text, book, core::DictionaryKind::Translating);
     if (trans.found() && trans.dictionary->info().target != book) {
-        if (defs.found()) {
-            sides << side(defs);
-        } else {
-            // The book's language's definitions: Spanish ones for a Spanish book, English ones for an English book.
-            const QString key = book == QLatin1String("en") ? QStringLiteral("en") : QStringLiteral("es-es");
-            const core::OfflineDictionary* own = dictionaryFor(key);
-            const bool known = book == QLatin1String("es") || book == QLatin1String("en");
-            const bool installed = known && own->info().ok;
-            sides << QVariantMap{{QStringLiteral("title"), dictionaryTitle(key).toUpper()},
-                                 {QStringLiteral("html"), QStringLiteral("<p>%1</p>").arg((installed ? tr("These definitions don't have this word.")
-                                                                                                    : tr("These definitions aren't installed.")).toHtmlEscaped())},
-                                 {QStringLiteral("offer"), !installed && known},
-                                 {QStringLiteral("offerKey"), key},
-                                 {QStringLiteral("language"), book},
-                                 {QStringLiteral("word"), trans.card.headwords.first().word}};
-        }
+        sides << (defs.found() ? side(defs) : missingSide(book, trans.card.headwords.first().word));
         sides << side(trans);
     } else {
         sides << side(f);
@@ -4613,7 +4700,8 @@ void MobileApp::flipCard()
     m[QStringLiteral("found")] = true;
     m[QStringLiteral("sides")] = sides;
     m[QStringLiteral("side")] = next;
-    if (m_card.contains(QStringLiteral("back"))) m[QStringLiteral("back")] = m_card.value(QStringLiteral("back"));
+    for (const QString& kept : {QStringLiteral("back"), QStringLiteral("engines"), QStringLiteral("fromPage")})
+        if (m_card.contains(kept)) m[kept] = m_card.value(kept);
     m_card = m;
     emit cardChanged();
 }
@@ -4643,6 +4731,7 @@ int MobileApp::highlight(QObject* object, const QString& color)
     if (!page || !m_notes || !m_bookId || !page->hasSelection()) return 0;
     const int spine = page->selectionSpine();
     const QString sentence = page->selectionSentence();
+    const core::Annotation before = m_notes->get(annotationAt(page));
     const core::HighlightChange c = core::highlightRange(*m_notes, *m_engine, m_bookId, spine, page->selectionStart(),
                                                          page->selectionEnd(), color, chapterTitleAt({spine, page->selectionStart()}),
                                                          page->selectedText());
@@ -4684,7 +4773,34 @@ int MobileApp::highlight(QObject* object, const QString& color)
     emit annotationsChanged();
     // Felt when it's done (the finger covers the words): a highlight made or recolored; none when one was taken away.
     if (c.id) haptic(QStringLiteral("confirm"));
+    if (c.removed) unhighlighted(before, c.uid);
     return c.id;
+}
+
+void MobileApp::unhighlighted(const core::Annotation& highlight, const QString& uid)
+{
+    // Highlights that don't put words in the Word List don't take them out either (Settings).
+    if (!m_words || !m_settings.practiceHighlights) return;
+    core::WordLog::Unhighlighted was = m_words->removeHighlighted(highlight);
+    if (was.word.isEmpty()) return;
+    was.highlight = uid;
+    emit wordsChanged();
+    m_message = (was.wordRemoved ? tr("“%1” removed from the Word List.") : tr("This place of “%1” removed from the Word List.")).arg(was.word);
+    m_unhighlighted = was;
+    emit messageChanged();
+}
+
+bool MobileApp::undoHighlightRemoval()
+{
+    const core::WordLog::Unhighlighted was = m_unhighlighted;
+    setMessage(QString());
+    if (was.word.isEmpty() || !m_words) return false;
+    core::sync::restoreDeleted(m_library.get(), was.highlight);
+    const bool ok = m_words->restoreHighlighted(was);
+    emit annotationsChanged();
+    emit wordsChanged();
+    haptic(QStringLiteral("confirm"));
+    return ok;
 }
 
 QString MobileApp::highlightColorAt(QObject* page) const
@@ -4725,9 +4841,12 @@ void MobileApp::removeHighlightAt(QObject* object)
     auto* page = qobject_cast<BookPage*>(object);
     const int id = annotationAt(object);
     if (!id) return;
+    const core::Annotation was = m_notes->get(id);
+    const QString uid = m_notes->uid(id);
     m_notes->remove(id);
     if (page) page->clearSelection();
     emit annotationsChanged();
+    unhighlighted(was, uid);
 }
 
 namespace {
@@ -4881,9 +5000,12 @@ std::vector<std::pair<int, int>> MobileApp::wordBookmarksIn(int spine) const
 void MobileApp::removeAnnotation(int id)
 {
     if (!m_notes) return;
+    const core::Annotation was = m_notes->get(id);
+    const QString uid = m_notes->uid(id);
     m_notes->remove(id);
     haptic(QStringLiteral("reject"));
     emit annotationsChanged();
+    unhighlighted(was, uid);
 }
 
 void MobileApp::goToAnnotation(int id)

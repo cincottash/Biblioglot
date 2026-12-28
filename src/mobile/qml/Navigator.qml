@@ -16,22 +16,39 @@ Drawer {
     edge: Qt.LeftEdge
     topPadding: app ? app.safeTop : 0
     bottomPadding: app ? app.safeBottom : 0
-    width: Math.min(360, (parent ? parent.width : 400) * 0.88)
+    // As wide as the screen: the panel, and beside it a strip that closes it. A touch there closes it at once, also one
+    // that slips a little: Qt took that for a drag of the drawer and left it open, and the next swipe turned the page (the
+    // owner's report, 2026-12-28: "I cannot close it without accidentally swiping the page").
+    readonly property real panelWidth: Math.min(360, (parent ? parent.width : 400) * 0.88)
+    width: parent ? parent.width : 400
     height: parent ? parent.height : 800
-    background: Rectangle { color: nav.theme.surface }
+    background: Item { Rectangle { width: nav.panelWidth; height: parent.height; color: nav.theme.surface } }
+    MouseArea {
+        objectName: "navigatorBeside"
+        anchors.right: parent.right
+        width: parent.width - nav.panelWidth
+        height: parent.height
+        preventStealing: true
+        onPressed: nav.close()
+    }
     // Dragged to the left, it closes: the bar on that edge says it can be dragged.
     GrabBar {
         objectName: "navigatorBar"
         vertical: true
         tone: nav.theme.muted
         z: 5
-        anchors.right: parent.right
+        anchors.right: panel.right
         anchors.rightMargin: 5
         anchors.verticalCenter: parent.verticalCenter
     }
 
     ColumnLayout {
-        anchors.fill: parent
+        id: panel
+        width: nav.panelWidth
+        height: parent.height
+        spacing: 0
+        RowLayout {
+        Layout.fillWidth: true
         spacing: 0
         TabBar {
             id: tabs
@@ -61,6 +78,15 @@ Drawer {
                     }
                 }
             }
+        }
+        IconButton {
+            objectName: "navigatorClose"
+            theme: nav.theme
+            iconName: "close"
+            iconColor: nav.theme.muted
+            text: qsTr("Close")
+            onClicked: nav.close()
+        }
         }
         Rectangle { Layout.fillWidth: true; height: 1; color: nav.theme.line }
 

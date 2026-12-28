@@ -6,11 +6,13 @@
 //
 // Its folder (in the app data folder): the program (freereader-translator[.exe]), and one folder per language
 // pair ("es-en", from the program's own download; "en-es", a model downloaded with the English pack for Spanish
-// readers) with model.*.intgemm.alphas.bin, lex.*.bin, vocab.*.spm and nonbreaking_prefix.<lang>.
+// readers, or from Translate) with model.*.intgemm.alphas.bin, lex.*.bin, vocab.*.spm and nonbreaking_prefix.<lang>.
 #pragma once
 
+#include "DictionaryDownload.h"
 #include "Translation.h"
 
+#include <QHash>
 #include <QString>
 #include <QStringList>
 
@@ -40,9 +42,29 @@ public:
     // The settings file Bergamot reads for a language pair (written next to the model). Empty when not installed.
     QString configFor(const QString& from, const QString& to = QStringLiteral("en")) const;
 
+    // The translator's own folder in the app data folder ("…/translator"), the only one the app ever replaces or
+    // removes as a whole; empty when the path isn't one (then nothing is written or removed).
+    QString ownFolder() const;
+    // One more model ("en-es"): downloaded, checked and put beside the others. One at a time, whoever asked for it
+    // (Settings' packs, or Translate); modelFinished tells them all.
+    DictionaryDownload::Source modelSource(const QString& pair) const;   // size 0: none is published for this pair
+    void setModelSource(const QString& pair, const DictionaryDownload::Source& s) { m_modelSources.insert(pair, s); }   // tests
+    bool downloadModel(const QString& pair);     // false: nothing to download, or another one is on its way
+    void cancelModelDownload();
+    QString downloadingModel() const { return m_modelPair; }   // the pair on its way, or empty
+
+signals:
+    void modelProgress(const QString& pair, qint64 received, qint64 total);
+    void modelFinished(const QString& pair, const QString& error);   // error empty: installed
+
 private:
+    QString installModel(const QString& pair, const QString& unpacked);
+
     QString m_folder;
     bool m_enabled = true;
+    DictionaryDownload* m_modelDownload = nullptr;
+    QString m_modelPair;
+    QHash<QString, DictionaryDownload::Source> m_modelSources;
 };
 
 }  // namespace core

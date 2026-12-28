@@ -60,6 +60,63 @@ QStringList OfflineTranslator::pairs() const
 
 bool OfflineTranslator::isInstalled() const { return hasProgram() && !pairs().isEmpty(); }
 
+QString OfflineTranslator::ownFolder() const
+{
+    const QString f = QDir::cleanPath(m_folder);
+    return QFileInfo(f).fileName() == QLatin1String("translator") && QFileInfo(f).isAbsolute() ? f : QString();
+}
+
+DictionaryDownload::Source OfflineTranslator::modelSource(const QString& pair) const
+{
+    return m_modelSources.value(pair, DictionaryDownload::translatorModel(pair));
+}
+
+bool OfflineTranslator::downloadModel(const QString& pair)
+{
+    const QString folder = ownFolder();
+    const DictionaryDownload::Source source = modelSource(pair);
+    if (folder.isEmpty() || !m_modelPair.isEmpty() || source.size <= 0) return false;
+    if (!m_modelDownload) {
+        m_modelDownload = new DictionaryDownload(this);
+        connect(m_modelDownload, &DictionaryDownload::progress, this, [this](qint64 got, qint64 total) { emit modelProgress(m_modelPair, got, total); });
+        connect(m_modelDownload, &DictionaryDownload::finished, this, [this](const QString& unpacked, const QString& error) {
+            const QString pair = m_modelPair;
+            const QString why = error.isEmpty() ? installModel(pair, unpacked) : error;
+            QDir(unpacked).removeRecursively();
+            m_modelPair.clear();
+            emit modelFinished(pair, why);
+        });
+    }
+    // Unpacked beside the translator's folder, then its pair folder moved in.
+    const QString temp = folder + QStringLiteral(".model.download");
+    QDir(temp).removeRecursively();
+    m_modelPair = pair;
+    m_modelDownload->start(source, temp);
+    return !m_modelPair.isEmpty();   // over already: it couldn't start (no room for it), and modelFinished said so
+}
+
+void OfflineTranslator::cancelModelDownload()
+{
+    if (m_modelDownload) m_modelDownload->cancel();
+}
+
+QString OfflineTranslator::installModel(const QString& pair, const QString& unpacked)
+{
+    const QString folder = ownFolder();
+    // The app data folder was changed meanwhile: not put into another one.
+    if (folder.isEmpty() || unpacked != folder + QStringLiteral(".model.download")) return tr("The translation model wasn't installed.");
+    const QStringList two = pair.split(QLatin1Char('-'));
+    OfflineTranslator check;
+    check.setFolder(unpacked);
+    if (two.size() != 2 || !check.hasPair(two[0], two[1]))
+        return tr("The download doesn't contain the translation model, so it wasn't installed.");
+    QDir().mkpath(folder);
+    QDir(QDir(folder).filePath(pair)).removeRecursively();
+    if (!QDir().rename(QDir(unpacked).filePath(pair), QDir(folder).filePath(pair)))
+        return tr("The translation model couldn't be put in the app data folder.");
+    return {};
+}
+
 namespace {
 // The pair a request asks for: the book's language (Spanish when not known, for an English reader; English for a
 // Spanish one) into the reader's.

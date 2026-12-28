@@ -7,6 +7,7 @@
 #include "app/Theme.h"
 #include "core/layout/PageRenderer.h"
 #include "core/services/BookSearch.h"
+#include "core/services/WordLog.h"
 #include "core/practice/Session.h"
 #include "core/position/Position.h"
 #include "core/translate/ContextMeanings.h"
@@ -142,6 +143,7 @@ class MobileApp : public QObject {
     // mismatches [lines], result} (empty when closed).
     Q_PROPERTY(QVariantMap highlightImport READ highlightImport NOTIFY highlightImportChanged)
     Q_PROPERTY(QString message READ message NOTIFY messageChanged)
+    Q_PROPERTY(bool messageUndo READ messageUndo NOTIFY messageChanged)   // the message has an Undo button
     Q_PROPERTY(bool busy READ isBusy NOTIFY busyChanged)
     Q_PROPERTY(bool reading READ isReading NOTIFY readingChanged)
     Q_PROPERTY(QString bookTitle READ bookTitle NOTIFY readingChanged)
@@ -241,6 +243,7 @@ public:
     QAbstractItemModel* books() const;
     int bookCount() const;
     QString message() const { return m_message; }
+    bool messageUndo() const { return !m_unhighlighted.word.isEmpty(); }
     bool isBusy() const { return m_busy; }
     bool isReading() const { return m_bookId > 0; }
     QString bookTitle() const { return m_title; }
@@ -430,14 +433,15 @@ public:
 
     // Looks up the page's selection (a word, a phrase or a sentence); the answer arrives in `lookup`.
     Q_INVOKABLE void lookUp(QObject* page);   // a BookPage
-    // Ask Gemini: the last lookup again, asked of Gemini alone (offered as `askGemini` in the lookup when another
-    // engine answered, or none did, while Gemini is kept for Explain This Sentence). Once Gemini answered, the lookup
-    // has `geminiButton`: "original" (Show Original) or "gemini" (Show Gemini), and askGemini() turns between the two
-    // answers without asking again.
-    Q_INVOKABLE void askGemini();
-    // Stop while asking (the owner's request, 2026-12-16): after Ask Gemini, the first answer again with `notice`;
+    // Translate With (the owner's request, 2026-12-28, as on the desktop): the last lookup asked of this engine alone, or
+    // its answer again when it has answered. The lookup and the Dictionary card have the engines to choose from as
+    // `engines`: {key, provider, label, current}. A word's answer has its whole entry as `entry`: the sides of a card.
+    Q_INVOKABLE void askEngine(const QString& provider);
+    // A word of a lookup's entry: its Dictionary card, over the lookup. False, and a message, when no dictionary has it.
+    Q_INVOKABLE bool lookUpInEntry(const QString& word, const QString& language);
+    // Stop while asking (the owner's request, 2026-12-16): after Translate With, the answer before again with `notice`;
     // else the lookup empties (the sheet closes). A lookup that didn't come back has `failed`, `failTitle` and
-    // `canGoBack`: Retry asks again, Go Back shows the first answer. cancelLookup: the sheet closed while asking.
+    // `canGoBack`: Retry asks again, Go Back shows the answer before. cancelLookup: the sheet closed while asking.
     Q_INVOKABLE void stopLookup();
     Q_INVOKABLE void cancelLookup();
     Q_INVOKABLE void retryLookup();
@@ -536,7 +540,10 @@ public:
     Q_INVOKABLE void toggleWordBookmark(QObject* page);
     Q_INVOKABLE bool wordBookmarkAt(QObject* page) const;
     std::vector<std::pair<int, int>> wordBookmarksIn(int spine) const;   // for painting
+    // A highlight taken away takes its word's entry for that place from the Word List too; Undo in the message brings
+    // both back.
     Q_INVOKABLE void removeAnnotation(int id);
+    Q_INVOKABLE bool undoHighlightRemoval();
     Q_INVOKABLE void goToAnnotation(int id);
     Q_INVOKABLE void copyText(const QString& text);
     QVariantList notebook() const;
@@ -865,6 +872,8 @@ private:
     double m_downloadProgress = -1;
 
     QString m_message;
+    core::WordLog::Unhighlighted m_unhighlighted;   // what the highlight removed last took from the Word List
+    void unhighlighted(const core::Annotation& highlight, const QString& uid);
     QMargins m_insets;
     bool m_busy = false;
     QString m_openingPath;
@@ -900,7 +909,7 @@ private:
 
     int m_lookupId = -1;
     int m_failedLookupId = 0;    // the lookup that didn't come back (Retry and Go Back stop what's left of it)
-    bool m_retryGemini = false;  // and whether it was Ask Gemini's
+    QString m_retryEngine;       // and the engine it was asked of by name
     int m_translateId = -1;
     QVariantMap m_translation;
     core::TranslationResult m_translated;
@@ -993,9 +1002,19 @@ private:
         int spine = -1, start = 0, end = 0;
         QString sentence;
     } m_asked;
-    core::TranslationRequest m_lastRequest;   // the last word or passage looked up (Ask Gemini asks it again)
-    bool m_askingGemini = false;              // the lookup running is Ask Gemini's
-    QVariantMap m_firstLookup, m_geminiLookup;   // the lookup's first answer and Gemini's (Show Original / Show Gemini)
-    void forgetGeminiAnswer();
-    bool canAskGemini(const QString& answeredBy) const;
+    core::TranslationRequest m_lastRequest;   // the last word or passage looked up (Translate With asks it again)
+    QHash<QString, QVariantMap> m_answers;    // its answers, by engine
+    QString m_shownEngine;                    // whose answer shows
+    QString m_askingEngine;                   // the engine chosen in Translate With, while it is asked
+    int m_loggedWord = 0;                     // the Word List's entry of this lookup: another engine's answer goes to the same one
+    void forgetAnswers();
+    core::TranslationRequest requestFor(const class BookPage* page);   // the page's selection as a lookup, and kept
+    QVariantList enginesToChoose(const QString& answeredBy) const;
+    QString shortEngineLabel(const QString& name) const;
+    void showAnswer(QVariantMap& m, const core::TranslationResult& r);   // a word or passage's answer into the lookup
+    QVariantList wordEntry(const core::TranslationResult& r) const;
+    QVariantMap cardSide(const core::DictionaryCard& card, const QString& title, const QString& source, const QUrl& url,
+                         bool offer, const QString& language) const;
+    QVariantMap missingSide(const QString& book, const QString& word) const;
+    QList<core::OfflineDictionary*> allDictionaries() const;
 };

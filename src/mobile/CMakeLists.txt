@@ -38,6 +38,10 @@ qt_add_qml_module(freereader_mobile
         qml/LibraryPage.qml
         qml/ReaderPage.qml
         qml/LookupSheet.qml
+        qml/WordSheet.qml
+        qml/SheetHead.qml
+        qml/EntryView.qml
+        qml/EnginePills.qml
         qml/SettingsPage.qml
         qml/Theme.qml
         qml/BarButton.qml

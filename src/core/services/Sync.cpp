@@ -1098,7 +1098,10 @@ MergeResult SyncEngine::merge(const QByteArray& file)
             if (p.exec() && p.next()) {
                 const int wordId = p.value(0).toInt();
                 const QString mine = p.value(1).toString();
-                const QString both = WordLog::combinedPlaces(mine, places);
+                // Without those whose highlight was removed since, on either device.
+                const QString both = WordLog::withoutRemovedPlaces(WordLog::combinedPlaces(mine, places), [&](const QString& place) {
+                    return tombs.value(key({QStringLiteral("place"), key({lang, k, place})}));
+                });
                 if (both != mine) {
                     p.prepare(QStringLiteral("UPDATE words SET places=? WHERE id=?"));
                     p.addBindValue(both);
@@ -1581,6 +1584,17 @@ bool restoreDeleted(Library* library, const QString& uid)
     return ok;
 }
 
+// "1,180" -> 1180 (any language's separators); 0 when it isn't a number ("xiv").
+static int pageNumberOf(const QString& label)
+{
+    QString digits;
+    for (const QChar c : label) {
+        if (c.isDigit()) digits += QChar(u'0' + c.digitValue());
+        else if (c.isLetter()) return 0;
+    }
+    return digits.toInt();
+}
+
 PlaceChoice placeToOpen(const Library* library, int bookId)
 {
     PlaceChoice c;
@@ -1687,7 +1701,11 @@ PlaceChoice placeToOpen(const Library* library, int bookId)
     if (hasMarked && (!readHere || bestRead.position < marked.position)) {
         bestIsOwn = false;
         // (When it is on the same screen as the place, the book opens on that screen either way.)
-        if (hasRead && !hasFurthest) marked.pageCount = ownRead.pageCount;
+        // Its percentage isn't kept with it: worked out from its page, for the home screen (inside the page's own share of
+        // the book, never less than the place read before it, and never enough to call the book finished).
+        marked.pageCount = !bestRead.pageCount.isEmpty() ? bestRead.pageCount : jump.pageCount;
+        const int page = pageNumberOf(marked.pageLabel), pages = pageNumberOf(marked.pageCount);
+        marked.progress = page > 0 && page <= pages ? qBound(bestRead.progress, (page - 0.5) / pages, qMax(bestRead.progress, 0.994)) : bestRead.progress;
         bestRead = marked;
         furthestDevice.clear();
         hasFurthest = false;

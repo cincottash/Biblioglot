@@ -25,6 +25,7 @@ class ImageViewer;
 class QMenu;
 class QNetworkAccessManager;
 class QStackedWidget;
+class QToolButton;
 class ReaderView;
 class LibraryView;
 class PracticeView;
@@ -141,6 +142,8 @@ protected:
     void dragEnterEvent(QDragEnterEvent*) override;
     void dropEvent(QDropEvent*) override;
     void resizeEvent(QResizeEvent*) override;
+    void changeEvent(QEvent*) override;
+    void keyPressEvent(QKeyEvent*) override;   // Esc leaves full screen
 
 private:
     void buildCommands();
@@ -158,6 +161,7 @@ private:
     void changeTextSize(int delta);
     void setColumns(const QString& mode);
     void toggleFullScreen();
+    void showFullScreenState(const Theme& t);   // the menu bar, and every screen's Full Screen button
     void changeDataFolder();
     void about();
     void showTheme(const Theme& t, bool preview);
@@ -290,4 +294,5 @@ private:
     QString m_lastError;
     QTimer* m_settingsTimer;
     bool m_wasMaximized = false;
+    QList<QToolButton*> m_fullButtons;   // one in the header of the library, Practice, Search All Books and Statistics
 };

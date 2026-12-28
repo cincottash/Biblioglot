@@ -2,6 +2,7 @@
 
 #include "LanguagePacks.h"
 
+#include <QHash>
 #include <QLocale>
 #include <QObject>
 
@@ -25,7 +26,90 @@ QString sentence(QString s)
     return s;
 }
 
+// The part of speech as Gemini and LM Studio give it ("noun, masculine", "verb, preterite"), in Spanish for the
+// Spanish side; empty when a word of it isn't known (never half English).
+QString spanishPartOfSpeech(const QString& english)
+{
+    static const QHash<QString, QString> words = {
+        {"noun", "sustantivo"}, {"verb", "verbo"}, {"adjective", "adjetivo"}, {"adverb", "adverbio"}, {"pronoun", "pronombre"},
+        {"preposition", "preposición"}, {"conjunction", "conjunción"}, {"interjection", "interjección"}, {"article", "artículo"},
+        {"determiner", "determinante"}, {"numeral", "numeral"}, {"masculine", "masculino"}, {"feminine", "femenino"},
+        {"neuter", "neutro"}, {"plural", "plural"}, {"singular", "singular"}, {"preterite", "pretérito"}, {"imperfect", "imperfecto"},
+        {"present", "presente"}, {"future", "futuro"}, {"conditional", "condicional"}, {"subjunctive", "subjuntivo"},
+        {"indicative", "indicativo"}, {"imperative", "imperativo"}, {"infinitive", "infinitivo"}, {"participle", "participio"},
+        {"gerund", "gerundio"}, {"past", "pasado"}, {"reflexive", "reflexivo"}, {"transitive", "transitivo"},
+        {"intransitive", "intransitivo"}, {"pronominal", "pronominal"}, {"diminutive", "diminutivo"}, {"augmentative", "aumentativo"},
+        {"proper", "propio"}, {"phrase", "locución"}, {"idiom", "modismo"}, {"expression", "expresión"}, {"first", "primera"},
+        {"second", "segunda"}, {"third", "tercera"}, {"person", "persona"}, {"tense", "tiempo"}, {"form", "forma"},
+        {"perfect", "perfecto"}, {"pluperfect", "pluscuamperfecto"}, {"simple", "simple"}, {"and", "y"}, {"or", "o"}};
+    const QString rest = english.toLower();
+    QString result;
+    int i = 0;
+    while (i < rest.size()) {
+        if (rest[i].isLetter() || rest[i] == QLatin1Char('-')) {
+            int j = i;
+            while (j < rest.size() && (rest[j].isLetter() || rest[j] == QLatin1Char('-'))) ++j;
+            const auto it = words.constFind(rest.mid(i, j - i));
+            if (it == words.constEnd()) return {};
+            result += it.value();
+            i = j;
+        } else {
+            result += rest[i];
+            ++i;
+        }
+    }
+    return result.trimmed();
+}
+
 }  // namespace
+
+DictionaryCard cardFromResult(const TranslationResult& r, bool bookSide, const QString& bookLanguage)
+{
+    DictionaryCard c;
+    c.text = r.text.trimmed();
+    DictionaryHeadword w;
+    w.word = r.lemma.isEmpty() ? c.text : r.lemma;
+    if (!r.lemma.isEmpty()) w.formOf = c.text;   // "a form of “tener”."
+    DictionaryEntry e;
+    if (bookSide) {
+        if (r.definition.trimmed().isEmpty()) return {};
+        // The part of speech comes in the reader's language: put into Spanish for a Spanish book, else left out.
+        e.partOfSpeech = bookLanguage == QLatin1String("es") ? spanishPartOfSpeech(r.partOfSpeech) : QString();
+        if (!r.lemma.isEmpty()) {
+            w.formOf.clear();   // the form's name in the book's language isn't known: the headword alone
+            if (bookLanguage == QLatin1String("es") || bookLanguage == QLatin1String("en")) {
+                w.formOf = c.text;
+                w.formNote = bookLanguage == QLatin1String("es") ? QStringLiteral("forma de %1").arg(r.lemma)
+                                                                 : QStringLiteral("a form of %1").arg(r.lemma);
+            }
+        }
+        e.senses << DictionarySense{r.definition.trimmed(), {}, {}};
+    } else {
+        if (r.translation.trimmed().isEmpty()) return {};
+        e.partOfSpeech = r.partOfSpeech;
+        e.senses << DictionarySense{r.translation.trimmed(), {}, {}};
+        for (const QString& a : r.alternatives) e.senses << DictionarySense{a, {}, {}};
+    }
+    w.entries << e;
+    c.headwords << w;
+    return c;
+}
+
+QString bookDictionaryTitle(const QString& book)
+{
+    if (book == QLatin1String("es")) return QStringLiteral("Diccionario de español");
+    if (book == QLatin1String("en")) return QStringLiteral("English Dictionary");
+    return QObject::tr("%1 Dictionary").arg(languages::displayName(book));
+}
+
+QUrl wiktionaryEntry(const DictionaryCard& card, const QString& edition, const QString& book)
+{
+    if (card.isEmpty()) return {};
+    QUrl u(QStringLiteral("https://%1.wiktionary.org/wiki/").arg(edition) +
+           QString(card.headwords.first().word).replace(QLatin1Char(' '), QLatin1Char('_')));
+    if (edition != book) u.setFragment(QLocale::languageToString(QLocale(book).language()));
+    return u;
+}
 
 QString dictionaryCardHtml(const DictionaryCard& card, const QColor& fg, const QColor& mutedColor, const QColor& line)
 {

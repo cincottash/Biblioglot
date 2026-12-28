@@ -41,8 +41,10 @@ Page {
             qsTr("The translation sheet and the Dictionary card: drag the top strip to any height (it's kept), flick it down to close it, and double-tap it to fit the answer again. The arrow at its right, or a flick up, makes this sheet full height; at full height the arrow closes it."),
             qsTr("Dictionary: the word's card from the offline dictionaries (Flip for the other language). Translate: the meaning in this sentence. Explain: the whole sentence, with notes on its grammar and idioms."),
             qsTr("Listen reads the words aloud; the speaker on a card says the word."),
-            qsTr("Highlight in a color, add a note, or bookmark the word. Everything is in the Notebook (Contents and Notebook > Notebook).") ] },
+            qsTr("Highlight in a color, add a note, or bookmark the word. Everything is in the Notebook (Contents and Notebook > Notebook)."),
+            qsTr("Removing a highlight takes that place out of the Word List too; Undo brings both back.") ] },
         { title: qsTr("Translation"), lines: [
+            qsTr("A single word starts with the offline dictionary's entry. Translate With, under an answer, asks another engine."),
             qsTr("Gemini (Google, online) answers in context; add a free key in Settings. The offline dictionaries work without the internet. Your Word List is asked last."),
             qsTr("At Gemini's daily limit (the free plan's), a lookup that would ask Gemini asks first: Ask Gemini Anyway, or go on with the next engine. The question says when the limit renews."),
             qsTr("In Settings: use Gemini only for Explain This Sentence, how long to wait for it, and Keep This Book Offline."),

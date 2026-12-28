@@ -30,7 +30,7 @@ ColumnLayout {
         id: voSpeed
         objectName: voice.prefix + "Speed"
         Layout.fillWidth: true
-        from: -100; to: 100; stepSize: 10
+        from: -100; to: 100; stepSize: 1
         value: voice.app ? (voice.app.options.speechRate || 0) : 0
         onMoved: voice.app.setOption("speechRate", Math.round(value))
     }

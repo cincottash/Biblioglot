@@ -30,6 +30,16 @@ enum class DictionaryKind { Any, Definitions, Translating };
 FoundCard findDictionaryCard(const QList<OfflineDictionary*>& dictionaries, const QString& text, const QString& language,
                              DictionaryKind kind = DictionaryKind::Any);
 
+// A card made from an engine's answer when it gave none itself: its meanings (bookSide: its definition in the book's
+// language). Empty when the answer has neither.
+DictionaryCard cardFromResult(const TranslationResult& r, bool bookSide, const QString& bookLanguage);
+
+// The name on the card's side in the book's language, written in that language (the side is all in it).
+QString bookDictionaryTitle(const QString& book);
+
+// The word's entry on Wiktionary: the `edition` in the reader's language, at the book language's section.
+QUrl wiktionaryEntry(const DictionaryCard& card, const QString& edition, const QString& book);
+
 QString dictionaryCardHtml(const DictionaryCard& card, const QColor& fg, const QColor& muted, const QColor& line);
 
 }  // namespace core

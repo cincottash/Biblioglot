@@ -26,6 +26,9 @@ public:
     void setTheme(const Theme& t);
     // Fill the width given (beside the book) or take only what the names need (the whole window).
     void setStretched(bool on);
+    // The width it takes when there is room (it can be narrower, down to its names).
+    void setUsualWidth(int px);
+    QSize sizeHint() const override;
 
 signals:
     void currentChanged(int index);
@@ -44,5 +47,6 @@ private:
     QPropertyAnimation* m_slide;
     QList<QPushButton*> m_tabs;
     QList<QByteArray> m_icons;
+    int m_usualWidth = 0;
     Theme m_theme = Theme::midnight();
 };

@@ -17,6 +17,7 @@ struct HighlightChange {
     bool recolored = false;   // an existing highlight changed color
     int from = 0, to = 0;     // the new highlight's range (whole words, merged)
     QString text;             // its text
+    QString uid;              // the one taken away: Undo brings it back by it (sync::restoreDeleted)
 };
 
 // A highlight as vocabulary for the Word List: its text without punctuation around it, when it is a word or a short

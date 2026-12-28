@@ -68,8 +68,13 @@ public:
     int selectionStart() const { return m_selStart; }
     int selectionEnd() const { return m_selEnd; }
 
+    // While a panel takes part of the page's width (a word's entry, on a phone held sideways), the narrower page shows
+    // the selected words, not only the screen's beginning; let go, the page is where it was. The reading position
+    // doesn't move meanwhile.
+    Q_INVOKABLE void keepSelectionInView(bool on);
+
     void setPosition(const core::Position& p);
-    core::Position position() const { return m_anchor; }
+    core::Position position() const { return m_kept ? m_home : m_anchor; }
     core::Position screenStart() const;   // the start of the first page showing (position() can be on the second)
     core::Position screenEnd() const;     // the end of the last page showing
     int columns() const { return m_geo.columns; }
@@ -132,6 +137,8 @@ private:
 
     MobileApp* m_app = nullptr;
     core::Position m_anchor;
+    core::Position m_home;   // the reading position, while the page shows the selection (keepSelectionInView)
+    bool m_kept = false;
     std::shared_ptr<const layout::ChapterLayout> m_shown;
     QImage m_image;
     QTimer m_blink;

@@ -639,7 +639,7 @@ QWidget* PracticeView::buildStart()
         auto* s = new SegmentedTabs;
         for (const auto& [text, id] : tabs) s->addTab("", text, id);
         s->setStretched(true);
-        s->setMinimumWidth(240);
+        s->setUsualWidth(240);   // narrower in a narrow panel beside the book, down to its names
         s->setMaximumWidth(340);
         return s;
     };
@@ -3107,9 +3107,16 @@ void PracticeView::setCompact(bool on)
     // Beside the book the panel is narrow: Start Practice under the title, not beside it.
     m_startHead->setDirection(on ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
     for (QGridLayout* g : std::as_const(m_startGrids)) g->setColumnMinimumWidth(0, on ? 0 : 124);
+    if (QLayout* l = m_startCol->layout()) l->setContentsMargins(on ? 12 : 16, 24, on ? 12 : 16, 24);
     m_cardFrame->setMinimumWidth(on ? 0 : 360);
     placeCardButtons(on);
     applyListColumns();
+}
+
+int PracticeView::narrowest() const
+{
+    const auto* start = static_cast<const QScrollArea*>(m_pages->widget(StartPage));
+    return start->widget()->minimumSizeHint().width() + start->verticalScrollBar()->sizeHint().width();
 }
 
 void PracticeView::placeCardButtons(bool compact)

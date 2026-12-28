@@ -82,8 +82,11 @@ Each section below has a short summary; click **More…** under it for the detai
   meanings, the one in that sentence first, and its dictionary form ("tenía": a form of tener). **Flip to Spanish**
   turns it over to the Spanish definitions. A passage shows its translation, with **Copy**. **Hear Pronunciation**
   and **Highlight** are at the top right: Highlight highlights the word in the color you used last without another
-  right-click (again: Remove Highlight). The same menu has Dictionary, Copy, Search the Web and Search Wikipedia;
-  Translate is always first. The whole sentence translated is **Explain This Sentence**'s job (below).
+  right-click (again: Remove Highlight, which also takes that place out of the Word List; the word itself goes with
+  its last place, and **Undo** brings both back). The same menu has Dictionary, Copy, Search the Web and Search
+  Wikipedia; Translate is always first. The whole sentence translated is **Explain This Sentence**'s job (below).
+- **Translate With**, under an answer, has a button for each engine that can answer (**Dictionary**, **Gemini**, **LM
+  Studio**, **Offline**): click one for its answer, and another to go back.
 - **Dictionary** (right-click a word) opens the word's whole entry, laid out like a printed dictionary: its forms
   and origin, each part of speech, numbered senses with their labels (colloquial, Mexico…) and examples. A verb
   form opens its verb ("dijo" → decir). **Full Definition** opens the entry on Wiktionary; **Translate** switches to
@@ -107,12 +110,12 @@ Each section below has a short summary; click **More…** under it for the detai
   now: the command is there and says so. It will show your language for every paragraph on the page in a panel
   beside it, a page at a time.
 - Prefer the pop-up as soon as you select? Turn on **Tools ▸ Translation ▸ Translate When Text Is Selected**.
-- **The order of the engines:** answers come from one engine at a time, in the order of **Settings ▸ Translation ▸
-  Translation Order** (on the phone, **Settings › Translation Order**): at first **Google's Gemini** (free tier, no
-  card needed), then **LM Studio** on your own computer (optional), then the **offline dictionaries** and the
-  **offline translator**. **Move Up** and **Move Down** change it: put the dictionaries first, for example, and
-  Gemini answers only the words they don't have. Last of all comes what your **Word List** already says (a meaning
-  saved for another sentence may not fit this one). The next one is asked only when the one before can't answer or
+- **The order of the engines:** a single word starts with the offline dictionary's entry, when it has the word.
+  Everything else is answered by one engine at a time, in the order of **Settings ▸ Translation ▸ Translation Order**
+  (on the phone, **Settings › Translation Order**): at first **Google's Gemini** (free tier, no card needed), then
+  **LM Studio** on your own computer (optional), then the **offline dictionaries** and the **offline translator**.
+  **Move Up** and **Move Down** change it. Last of all comes what your **Word List** already says (a meaning saved for
+  another sentence may not fit this one). The next one is asked only when the one before can't answer or
   is switched off (**Settings ▸ Translation**), or when Gemini or LM Studio takes longer than its **Wait** time there
   over a word or passage (2.5 seconds at first): its late answer doesn't replace the one showing, and is kept for
   next time.
@@ -121,10 +124,10 @@ Each section below has a short summary; click **More…** under it for the detai
   renews. A word Gemini answered before shows its kept answer without asking.
 - Every Gemini and LM Studio answer is kept, so looking up the same words again costs nothing and works offline; a
   kept answer follows the same order (Gemini's is used while Gemini is on).
-- The offline dictionaries look past an article: "el mango" finds **mango**, "las lanzas" finds **lanza** (unless
-  the dictionary has the whole phrase, as with "La Mancha").
-- **Stop, Retry, Go Back:** while Gemini is being asked, **Stop** (or Esc) ends the question; after **Ask Gemini**
-  the answer that was there before comes back. When Gemini doesn't answer in time, the box says so and offers
+- The offline dictionaries look past an article and a plural: "el mango" finds **mango**, "las lanzas" finds **lanza**
+  (unless the dictionary has the whole phrase, as with "La Mancha").
+- **Stop, Retry, Go Back:** while Gemini is being asked, **Stop** (or Esc) ends the question; an answer that was there
+  before comes back. When Gemini doesn't answer in time, the box says so and offers
   **Retry** and **Go Back**.
 - **Gemini for explanations only:** turn on **Tools ▸ Translation ▸ Use Gemini Only for Explain This Sentence**
   and Gemini answers only **Explain This Sentence**. Words, passages and the paragraphs alongside then come from
@@ -163,7 +166,7 @@ Each section below has a short summary; click **More…** under it for the detai
   internet, in a fraction of a second, when Gemini and LM Studio can't. It's
   [Bergamot](https://github.com/browsermt/bergamot-translator), the engine Firefox translates with, and Mozilla's
   models (MPL 2.0): Spanish → English comes with it, and English → Spanish (25 MB) with the English pack for Spanish
-  speakers. Its translations are plainer than Gemini's and weaker on old Spanish, so they aren't kept: Gemini's
+  speakers, or from **Translate** itself, which offers it when you translate that way. Its translations are plainer than Gemini's and weaker on old Spanish, so they aren't kept: Gemini's
   answer replaces them once online. [Release](https://github.com/cincottash/Biblioglot/releases/tag/offline-translator-1),
   [English → Spanish model](https://github.com/cincottash/Biblioglot/releases/tag/translator-en-es-1).
 - <img src=".github/readme/selection-menu.png" align="right" width="200" alt="The right-click menu of a selection, with Read Aloud">
@@ -563,7 +566,7 @@ or forward button, with Ctrl, Shift or Alt if you like (**Next Page** and **Prev
 | Start / End of Chapter | Home / End |
 | Larger Text / Smaller Text / Default Text Size (covers, in the library) | Ctrl+= / Ctrl+- / Ctrl+0, Ctrl+wheel |
 | Wider Margins / Narrower Margins | Ctrl+] / Ctrl+[, Ctrl+Shift+wheel |
-| Full Screen | F11 |
+| Full Screen (and out of it) | F11 (Esc) |
 | Copy | Ctrl+C |
 | General… (Settings) | Ctrl+, |
 | Getting Started | Shift+F1 |

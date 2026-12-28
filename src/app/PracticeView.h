@@ -89,6 +89,7 @@ public:
 
     // The practice workspace while reading.
     void setCompact(bool on);
+    int narrowest() const;   // the least width the start page fits in (it scrolls up and down only)
     bool isCompact() const { return m_compact; }
     // Compact but with room (the panel maximized over the page): the Word List's other columns and Export too.
     void setWide(bool on);

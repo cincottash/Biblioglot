@@ -39,7 +39,7 @@ VoiceOptions::VoiceOptions(Settings& settings, std::function<QList<Voice>()> voi
         grid->addWidget(l, row, 0);
         s = new QSlider(Qt::Horizontal);
         s->setRange(min, max);
-        s->setSingleStep(10);
+        s->setSingleStep(1);   // a step of 1 % (the owner's requests: the volume 2026-12-16, the speed 2026-12-28)
         s->setPageStep(10);
         s->setFocusPolicy(Qt::NoFocus);
         s->setProperty("testId", id);
@@ -52,7 +52,6 @@ VoiceOptions::VoiceOptions(Settings& settings, std::function<QList<Voice>()> voi
     };
     slider(0, tr("Speed"), -100, 100, "voSpeed", m_rate, m_rateLabel);
     slider(1, tr("Volume"), 0, 100, "voVolume", m_volume, m_volumeLabel);
-    m_volume->setSingleStep(1);   // a step of 1 % (the owner's request, 2026-12-16; it was 10)
     m_voiceLabel = new QLabel(tr("Voice"));
     m_voiceLabel->setObjectName(QStringLiteral("Muted"));
     grid->addWidget(m_voiceLabel, 2, 0);
@@ -77,7 +76,7 @@ VoiceOptions::VoiceOptions(Settings& settings, std::function<QList<Voice>()> voi
         emit changed();
     });
     connect(m_rate, &QSlider::valueChanged, this, [this](int v) {
-        const int pct = qBound(-100, int(std::lround(v / 10.0)) * 10, 100);
+        const int pct = qBound(-100, v, 100);
         if (pct == m_settings.speechRatePct) return;
         m_settings.speechRatePct = pct;
         m_rateLabel->setText(rateText(pct));

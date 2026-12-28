@@ -82,6 +82,18 @@ void SegmentedTabs::setStretched(bool on)
     setSizePolicy(on ? QSizePolicy::Expanding : QSizePolicy::Maximum, QSizePolicy::Fixed);
 }
 
+void SegmentedTabs::setUsualWidth(int px)
+{
+    m_usualWidth = px;
+    updateGeometry();
+}
+
+QSize SegmentedTabs::sizeHint() const
+{
+    const QSize names = QFrame::sizeHint();
+    return QSize(qMax(names.width(), m_usualWidth), names.height());
+}
+
 void SegmentedTabs::paintIcons()
 {
     // The chosen section's icon in the text color on the accent; the others muted, as their names.

@@ -10,6 +10,7 @@
 
 #include "core/position/Position.h"
 #include "core/services/KindleApply.h"
+#include "core/services/WordLog.h"
 #include "core/translate/Translation.h"
 
 #include <QDateTime>
@@ -103,6 +104,7 @@ public:
     void previousChapter();
     QString goToPageOrPercent(const QString& text);   // empty on success, else a message for the user
     void setFullScreenIcon(bool fullScreen);
+    bool closePopups();   // the translation, the Dictionary card or a note, when one is open (Esc with nothing selected)
 
     // Translation of the selection (the pop-up), and the right-click menu on the page.
     void setTranslator(core::TranslationService* service);
@@ -175,6 +177,11 @@ public:
     // dots), not the yellow a note gets.
     int highlightSelection(const QString& color, bool chosen = true);
     bool removeHighlightAtSelection();
+    // Any highlight taken away: its word's entry for that place goes from the Word List with it (the word itself only
+    // when that was its last place), said for a moment with Undo, which brings both back.
+    void removeAnnotation(int id);
+    bool undoHighlightRemoval();
+    QPushButton* undoChip() const { return m_undoChip; }
     int highlightAtSelection() const;              // the highlight the selection is in, 0 when none
     int addNoteToSelection(const QString& note);   // highlights it (yellow) when it isn't yet
     void setNote(int annotationId, const QString& note);
@@ -202,23 +209,26 @@ public:
 
 private:
     core::TranslationResult m_lastLookupResult;   // the last word or passage looked up (a highlight of it keeps its meaning)
-    core::TranslationRequest m_lastRequest;       // the last lookup asked (Ask Gemini asks it again)
-    GeminiButton m_geminiMode = GeminiButton::Hidden;   // the Ask Gemini button of the word card about to show
-    // The lookup's first answer and Gemini's (Ask Gemini): Show Original and Show Gemini turn between them without
-    // asking again (the owner's request, 2026-11-28).
+    core::TranslationRequest m_lastRequest;       // the last lookup asked (Translate With asks another engine the same)
+    QList<EngineChoice> m_cardEngines;            // Translate With of the word card about to show
+    // The lookup's answers, by engine: Translate With goes back to one without asking again (the owner's requests,
+    // 2026-11-28 and 2026-12-28).
     struct LookupAnswer {
         core::TranslationResult result;
         QString why;
     };
-    LookupAnswer m_firstAnswer, m_geminiAnswer;
-    bool m_askingGemini = false;      // the lookup running is Ask Gemini's
+    QHash<QString, LookupAnswer> m_answers;
+    QString m_shownEngine;            // whose answer shows
+    QString m_askingEngine;           // the engine chosen in Translate With, while it is asked (empty: a usual lookup)
     int m_failedLookupId = 0;         // the lookup that didn't come back (Retry and Go Back stop what's left of it)
-    bool m_retryGemini = false;       // and whether it was Ask Gemini's
-    void showFailedLookup(int id, const QString& why, bool timedOut, bool gemini);
-    bool m_hasGeminiAnswer = false;   // Gemini answered this lookup
-    bool m_showingGemini = false;     // and its answer is the one on screen
-    void forgetGeminiAnswer();
-    GeminiButton geminiButton(const QString& answeredBy) const;
+    QString m_retryEngine;            // and the engine it was asked of by name
+    int m_loggedWord = 0;             // the Word List's entry of this lookup: another engine's answer goes to the same one
+    void showFailedLookup(int id, const QString& why, bool timedOut, const QString& engine);
+    void forgetAnswers();
+    core::TranslationRequest requestForSelection();
+    QList<EngineChoice> engineChoices(const QString& answeredBy) const;
+    static QString engineLabel(const QString& provider);
+    void askAgain(const core::TranslationRequest& r);   // the pop-up waiting, and the question on its way
     void showLookupAnswer(const core::TranslationResult& r, const QString& why);
     void offerToRemoveEarlierBookmarks(int newId);
     std::function<BookmarkChoice(int)> m_bookmarkAnswerForTests;
@@ -287,17 +297,15 @@ public:
     void explainSelection();
     // Use Gemini Only for Explain This Sentence is on (and Gemini is): other lookups don't go to Gemini.
     bool geminiForExplainOnly() const;
-    // Ask Gemini (the pop-ups' button): the last word or passage looked up, asked of Gemini alone. Offered when
-    // another engine answered (or none did) while Gemini is kept for explanations, and Gemini can be asked now.
-    // Once Gemini answered, the same button turns between the first answer and Gemini's (Show Original, Show Gemini).
-    void askGemini();
-    // Stop while a question is on its way (the owner's request, 2026-12-16): it ends; after Ask Gemini, the answer from
-    // before shows again, saying so. A question that didn't come back (Gemini's, or any lookup past its time):
-    // Retry, or Go Back to the answer before it.
+    // Translate With (the pop-ups' buttons): the last word or passage looked up, asked of this engine alone, or its
+    // answer again when it has answered. Gemini too, also while it is kept for explanations.
+    void askEngine(const QString& provider);
+    // Stop while a question is on its way (the owner's request, 2026-12-16): it ends; after Translate With, the answer
+    // from before shows again, saying so. A question that didn't come back (a chosen engine's, or any lookup past its
+    // time): Retry, or Go Back to the answer before it.
     void stopLookup();
     void retryLookup();
     void backToFirstAnswer(const QString& notice);
-    bool canAskGemini(const QString& answeredBy) const;
     QMenu* buildSelectionMenu();          // the menu for the current selection (the caller shows or deletes it)
     void searchWeb(bool wikipedia);
     QString lastOpenedUrl() const { return m_lastUrl; }   // tests: the browser is never opened when not interactive
@@ -391,6 +399,7 @@ private:
     static constexpr int kPanelLeast = 220;
     int otherPanelsWidth(const QWidget* except) const;
     int clampPanelWidth(QWidget* panel, int wanted) const;
+    int practiceRoom(int wanted) const;   // the practice panel's width that fits beside the page now
     void addPanelEdge(QWidget* panel, int Settings::*kept, bool onLeft, const char* testId);
     void resetPanelWidth(QWidget* panel, int Settings::*kept);
     void onBilingualTranslated(int id, const core::TranslationResult& r, const QString& why);
@@ -435,6 +444,10 @@ private:
     QPushButton* m_lockChip = nullptr;
     QToolButton* m_lockButton = nullptr;
     QTimer m_lockChipTimer;
+    QPushButton* m_undoChip = nullptr;
+    QTimer m_undoChipTimer;
+    core::WordLog::Unhighlighted m_unhighlighted;   // what the highlight removed last took from the Word List
+    void unhighlighted(const core::Annotation& highlight, const QString& uid);
     class QGraphicsOpacityEffect* m_syncChipOpacity = nullptr;
     class QPropertyAnimation* m_syncChipFade = nullptr;
     QString m_syncOffered;   // the place offered last (its page), not offered again

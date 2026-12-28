@@ -1,5 +1,7 @@
 #include "Translation.h"
 
+#include "core/practice/Answer.h"
+
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QJsonArray>
@@ -8,7 +10,9 @@ namespace core {
 
 bool TranslationRequest::isWord() const
 {
-    const QString t = text.trimmed();
+    // Its article doesn't count: "los tobillos" is the word "tobillos", as in the Word List (the owner's request,
+    // 2026-12-28).
+    const QString t = practice::withoutArticle(text, from);
     if (t.isEmpty() || t.size() > 40) return false;
     for (const QChar c : t)
         if (c.isSpace()) return false;

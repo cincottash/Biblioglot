@@ -35,7 +35,7 @@ struct TranslationRequest {
     // Asked of an engine at its daily limit all the same (the owner's answer to TranslationService::limitQuestion).
     bool overLimit = false;
 
-    bool isWord() const;     // one word (no spaces), so a dictionary entry fits
+    bool isWord() const;     // one word (its article aside), so a dictionary entry fits
     QString cacheKey() const;
 };
 

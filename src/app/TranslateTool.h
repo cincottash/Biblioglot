@@ -22,6 +22,7 @@ class QToolButton;
 struct Settings;
 
 namespace core {
+class OfflineTranslator;
 class TranslationService;
 class WordLog;
 }
@@ -31,6 +32,8 @@ class TranslateTool : public QWidget {
 public:
     explicit TranslateTool(Settings& settings, QWidget* parent = nullptr);
     void setTranslator(core::TranslationService* service);
+    // The offline translator, to say when it has no model for these two languages yet, and to download it.
+    void setOfflineTranslator(core::OfflineTranslator* offline);
     void setWordLog(core::WordLog* log) { m_log = log; }
     void setTheme(const Theme& t);
     void setCompact(bool on);   // beside the book: one box above the other; the whole window: side by side
@@ -66,10 +69,14 @@ private:
     void showResult(const core::TranslationResult& r, const QString& why);
     void updateButtons();
     bool canAskGemini() const;
+    // The model the offline translator needs for these languages ("en-es"); empty when it has it, or isn't set up.
+    QString missingModel() const;
+    void showModelOffer();   // the button under "No translation.": download it, or cancel the download
     QString code(const QComboBox* box) const;
 
     Settings& m_settings;
     core::TranslationService* m_translator = nullptr;
+    core::OfflineTranslator* m_offline = nullptr;
     core::WordLog* m_log = nullptr;
     Theme m_theme = Theme::midnight();
     int m_lookupId = 0;
@@ -89,6 +96,7 @@ private:
     QToolButton* m_hearIn;
     QLabel* m_output;
     QLabel* m_details;
+    QPushButton* m_getModel;
     QLabel* m_source;
     QToolButton* m_hearOut;
     QPushButton* m_copy;

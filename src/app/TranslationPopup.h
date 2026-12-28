@@ -59,11 +59,8 @@ public:
     // color used last, without the right-click menu; Remove Highlight once they are. Hidden when `available` is off
     // (no book's words: an explanation).
     void setHighlight(bool available, bool highlighted, const QColor& color);
-    // Ask Gemini, beside Highlight: the answer came from another engine while Gemini is kept for Explain This Sentence
-    // (the owner's request, 2026-11-28). Set after showing an answer (or why there is none); hidden by the next lookup.
-    void setAskGemini(bool on) { setGeminiButton(on ? GeminiButton::Ask : GeminiButton::Hidden); }
-    // The same button after Gemini answered: Show Original / Show Gemini (`original`: who gave the first answer).
-    void setGeminiButton(GeminiButton mode, const QString& original = QString());
+    // Translate With (EngineRow). Set after showing an answer (or why there is none); hidden by the next lookup.
+    void setEngines(const QList<EngineChoice>& engines);
     // The size dragged at its edges or corner (the owner's request, 2026-12-10: "I want to be able to resize the
     // translation box"): the width it takes, and the height it takes at most (a shorter answer: shorter; a longer one
     // scrolls). Empty: fitted to the answer, as before. Kept for every later lookup (the reader saves it).
@@ -74,7 +71,7 @@ public:
 signals:
     void sizeChosen(const QSize& size);   // dragged to this size; empty: the automatic size again (a double-click)
     void settingsRequested();
-    void askGeminiRequested();
+    void engineRequested(const QString& provider);   // a button of Translate With
     void stopRequested();            // Stop while a question is on its way
     void retryRequested();           // Retry after a question that didn't come back
     void goBackRequested();          // Go Back to the answer before it
@@ -137,7 +134,7 @@ private:
     QPushButton* m_highlight;
     bool m_canHighlight = false;
     QPushButton* m_settings;
-    QPushButton* m_askGemini;
+    EngineRow* m_engines;
     QPushButton* m_stop = nullptr;     // beside "Asking …" while a question is on its way
     QPushButton* m_retry = nullptr;    // after a question that didn't come back
     QPushButton* m_goBack = nullptr;

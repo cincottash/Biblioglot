@@ -88,6 +88,7 @@ HighlightChange highlightRange(Annotations& notes, BookEngine& engine, int bookI
             change.to = a.end;
             change.text = a.text;
             if (a.color == color && a.note.trimmed().isEmpty()) {
+                change.uid = notes.uid(a.id);
                 notes.remove(a.id);
                 change.removed = true;
                 return change;

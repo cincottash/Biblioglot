@@ -155,12 +155,14 @@ Statistics computeStatistics(Library* library, const QDate& today, int dayCount)
         }
     }
 
-    // Books: titles, progress, finished.
+    // Books: titles, progress (the place each opens at, as the library shows it), finished.
+    QHash<int, double> places;
+    for (const LibraryBook& b : library->books(true)) places.insert(b.id, b.progress);
     if (q.exec(QStringLiteral("SELECT b.id, b.title, b.author, b.finished, COALESCE(p.progress, 0) FROM books b LEFT JOIN positions p ON p.book_id=b.id"))) {
         while (q.next()) {
             const int id = q.value(0).toInt();
             const bool finished = q.value(3).toInt() != 0;
-            const double progress = q.value(4).toDouble();
+            const double progress = places.value(id, q.value(4).toDouble());
             if (finished) ++s.booksFinished;
             else if (progress > 0.0) ++s.booksReading;
             if (!books.contains(id)) continue;

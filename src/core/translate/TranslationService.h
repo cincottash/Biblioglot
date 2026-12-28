@@ -68,6 +68,9 @@ public:
     // An engine (by name) that a lookup naming it (TranslationRequest::onlyProvider) would ask now: set up, and not
     // held back by Keep This Book Offline.
     bool canAsk(const QString& provider) const;
+    // The engines that could translate this now, by name, for the buttons under an answer: the dictionary only when it
+    // has the word, the offline translator only for languages it has; never the Word List (its own words).
+    QStringList enginesFor(const TranslationRequest& request) const;
     // The engines set up now, by name, in their order (each name once).
     QStringList engines() const;
     // The offline dictionary's answer for a word or short phrase, at once and without any lookup online; empty
@@ -137,6 +140,10 @@ private:
     std::vector<OfflineDictionary*> m_instant;
     bool cacheFits(const QString& provider, const TranslationRequest& request) const;   // see translate()
     std::vector<TranslationProvider*> m_providers;
+    // The engines in the order this lookup asks them: as chosen (Translation Order), but for a single word the offline
+    // dictionary first when it has it, whatever the order (the owner's request, 2026-12-28: "for single words it should
+    // default to the dic").
+    std::vector<TranslationProvider*> orderFor(const TranslationRequest& request) const;
     bool m_offlineOnly = false;
     int m_nextId = 1;
     QHash<QString, QString> m_status;

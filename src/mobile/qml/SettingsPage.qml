@@ -295,7 +295,7 @@ Page {
             // The order the engines are asked in: the first that answers is shown (the owner's request, 2026-12-06).
             Section { text: qsTr("TRANSLATION ORDER") }
             Card {
-                Note { text: qsTr("A word or passage goes to the first engine; when it has no answer, or doesn't answer in time, the next one is asked. The Word List always comes last.") }
+                Note { text: qsTr("A single word starts with the offline dictionary. Everything else goes to the first engine; when it has no answer, or doesn't answer in time, the next one is asked. The Word List always comes last.") }
                 Repeater {
                     id: orderRows
                     objectName: "translationOrder"
@@ -562,7 +562,7 @@ Page {
                     id: speedSlider
                     objectName: "optSpeechRate"
                     Layout.fillWidth: true
-                    from: -100; to: 100; stepSize: 10
+                    from: -100; to: 100; stepSize: 1
                     value: settings.app.options.speechRate || 0
                     onMoved: settings.app.setOption("speechRate", Math.round(value))
                 }

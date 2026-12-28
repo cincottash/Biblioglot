@@ -48,15 +48,8 @@ public:
     void showSides(const Side& front, const Side& back, const QRect& anchor);
     // A lookup's card (the translation of a word): no Translate link, since it is the translation. Set before showing.
     void setTranslateLink(bool on) { m_translateLink = on; }
-    // Ask Gemini: a lookup's card answered by another engine while Gemini is kept for Explain This Sentence (the
-    // owner's request, 2026-11-28). Set before showing.
-    void setAskGemini(bool on) { setGeminiButton(on ? GeminiButton::Ask : GeminiButton::Hidden); }
-    // Ask Gemini, or after Gemini answered Show Original / Show Gemini (`original`: who gave the first answer).
-    void setGeminiButton(GeminiButton mode, const QString& original = QString())
-    {
-        m_geminiMode = mode;
-        m_geminiOriginal = original;
-    }
+    // Translate With (EngineRow). Set before showing.
+    void setEngines(const QList<EngineChoice>& engines) { m_engineChoices = engines; }
     // Hear Pronunciation: the word and its language (the book's), for the speaker button.
     void setSpeech(const QString& text, const QString& language);
     void showSpeechProblem(const QString& text, bool canOpenSettings);
@@ -100,9 +93,9 @@ public:
         bool twoSides = false, front = true;
         Side sides[2];
         Side single;
-        QString speakText, speakLanguage, back, geminiOriginal;
+        QString speakText, speakLanguage, back;
         bool translateLink = true;
-        GeminiButton gemini = GeminiButton::Hidden;
+        QList<EngineChoice> engines;
     };
     Snapshot snapshot() const;
     void restore(const Snapshot& s);
@@ -122,7 +115,7 @@ signals:
     void cameBack(bool toFirst);                                       // Back; toFirst: the card the trail began with
     void sizeChosen(const QSize& size);   // dragged to this size; empty: the automatic size again (a double-click)
     void translateRequested();
-    void askGeminiRequested();
+    void engineRequested(const QString& provider);   // a button of Translate With
     void highlightRequested();
     void fullDefinitionRequested(const QUrl& url);
     void settingsRequested();
@@ -166,7 +159,7 @@ private:
     QLabel* m_body;
     QPushButton* m_full;
     QPushButton* m_translate;
-    QPushButton* m_askGemini;
+    EngineRow* m_engines;
     QPushButton* m_highlight;
     class HeadButtons* m_headButtons;
     class QHBoxLayout* m_head;
@@ -180,6 +173,5 @@ private:
     QPushButton* m_speechSettings;
     QString m_speakText, m_speakLanguage;
     bool m_translateLink = true;
-    GeminiButton m_geminiMode = GeminiButton::Hidden;
-    QString m_geminiOriginal;
+    QList<EngineChoice> m_engineChoices;
 };

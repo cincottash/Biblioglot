@@ -89,14 +89,9 @@ TranslationPopup::TranslationPopup(QWidget* parent) : QFrame(parent)
 #ifndef HAVE_TEXT_TO_SPEECH
     m_speak->hide();
 #endif
-    // Highlight at the top right, beside Hear Pronunciation (the owner's request, 2026-11-24), and Ask Gemini beside
-    // it in the same look (the owner's request, 2026-11-28).
+    // Highlight at the top right, beside Hear Pronunciation (the owner's request, 2026-11-24).
     m_highlight = HeadButtons::button(tr("Highlight"), "tpHighlight");
-    m_askGemini = HeadButtons::button(tr("Ask Gemini"), "tpAskGemini");
-    m_askGemini->setIcon(icons::sparkle());
-    m_askGemini->setToolTip(tr("Translate this again with Gemini (Gemini is otherwise kept for Explain This Sentence)"));
     m_headButtons = new HeadButtons;
-    m_headButtons->add(m_askGemini);
     m_headButtons->add(m_highlight);
     m_headButtons->hide();
     head->addWidget(m_word, 0, Qt::AlignBaseline);
@@ -141,7 +136,6 @@ TranslationPopup::TranslationPopup(QWidget* parent) : QFrame(parent)
     // The answer, in a part of its own that scrolls when the pop-up is made shorter than it (its edges dragged) or the
     // window is too short for it; the word above and the buttons below stay.
     m_body = new QWidget;
-    m_body->setAutoFillBackground(false);
     m_bodyLay = new QVBoxLayout(m_body);
     m_bodyLay->setContentsMargins(0, 0, 0, 0);
     m_bodyLay->setSpacing(6);
@@ -179,11 +173,15 @@ TranslationPopup::TranslationPopup(QWidget* parent) : QFrame(parent)
     m_scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     m_scroll->setFocusPolicy(Qt::NoFocus);
     m_scroll->viewport()->setAutoFillBackground(false);
+    m_body->setAutoFillBackground(false);   // setWidget() turned it on: a darker box behind the answer
     m_scroll->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
     m_lay->addWidget(m_scroll, 1);
     // No "in this sentence": the whole sentence translated is Explain This Sentence's job (the owner's request,
     // 2026-11-25). The answer still has it, for the Word List and Practice.
 
+    m_engines = new EngineRow("tp");
+    m_engines->chosen = [this](const QString& provider) { emit engineRequested(provider); };
+    m_lay->addWidget(m_engines);
     auto* actions = new QHBoxLayout;
     actions->setContentsMargins(0, 6, 0, 0);
     m_copy = new QPushButton(tr("Copy"));
@@ -248,7 +246,6 @@ TranslationPopup::TranslationPopup(QWidget* parent) : QFrame(parent)
     });
     connect(m_flip, &QPushButton::clicked, this, &TranslationPopup::flipSide);
     connect(m_settings, &QPushButton::clicked, this, &TranslationPopup::settingsRequested);
-    connect(m_askGemini, &QPushButton::clicked, this, &TranslationPopup::askGeminiRequested);
     connect(m_highlight, &QPushButton::clicked, this, &TranslationPopup::highlightRequested);
     connect(m_speak, &QToolButton::clicked, this, [this] { emit speakRequested(m_text, m_language); });
     connect(m_voiceButton, &QToolButton::toggled, this, [this](bool on) {
@@ -343,7 +340,7 @@ void TranslationPopup::showLoading(const QString& text, const QString& language,
     for (QWidget* w : {static_cast<QWidget*>(m_alternatives), static_cast<QWidget*>(m_note), static_cast<QWidget*>(m_rule),
                        static_cast<QWidget*>(m_definitionTitle), static_cast<QWidget*>(m_definition),
                        static_cast<QWidget*>(m_copy), static_cast<QWidget*>(m_settings),
-                       static_cast<QWidget*>(m_highlight), static_cast<QWidget*>(m_flip), static_cast<QWidget*>(m_askGemini)})
+                       static_cast<QWidget*>(m_highlight), static_cast<QWidget*>(m_flip), static_cast<QWidget*>(m_engines)})
         w->hide();
     m_canHighlight = false;   // the reader says again for these words
     m_twoSides = false;
@@ -483,10 +480,10 @@ void TranslationPopup::showResult(const core::TranslationResult& r, bool diction
     place();
 }
 
-void TranslationPopup::setGeminiButton(GeminiButton mode, const QString& original)
+void TranslationPopup::setEngines(const QList<EngineChoice>& engines)
 {
-    if (mode == GeminiButton::Hidden && m_askGemini->isHidden()) return;
-    HeadButtons::setGemini(m_askGemini, mode, original, m_theme.fg);
+    if (engines.isEmpty() && m_engines->isHidden()) return;
+    m_engines->setEngines(engines);
     if (isVisible()) place();
 }
 

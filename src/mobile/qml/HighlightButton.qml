@@ -27,7 +27,10 @@ AbstractButton {
 
     visible: page !== null && (page.hasSelection || done)
     enabled: !done
-    implicitHeight: 36
+    // A finger's height, level with the icons beside it; its outline is lower.
+    implicitHeight: 48
+    topInset: 6
+    bottomInset: 6
     implicitWidth: row.implicitWidth + 20
     Accessible.name: label.text
     background: Rectangle {
