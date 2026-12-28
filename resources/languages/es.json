@@ -2182,5 +2182,7 @@
  "still being looked through": "todavía se está revisando",
  "still counting…": "contando todavía…",
  "synced once Sync is on": "se sincronizan cuando la sincronización está activada",
- "uploaded to Google Drive": "se suben a Google Drive"
+ "uploaded to Google Drive": "se suben a Google Drive",
+ "<b>Thousands of books:</b> a folder can stay on <b>This Computer Only</b>: its books are listed at once, without being read, and are never synced or uploaded. A small computer marks them; <b>Show</b>, above the books, lists all of them, only those, or only the synced ones.": "<b>Miles de libros:</b> una carpeta puede quedarse <b>solo en este ordenador</b>: sus libros aparecen enseguida, sin leerse, y nunca se sincronizan ni se suben. Un pequeño ordenador los marca; <b>Mostrar</b>, encima de los libros, enseña todos, solo esos o solo los sincronizados.",
+ "<b>Audiobooks:</b> %1. They have their own part in the list on the left. The sound goes on when their page is left: the bar at the bottom pauses it, skips, and changes the speed.": "<b>Audiolibros:</b> %1. Tienen su propia parte en la lista de la izquierda. El sonido sigue al salir de su página: la barra de abajo lo pausa, salta y cambia la velocidad."
 }

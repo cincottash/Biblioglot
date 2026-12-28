@@ -410,6 +410,17 @@ Audiobook openAudiobook(const QString& folderOrFile, const std::atomic<bool>* st
         if (b.chapters.size() == b.parts.size())
             for (Chapter& c : b.chapters) c.title.clear();
     }
+    // "01 - Down the Rabbit-Hole", "02 - The Pool of Tears"…: the names without the count.
+    static const QRegularExpression count(QStringLiteral("^(\\d{1,4})(?:\\s*[-_.:)\\x{2013}]+\\s*|\\s+)(?=\\S)"));
+    bool counted = b.parts.size() > 1 && b.chapters.size() == b.parts.size();
+    for (int i = 0, before = 0; counted && i < b.parts.size(); ++i) {
+        const QRegularExpressionMatch m = count.match(b.parts.at(i).title);
+        const int number = m.captured(1).toInt();
+        counted = m.hasMatch() && (i == 0 || number == before + 1 || number == 1);   // 1: the next CD
+        before = number;
+    }
+    if (counted)
+        for (int i = 0; i < b.parts.size(); ++i) b.chapters[i].title = b.parts[i].title.remove(count);
     return b;
 }
 

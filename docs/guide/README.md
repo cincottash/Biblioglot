@@ -10,7 +10,7 @@
 | **[Highlights and notes](highlights-and-notes.md)** | Highlights, bookmarks, the Notebook, Kindle imports, search |
 | **[Sync and the phone](sync-and-phone.md)** | The same place, highlights and words on every device; the Android app |
 | **[Reading](reading.md)** | Turning pages, text and layout, panels, themes, settings |
-| **[Library and book formats](library.md)** | Adding and sorting books; every format, PDFs, scans and comics |
+| **[Library and book formats](library.md)** | Adding and sorting books, folders of thousands, audiobooks; every format, PDFs, scans and comics |
 | **[Reference](reference.md)** | Keyboard shortcuts, the command line, credits |
 | **[Linux](linux.md)** | Starting the AppImage, and what it needs |
 | **[Development](development.md)** | Building from source, and how the code is laid out |
