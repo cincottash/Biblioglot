@@ -99,6 +99,7 @@ qt_standard_project_setup()
 # and the app share it.
 add_library(freereader_core STATIC
     src/core/zip/ZipArchive.cpp
+    src/core/audio/Audiobook.cpp
     src/core/html/Dom.cpp
     src/core/html/HtmlParser.cpp
     src/core/css/Css.cpp
@@ -133,6 +134,7 @@ add_library(freereader_core STATIC
     src/core/services/Highlighting.cpp
     src/core/services/BookSearch.cpp
     src/core/services/LibrarySearch.cpp
+    src/core/services/LocalCatalog.cpp
     src/core/services/Statistics.cpp
     src/core/services/Dashboard.cpp
     src/core/services/DashboardChart.cpp

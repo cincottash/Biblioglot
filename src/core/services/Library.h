@@ -12,6 +12,7 @@
 #include <QList>
 #include <QSet>
 #include <QString>
+#include <QStringList>
 
 class QSqlDatabase;
 
@@ -31,6 +32,7 @@ struct LibraryBook {
     bool markedFinished = false;
     QString pageLabel, pageCount;   // "412", "1,180" when last read
     bool hasCover = false;
+    bool localOnly = false;    // kept on this computer: never synced or uploaded
 
     bool finished() const { return markedFinished || progress >= 0.995; }
     bool started() const { return progress > 0.0005 || lastOpened.isValid(); }
@@ -75,6 +77,17 @@ public:
     int duplicateOf(const QString& path, const BookMetadata& meta, const QByteArray& contentHash);
     QSet<QString> bookPaths() const;   // every book's file, and the copies already found (canonical paths)
     void rememberDuplicate(const QString& path, int bookId);   // a folder check reads it no more
+
+    // Folders and books kept on this computer only (the owner's request, 2026-12-28, for 78,000 books of Project Gutenberg):
+    // a book from such a folder, however it is opened or added, is never sent to the other devices or uploaded. Its place,
+    // highlights and notes stay here with it; the words looked up in it are in the word log as any others.
+    QStringList localFolders() const;
+    bool addLocalFolder(const QString& path);      // its books already in the library stay here from now on too
+    void removeLocalFolder(const QString& path);   // its books keep their mark (setLocalOnly ends it, one book at a time)
+    bool isInLocalFolder(const QString& path) const;
+    bool isLocalOnly(int bookId) const;
+    bool setLocalOnly(int bookId, bool on);        // false: no such book, or nothing to change
+
     // The books in the library. A book another device has and this one doesn't (Sync: its file isn't here yet,
     // its path "sync:<fingerprint>.<ext>") only with `withElsewhere`.
     QList<LibraryBook> books(bool withElsewhere = false) const;
