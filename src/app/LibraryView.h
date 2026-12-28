@@ -75,6 +75,8 @@ public:
     core::LocalCatalog* catalog() const { return m_catalog; }
     bool addLocalFolder(const QString& dir, int only = -1, bool watched = true);   // only: CatalogItem::Kind, -1: both
     void removeLocalFolder(const QString& dir);
+    // A book of such a folder as its list names it (Project Gutenberg's own list is better than most files' titles).
+    core::BookMetadata asListed(const QString& path, core::BookMetadata meta) const;
     // Both kinds of folder, as Settings lists them, and one changed from one kind to the other (asks first).
     struct FolderRow {
         QString path;

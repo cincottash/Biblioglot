@@ -112,7 +112,7 @@ public:
     QList<QPair<QString, int>> languages(int kind = -1, qint64 folder = 0) const;  // the most books first
     int count(int kind = -1) const;
 
-    // What a folder holds, before it is added: counted without opening a file. `so_far` is told as it goes; ends early when
+    // What a folder holds, before it is added: counted without opening a file. `soFar` is told as it goes; ends early when
     // `stop` is set.
     struct Contents {
         int books = 0, audiobooks = 0;

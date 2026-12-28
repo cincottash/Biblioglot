@@ -94,7 +94,7 @@ QComboBox { background: @input; border: 1px solid @line; border-radius: 8px; pad
 QComboBox:hover { border-color: @accent; }
 QComboBox::drop-down { subcontrol-origin: padding; subcontrol-position: center right; width: 26px; border: 0; background: transparent; }
 QComboBox::down-arrow { image: url(@chevron); width: 14px; height: 14px; }
-QPushButton#DropDown { background: @input; color: @fg; border: 1px solid @line; border-radius: 8px; padding: 6px 28px 6px 10px; text-align: left; }
+QPushButton#DropDown { background: @input; color: @fg; border: 1px solid @line; border-radius: 8px; padding: 7px 28px 7px 10px; }
 QPushButton#DropDown:hover { border-color: @accent; }
 QPushButton#DropDown::menu-indicator { image: url(@chevron); width: 14px; height: 14px; subcontrol-origin: padding; subcontrol-position: center right; right: 6px; }
 QComboBox QAbstractItemView { background: @pop; border: 1px solid @line; selection-background-color: @hl; selection-color: @fg; }

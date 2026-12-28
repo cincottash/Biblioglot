@@ -1,6 +1,7 @@
 #include "LibraryView.h"
 
 #include "AddFolderDialog.h"
+#include "ElidedLabel.h"
 #include "Icons.h"
 #include "LibraryRows.h"
 #include "Settings.h"
@@ -784,11 +785,10 @@ LibraryView::LibraryView(core::Library* library, Settings& settings, QWidget* pa
     main->setContentsMargins(24, 16, 24, 0);
     main->setSpacing(10);
     auto* top = new QHBoxLayout;
-    m_heading = new QLabel;
+    m_heading = new ElidedLabel;   // a folder's long name never widens the window
     m_heading->setStyleSheet(QStringLiteral("font-size: 15px; font-weight: 600;"));
     m_heading->setProperty("testId", "heading");
-    top->addWidget(m_heading);
-    top->addStretch(1);
+    top->addWidget(m_heading, 1);
     // Which books All Books holds, once there is a folder kept on this computer only.
     m_show = new QPushButton;
     m_show->setObjectName(QStringLiteral("DropDown"));
@@ -1015,7 +1015,7 @@ LibraryView::LibraryView(core::Library* library, Settings& settings, QWidget* pa
             const core::LibraryBook old = m_library->book(dup);
             if (!QFileInfo::exists(old.path)) {
                 m_library->setPath(dup, b.path);
-                m_library->addBook(b.path, b.meta, b.coverPng, b.contentHash);
+                m_library->addBook(b.path, asListed(b.path, b.meta), b.coverPng, b.contentHash);
             } else {
                 *duplicates << (old.title.isEmpty() ? QFileInfo(b.path).fileName() : old.title);
                 m_library->rememberDuplicate(b.path, dup);
@@ -1023,7 +1023,7 @@ LibraryView::LibraryView(core::Library* library, Settings& settings, QWidget* pa
             *books << dup;
             return;
         }
-        if (const int id = m_library->addBook(b.path, b.meta, b.coverPng, b.contentHash)) *books << id;
+        if (const int id = m_library->addBook(b.path, asListed(b.path, b.meta), b.coverPng, b.contentHash)) *books << id;
     });
     connect(m_importer, &core::Importer::failed, this, [failures](const QString& path, const QString& message) {
         *failures << QStringLiteral("• %1: %2").arg(QFileInfo(path).fileName(), message);
@@ -2453,6 +2453,19 @@ bool LibraryView::addLocalFolder(const QString& dir, int only, bool watched)
     m_catalog->scan(id);
     emit localFoldersChanged();
     return true;
+}
+
+core::BookMetadata LibraryView::asListed(const QString& path, core::BookMetadata meta) const
+{
+    const qint64 id = m_catalog ? m_catalog->idsOf({core::Library::canonicalPath(path)}).value(0) : 0;
+    if (!id) return meta;
+    const core::CatalogItem item = m_catalog->item(id);
+    if (!item.title.isEmpty() && (item.number > 0 || meta.title.isEmpty())) {
+        meta.title = item.title;
+        if (!item.author.isEmpty()) meta.authors = {item.author};
+    }
+    if (meta.language.isEmpty()) meta.language = item.language;
+    return meta;
 }
 
 void LibraryView::removeLocalFolder(const QString& dir)

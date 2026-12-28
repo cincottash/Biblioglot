@@ -12,6 +12,7 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QPushButton>
+#include <QScrollArea>
 #include <QStyledItemDelegate>
 #include <QTimer>
 #include <QToolButton>
@@ -151,6 +152,11 @@ QPixmap AudiobookControls::cover(const Audiobook& b, const QString& title, const
         p.setClipPath(path);
         p.drawImage(QRectF(r.center().x() - s.width() / 2, r.center().y() - s.height() / 2, s.width(), s.height()), img);
         p.setClipping(false);
+    } else if (side > 60 && side < 200) {
+        // A small one is the large one made smaller, with all its words.
+        p.drawPixmap(QRectF(0, 0, side, side), cover(b, title, author, 260, t, dpr), QRectF(0, 0, 260 * dpr, 260 * dpr));
+        p.end();
+        return pm;
     } else {
         // Drawn from the title, in the color its tile in the library has.
         p.fillPath(path, QColor::fromHsl(int(qHash(title) % 360), 70, t.dark ? 70 : 170));
@@ -358,7 +364,20 @@ AudiobookPage::AudiobookPage(AudiobookPlayer* player, QWidget* parent) : Audiobo
 {
     setProperty("testId", "audiobookPage");
     setFocusPolicy(Qt::StrongFocus);
-    m_lay = new QBoxLayout(QBoxLayout::LeftToRight, this);
+    auto* outer = new QVBoxLayout(this);
+    outer->setContentsMargins(0, 0, 0, 0);
+    m_scroll = new QScrollArea;
+    m_scroll->setObjectName(QStringLiteral("AudioScroll"));
+    m_scroll->setStyleSheet(QStringLiteral("QScrollArea#AudioScroll, QWidget#AudioBody { background: transparent; border: 0; }"));
+    m_scroll->setFrameShape(QFrame::NoFrame);
+    m_scroll->setWidgetResizable(true);
+    m_scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_scroll->setFocusPolicy(Qt::NoFocus);
+    auto* body = new QWidget;
+    body->setObjectName(QStringLiteral("AudioBody"));
+    m_scroll->setWidget(body);
+    outer->addWidget(m_scroll);
+    m_lay = new QBoxLayout(QBoxLayout::LeftToRight, body);
     m_lay->setContentsMargins(24, 24, 24, 24);
     m_lay->setSpacing(36);
 
@@ -461,6 +480,7 @@ AudiobookPage::AudiobookPage(AudiobookPlayer* player, QWidget* parent) : Audiobo
     m_chapters->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
     m_chapters->setCursor(Qt::PointingHandCursor);
     m_chapters->setProperty("testId", "audioChapters");
+    m_chapters->setMinimumHeight(140);   // three of them, and the rest by scrolling
     r->addWidget(m_chapters, 1);
     m_lay->addWidget(m_left, 1);
     m_lay->addWidget(m_right, 1);
@@ -550,7 +570,7 @@ void AudiobookPage::placeParts()
     const bool narrow = width() < 720;
     if ((m_lay->direction() == QBoxLayout::TopToBottom) != narrow) m_lay->setDirection(narrow ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
     m_left->setMaximumWidth(narrow ? QWIDGETSIZE_MAX : 460);
-    const int side = narrow ? qBound(96, height() / 5, 180) : qBound(110, height() - 380, 260);
+    const int side = narrow ? qBound(96, height() - 540, 180) : qBound(110, height() - 380, 260);
     if (side == m_shownCover) return;
     m_shownCover = side;
     m_cover->setPixmap(cover(m_player->book(), title(), author(), side, m_theme, devicePixelRatioF()));

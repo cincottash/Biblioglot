@@ -95,6 +95,7 @@ protected:
 private:
     void placeParts();
     QWidget *m_left, *m_right;
+    class QScrollArea* m_scroll;                 // in a very low window
     class QBoxLayout* m_lay;
     QLabel *m_cover, *m_name, *m_what, *m_at, *m_length, *m_problem;
     TimeLine* m_line;

@@ -1543,11 +1543,12 @@ void MainWindow::onOpened()
     const QString path = m_openingPath;
     m_openingPath.clear();
     m_start->setMessage(QString());
-    int id = m_library ? m_library->touchBook(path, book->metadata) : 0;
+    const core::BookMetadata meta = m_start->asListed(path, book->metadata);
+    int id = m_library ? m_library->touchBook(path, meta) : 0;
     // A book opened directly (not added through the library) gets its cover thumbnail now.
     if (m_library && id && !m_library->book(id).hasCover) {
         const QByteArray cover = core::Importer::thumbnail(*book);
-        if (!cover.isEmpty()) m_library->addBook(path, book->metadata, cover);
+        if (!cover.isEmpty()) m_library->addBook(path, meta, cover);
     }
     core::Position start;
     // Where this computer was last, or a place read further on another device since (Sync.h); the other one as Back
