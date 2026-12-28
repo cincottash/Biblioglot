@@ -45,6 +45,21 @@ QList<core::WordEntry> SpeakSession::words() const
     return out;
 }
 
+QSet<int> SpeakSession::allowed() const
+{
+    QSet<int> out{0};   // 0: the app's own sentences
+    for (const core::WordEntry& w : words()) out << w.id;
+    return out;
+}
+
+bool SpeakSession::replaceIfNotAllowed()
+{
+    if (m_mode != Repeat || allowed().contains(m_sentence.wordId)) return false;
+    collect(false);
+    setProblem(tr("That sentence isn't available any more. Here is another one."));
+    return true;
+}
+
 void SpeakSession::collect(bool keepCurrent)
 {
     const quint32 seed = m_seeded ? m_seed : QRandomGenerator::global()->bounded(1u, 0xffffffffu);
@@ -57,6 +72,7 @@ void SpeakSession::collect(bool keepCurrent)
         m_waiting.removeIf([this](const core::SpeakSentence& s) { return s.text == m_sentence.text; });
         return;
     }
+    if (m_mode == Repeat) m_coach->cancel();   // how the last one went doesn't belong to the next
     // Not the sentence just said again, when there are others.
     if (m_waiting.size() > 1 && m_waiting.first().text == m_sentence.text) m_waiting.move(0, m_waiting.size() - 1);
     m_sentence = m_waiting.takeFirst();
@@ -66,6 +82,7 @@ void SpeakSession::collect(bool keepCurrent)
 
 void SpeakSession::open()
 {
+    ++m_shown;
     // Spanish and English are the app's two languages: the one that isn't the reader's is practised.
     const QString spoken = core::languages::readerLanguage() == QLatin1String("es") ? QStringLiteral("en") : QStringLiteral("es");
     const bool same = spoken == m_language;
@@ -77,6 +94,20 @@ void SpeakSession::open()
 
 void SpeakSession::leave()
 {
+    m_shown = qMax(0, m_shown - 1);
+    quiet();
+}
+
+void SpeakSession::setAway(bool away)
+{
+    m_away = away;
+    // Only a recording: Android's own question about the microphone also makes the app inactive. Nothing is recorded yet
+    // then, and the recording starts once it is answered.
+    if (away && state() == Recording) quiet();
+}
+
+void SpeakSession::quiet()
+{
     m_recorder->cancel();
     m_recorder->stopPlaying();
 }
@@ -84,7 +115,7 @@ void SpeakSession::leave()
 void SpeakSession::setMode(Mode m)
 {
     if (m == m_mode) return;
-    leave();
+    quiet();
     m_coach->cancel();
     m_mode = m;
     m_problem.clear();
@@ -136,6 +167,7 @@ void SpeakSession::toggle()
     default: break;
     }
     if (const QString why = missing(); !why.isEmpty()) return setProblem(why);
+    if (replaceIfNotAllowed()) return;
     m_problem.clear();
     emit hushRequested();
     m_recorder->start(kLongestMs);
@@ -148,6 +180,7 @@ void SpeakSession::send()
     // Nothing is sent when nothing was said.
     if (pcm.size() < kShortestBytes || core::loudest(pcm) < core::kSilence)
         return setProblem(tr("Nothing was heard. Try again a little closer to the microphone."));
+    if (replaceIfNotAllowed()) return;   // its book was kept offline while it was said: nothing is sent
     if (m_mode == Repeat) {
         m_mine = pcm;
         m_check.reset();
@@ -173,7 +206,7 @@ void SpeakSession::send()
             if (!problem.isEmpty()) return setProblem(problem);
             m_turns << mine << reply;
             emit changed();
-            emit sayRequested(reply.text, m_language);
+            if (m_shown && !m_away) emit sayRequested(reply.text, m_language);   // not over the book, nor behind another app
         });
     }
     emit changed();
@@ -219,9 +252,10 @@ QStringList SpeakSession::checkNotes() const
 
 void SpeakSession::nextSentence()
 {
-    leave();
+    quiet();
     m_coach->cancel();
     m_problem.clear();
+    m_waiting.removeIf([ok = allowed()](const core::SpeakSentence& s) { return !ok.contains(s.wordId); });
     if (m_waiting.isEmpty()) {
         collect(false);   // all said once: again, in another order
     } else {
@@ -259,7 +293,7 @@ QString SpeakSession::noteHtml(const QString& note)
 void SpeakSession::startOver()
 {
     if (m_mode == Conversation) {
-        leave();
+        quiet();
         m_coach->cancel();
     }
     m_problem.clear();

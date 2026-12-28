@@ -9,6 +9,7 @@
 
 #include <QColor>
 #include <QObject>
+#include <QSet>
 
 #include <functional>
 #include <optional>
@@ -39,8 +40,11 @@ public:
 
     // The screen is shown: the Word List's sentences read again. The one showing stays.
     void open();
-    // The screen is left: a recording under way is dropped.
+    // The screen is left: a recording under way is dropped; an answer still coming is kept, but not read aloud. One
+    // leave() for each open(): the screen beside the book can open before the whole window's closes.
     void leave();
+    // Another app is in front (the phone): as when left, until it is back.
+    void setAway(bool away);
 
     QString language() const { return m_language; }   // the one spoken: the other of the reader's two
     Mode mode() const { return m_mode; }
@@ -89,12 +93,17 @@ signals:
 private:
     void collect(bool keepCurrent);
     void send();
+    void quiet();   // no recording, no recording played
     QList<core::WordEntry> words() const;  // the spoken language's, without those of books kept offline; newest first
+    // The words whose sentences may still go to Gemini: in the list, their book not kept offline since.
+    QSet<int> allowed() const;
+    bool replaceIfNotAllowed();   // true: another sentence shows now, with the reason
 
     core::WordLog* m_log = nullptr;
     core::SpeakCoach* m_coach;
     VoiceRecorder* m_recorder;
-    bool m_on = true, m_mouse = false;
+    bool m_on = true, m_mouse = false, m_away = false;
+    int m_shown = 0;   // screens showing it
     QString m_language, m_problem;
     std::function<Around()> m_around;
     Mode m_mode = Repeat;

@@ -2070,6 +2070,7 @@
  "Speak needs a Gemini key (Settings > Translation).": "Hablar necesita una clave de Gemini (Ajustes > Traducción).",
  "Speak uses Gemini, which is switched off in Settings > Translation.": "Hablar usa Gemini, que está desactivado en Ajustes > Traducción.",
  "Nothing was heard. Try again a little closer to the microphone.": "No se oyó nada. Inténtalo otra vez un poco más cerca del micrófono.",
+ "That sentence isn't available any more. Here is another one.": "Esa frase ya no está disponible. Aquí tienes otra.",
  "No microphone was found.": "No se encontró ningún micrófono.",
  "The microphone can't be used at the moment. Another program may be using it.": "El micrófono no se puede usar en este momento. Puede que otro programa lo esté usando.",
  "Biblioglot isn't allowed to use the microphone. Allow it in the system's settings to use Speak.": "Biblioglot no tiene permiso para usar el micrófono. Permítelo en los ajustes del sistema para usar Hablar.",

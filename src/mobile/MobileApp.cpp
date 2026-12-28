@@ -2061,15 +2061,13 @@ void MobileApp::flushReading()
 
 void MobileApp::setAppActive(bool active)
 {
+    m_speak->setAway(!active);   // the microphone doesn't go on listening, nor Speak go on talking, behind another app
     // The phone shows another app, or its screen goes off: the time so far counts, then nothing until it is back.
     if (!active) {
         creditReading(false, 0);
         flushReading();
         m_readingMark = 0;
         savePosition();
-        // The microphone doesn't go on listening behind another app. (Android's own question about the microphone also
-        // makes the app inactive: nothing is recorded yet then, and the recording starts once it is answered.)
-        if (m_speak->state() == SpeakSession::Recording) m_speak->leave();
         // Since it first left: Android reports leaving in steps (inactive, then suspended), each of which comes here.
         if (!m_awaySince) m_awaySince = QDateTime::currentMSecsSinceEpoch();
     } else if (m_bookId) {
