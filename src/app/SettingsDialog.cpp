@@ -367,7 +367,7 @@ QWidget* SettingsDialog::buildTranslationTab()
     }
 
     lay->addWidget(sectionTitle(tr("GEMINI (GOOGLE, ONLINE)")));
-    lay->addWidget(muted(tr("Answers first when the computer is online. The free tier needs no card; Google uses what it "
+    lay->addWidget(muted(tr("Translates words and sentences in context. The free tier needs no card; on it, Google uses what it "
                             "receives to improve its products. The key is kept in %1, never in a file.").arg(storeName())));
     m_useGemini = new QCheckBox(tr("Use Gemini"));
     m_useGemini->setProperty("testId", "useGemini");
@@ -520,7 +520,7 @@ QWidget* SettingsDialog::buildTranslationTab()
     lay->addWidget(m_lmResult);
 
     lay->addWidget(sectionTitle(tr("OFFLINE DICTIONARIES")));
-    lay->addWidget(muted(tr("Answers single words with no internet, when Gemini and LM Studio can't (or are off). Spanish → "
+    lay->addWidget(muted(tr("Answers single words first, with no internet. Spanish → "
                             "English finds verb forms and plurals (“tenía” → “tener”); English → Spanish is for readers whose "
                             "language is Spanish. English and Spanish definitions are for books in your own language, and fill "
                             "the Dictionary card (right-click a word > Dictionary). Each is an optional download.")));

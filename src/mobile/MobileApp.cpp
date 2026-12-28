@@ -4753,6 +4753,7 @@ QVariantMap MobileApp::missingSide(const QString& book, const QString& word) con
     return {{QStringLiteral("title"), dictionaryTitle(key).toUpper()},
             {QStringLiteral("html"), QStringLiteral("<p>%1</p>").arg((installed ? tr("These definitions don't have this word.")
                                                                                : tr("These definitions aren't installed.")).toHtmlEscaped())},
+            {QStringLiteral("missing"), true},
             {QStringLiteral("offer"), !installed && known},
             {QStringLiteral("offerKey"), key},
             {QStringLiteral("language"), book},

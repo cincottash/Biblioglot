@@ -12,6 +12,7 @@ ColumnLayout {
     property MobileApp app
     property var theme
     property string html: ""
+    property bool missing: false     // no entry: the words say why
     property string prefix: "card"   // the tests' names
     signal lookUpRequested(string word)
 
@@ -121,7 +122,9 @@ ColumnLayout {
         }
     }
     Label {
+        objectName: view.prefix + "EntryHint"
         Layout.fillWidth: true
+        visible: !view.missing
         // Room under the entry for the selection's bar.
         Layout.topMargin: wordBar.visible ? wordBar.height : 0
         text: qsTr("Tap a word of the entry to select it, then Look Up for its own entry. Press and hold, then drag, for several words.")

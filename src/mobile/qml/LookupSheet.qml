@@ -113,6 +113,7 @@ WordSheet {
         theme: sheet.theme
         prefix: "lookup"
         html: sheet.shown.html || ""
+        missing: sheet.shown.missing === true
         onLookUpRequested: (word) => { if (sheet.app.lookUpInEntry(word, sheet.shown.language || "")) sheet.entryWordRequested() }
     }
     // Without an entry (a phrase, a sentence): its dictionary form, on a line of its own: beside the word it left a long

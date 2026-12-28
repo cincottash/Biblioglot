@@ -151,7 +151,7 @@ Each section below has a short summary; click **More…** under it for the detai
 
   ![The welcome in Spanish: your language, and the language packs ticked](.github/readme/welcome-es.png)
 - **Offline dictionaries** (in the language packs, or one by one in the translation settings) answer single words
-  with no internet, when the engines before them can't:
+  first, with no internet:
   - **Spanish → English** (31 MB): 120,000 words from [Wiktionary](https://en.wiktionary.org) (CC BY-SA 4.0),
     with verb forms ("tenía" → tener). [Release](https://github.com/cincottash/Biblioglot/releases/tag/dictionary-es-en-1).
   - **English definitions** (11 MB), for English books: 160,000 words and names from

@@ -65,6 +65,7 @@ WordSheet {
         app: sheet.app
         theme: sheet.theme
         html: sheet.c.html || ""
+        missing: sheet.c.missing === true
         onLookUpRequested: (word) => sheet.app.lookUpInCard(word, sheet.c.side || 0)
     }
     EnginePills {
