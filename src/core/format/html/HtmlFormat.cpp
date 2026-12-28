@@ -168,16 +168,41 @@ QString metaContent(const QString& head, const QStringList& names)
 {
     static const QRegularExpression meta(QStringLiteral("<meta\\b[^>]*>"), QRegularExpression::CaseInsensitiveOption);
     static const QRegularExpression nameRe(QStringLiteral("\\b(?:name|property)\\s*=\\s*[\"']([^\"']+)[\"']"), QRegularExpression::CaseInsensitiveOption);
-    static const QRegularExpression contentRe(QStringLiteral("\\bcontent\\s*=\\s*[\"']([^\"']*)[\"']"), QRegularExpression::CaseInsensitiveOption);
+    // To the quote it began with: "Croquis d'Extrême-Orient, 1898" goes on after its apostrophe.
+    static const QRegularExpression contentRe(QStringLiteral("\\bcontent\\s*=\\s*(?|\"([^\"]*)\"|'([^']*)')"), QRegularExpression::CaseInsensitiveOption);
+    // A line break written into it: a title's first line, the rest its subtitle (Project Gutenberg writes it as "&#10;",
+    // sometimes escaped a second time).
+    static const QRegularExpression lineBreak(QStringLiteral("&(?:amp;)?#(?:0*1[03]|x0*[ad]);"), QRegularExpression::CaseInsensitiveOption);
     auto it = meta.globalMatch(head);
     while (it.hasNext()) {
         const QString tag = it.next().captured();
         const auto n = nameRe.match(tag);
         if (!n.hasMatch() || !names.contains(n.captured(1).toLower())) continue;
         const auto c = contentRe.match(tag);
-        if (c.hasMatch()) return plainText(c.captured(1));
+        if (!c.hasMatch()) continue;
+        for (const QString& line : c.captured(1).split(lineBreak))
+            if (const QString t = plainText(line); !t.isEmpty()) return t;
     }
     return {};
+}
+
+// The page's <body>: not one named in a comment, in the style sheet ("paras at <body> level") or in a script.
+Tag bodyStart(const QString& s)
+{
+    for (qsizetype i = 0;;) {
+        const Tag t = nextTag(s, i);
+        if (t.start < 0) {   // none, or hidden by a tag whose quote is never closed: the first one after the head
+            const qsizetype at = s.indexOf(QLatin1String("<body"), qMax<qsizetype>(0, s.indexOf(QLatin1String("</head"), 0, Qt::CaseInsensitive)), Qt::CaseInsensitive);
+            return at < 0 ? t : nextTag(s, at);
+        }
+        i = t.end;
+        if (t.special || t.closing) continue;
+        if (t.name == QLatin1String("body")) return t;
+        if (t.name == QLatin1String("script") || t.name == QLatin1String("style") || t.name == QLatin1String("title")) {
+            const qsizetype e = s.indexOf(QStringLiteral("</") + t.name, t.end, Qt::CaseInsensitive);
+            if (e >= 0) i = e;   // one never closed hides nothing
+        }
+    }
 }
 
 }  // namespace
@@ -227,15 +252,14 @@ void addPage(MemoryBook& book, const QByteArray& data, const QString& virtualPat
 {
     const QString text = decodePage(data);
     // The head (kept for every part: its styles and links) and the body.
-    static const QRegularExpression bodyOpen(QStringLiteral("<body\\b[^>]*>"), QRegularExpression::CaseInsensitiveOption);
-    const auto bo = bodyOpen.match(text);
+    const Tag open = bodyStart(text);
     QString head, bodyTag, body;
-    if (bo.hasMatch()) {
-        head = text.left(bo.capturedStart());
-        bodyTag = bo.captured();
+    if (open.start >= 0) {
+        head = text.left(open.start);
+        bodyTag = text.mid(open.start, open.end - open.start);
         qsizetype end = text.lastIndexOf(QLatin1String("</body"), -1, Qt::CaseInsensitive);
-        if (end < bo.capturedEnd()) end = text.size();
-        body = text.mid(bo.capturedEnd(), end - bo.capturedEnd());
+        if (end < open.end) end = text.size();
+        body = text.mid(open.end, end - open.end);
     } else {
         head = QStringLiteral("<html><head><meta charset=\"utf-8\"/></head>");
         bodyTag = QStringLiteral("<body>");
@@ -249,16 +273,24 @@ void addPage(MemoryBook& book, const QByteArray& data, const QString& virtualPat
             static const QRegularExpression t(QStringLiteral("<title[^>]*>(.*?)</title>"), QRegularExpression::CaseInsensitiveOption | QRegularExpression::DotMatchesEverythingOption);
             if (const auto m = t.match(head); m.hasMatch()) title = plainText(m.captured(1));
         }
-        // "The Project Gutenberg eBook of Ratón Pérez, by Luis Coloma" -> "Ratón Pérez".
-        static const QRegularExpression pg(QStringLiteral("^The Project Gutenberg e?Book,? of (.*?)(?:, by .*)?$"), QRegularExpression::CaseInsensitiveOption);
+        // "The Project Gutenberg eBook of Ratón Pérez, by Luis Coloma" -> "Ratón Pérez"; "Ratón Pérez | Project Gutenberg".
+        static const QRegularExpression pg(QStringLiteral("^(?:The )?Project Gutenberg e?Book,? of (.*?)(?:, by .*)?$"), QRegularExpression::CaseInsensitiveOption);
+        static const QRegularExpression pgAfter(QStringLiteral("\\s*\\|\\s*Project Gutenberg$"), QRegularExpression::CaseInsensitiveOption);
         if (const auto m = pg.match(title); m.hasMatch()) title = m.captured(1).trimmed();
+        else title.remove(pgAfter);
         book.metadata.title = title;
     }
     if (book.metadata.authors.isEmpty()) {
         QString a = metaContent(head, {"dc.creator", "dcterms.creator", "author", "dc.creator.aut"});
-        // Library catalogue order ("Coloma, Luis, 1851-1915") -> "Luis Coloma".
-        static const QRegularExpression catalogue(QStringLiteral("^([^,]+),\\s*([^,\\d]+?)(?:,\\s*[\\d?]{1,4}\\s*-\\s*[\\d?]{0,4}.*)?$"));
-        if (const auto m = catalogue.match(a); m.hasMatch()) a = m.captured(2).trimmed() + QLatin1Char(' ') + m.captured(1).trimmed();
+        // Library catalogue order, with the years of a life and names spelled out: "Coloma, Luis, 1851-1915" -> "Luis
+        // Coloma"; "Gress, Edmund G. (Edmund Geiger), 1872-1934" -> "Edmund G. Gress"; "Homer, 751? BCE-651? BCE" -> "Homer".
+        static const QRegularExpression years(QStringLiteral(",\\s*[^,]*\\d{1,4}\\??(?:\\s*BCE?)?\\s*-[^,]*$"));
+        static const QRegularExpression catalogue(QStringLiteral("^([^,]+),\\s*([^,\\d]+)$"));
+        a.remove(years);
+        if (const auto m = catalogue.match(a); m.hasMatch()) {
+            static const QRegularExpression spelledOut(QStringLiteral("\\s*\\([^)]*\\)"));
+            a = QString(m.captured(2)).remove(spelledOut).trimmed() + QLatin1Char(' ') + m.captured(1).trimmed();
+        }
         if (!a.isEmpty()) book.metadata.authors << a;
     }
     if (book.metadata.language.isEmpty()) {
