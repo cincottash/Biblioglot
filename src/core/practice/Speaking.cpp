@@ -170,6 +170,188 @@ int SpokenCheck::clearWords() const
     return int(std::count_if(words.begin(), words.end(), [](const SpokenWord& w) { return w.clear; }));
 }
 
+// ---------------------------------------------------------------- what was heard, against the sentence
+
+namespace {
+
+bool isVowel(QChar c) { return QStringLiteral("aeiou").contains(c); }
+QChar plain(QChar c)   // without its accent (ñ is a letter of its own)
+{
+    if (c == QChar(0xF1)) return c;
+    const QString d = c.decomposition();
+    return d.isEmpty() ? c : d.at(0);
+}
+QString letters(const QString& word)   // "Don't" and "dont" are one word
+{
+    QString out;
+    for (const QChar c : word.normalized(QString::NormalizationForm_C).toLower())
+        if (c.isLetterOrNumber()) out += c;
+    return out;
+}
+
+// A word by its sounds: two that are said alike get the same letters. Spanish as said by most: b and v, s, z and soft c,
+// ll and y are one sound each, h is none.
+QString soundOf(const QString& word, const QString& language)
+{
+    const QString w = letters(word);
+    QString out;
+    if (language != QLatin1String("es")) {
+        for (const QChar c : w) out += plain(c);
+        return out;
+    }
+    auto at = [&](qsizetype i) { return i < w.size() ? plain(w[i]) : QChar(); };
+    auto soft = [&](qsizetype i) { return at(i) == u'e' || at(i) == u'i'; };
+    for (qsizetype i = 0; i < w.size(); ++i) {
+        const QChar c = at(i), next = at(i + 1);
+        if (c == u'c' && next == u'h') {
+            out += u'C';
+            ++i;
+        } else if (c == u'l' && next == u'l') {
+            out += u'y';
+            ++i;
+        } else if (c == u'r' && (next == u'r' || i == 0)) {   // at the start of a word it is the strong one
+            out += u'R';
+            if (next == u'r') ++i;
+        } else if (c == u'q' && next == u'u') {
+            out += u'k';
+            ++i;
+        } else if (c == u'g' && next == u'u' && w[i + 1] == u'u' && soft(i + 2)) {   // guerra; not pingüino
+            out += u'g';
+            ++i;
+        } else if (c == u'g' && soft(i + 1)) {
+            out += u'j';
+        } else if (c == u'c') {
+            out += soft(i + 1) ? u's' : u'k';
+        } else if (c == u'z') {
+            out += u's';
+        } else if (c == u'v') {
+            out += u'b';
+        } else if (c == u'y' && i == w.size() - 1) {
+            out += u'i';
+        } else if (c != u'h') {
+            out += c;
+        }
+    }
+    return out;
+}
+
+// Where a Spanish word is stressed: the place of its vowel among the word's letters; -1 for a word of one syllable. By its
+// accent mark, or by the rule when it has none.
+int stressOf(const QString& word)
+{
+    const QString w = letters(word);
+    int marked = -1;
+    QList<int> syllables;   // each one's vowel
+    for (int i = 0; i < w.size(); ++i) {
+        const QChar c = plain(w[i]);
+        if (!isVowel(c)) continue;
+        // The u of que, qui, gue and gui isn't said.
+        if (w[i] == u'u' && i > 0 && i + 1 < w.size() && (w[i - 1] == u'q' || w[i - 1] == u'g') && (plain(w[i + 1]) == u'e' || plain(w[i + 1]) == u'i')) continue;
+        const bool accent = c != w[i] && w[i] != QChar(0xFC);
+        const bool weak = (c == u'i' || c == u'u') && !accent;
+        if (accent) marked = i;
+        const bool joined = !syllables.isEmpty() && syllables.last() == i - 1;
+        if (joined) {
+            const QChar before = w[i - 1];
+            const bool weakBefore = before == u'i' || before == u'u' || before == QChar(0xFC);
+            if (weak && plain(before) == before) continue;   // aire: its vowel stays the a
+            if (weakBefore) {                                // tiene: its vowel is the e
+                syllables.last() = i;
+                continue;
+            }
+            if (weak) continue;                              // también's é, then a weak one
+        }
+        syllables << i;
+    }
+    if (syllables.size() < 2) return -1;
+    if (marked >= 0) return marked;
+    const QChar last = w.back();
+    return isVowel(last) || last == u'n' || last == u's' ? syllables[syllables.size() - 2] : syllables.last();
+}
+
+bool soundsLike(const QString& word, const QString& heard, const QString& language)
+{
+    if (soundOf(word, language) != soundOf(heard, language)) return false;
+    if (language != QLatin1String("es") || letters(word).size() != letters(heard).size()) return true;
+    // Another stress is another word (trabajo, trabajó), when it was written down with its accent: one left out by whoever
+    // wrote it says nothing.
+    const QString h = letters(heard);
+    const bool written = std::any_of(h.begin(), h.end(), [](QChar c) { return isVowel(plain(c)) && plain(c) != c && c != QChar(0xFC); });
+    const int a = stressOf(word), b = stressOf(heard);
+    return !written || a < 0 || b < 0 || a == b;
+}
+
+// 0 (the same letters) to 1 (nothing in common).
+double apart(const QString& a, const QString& b)
+{
+    if (a.isEmpty() || b.isEmpty()) return 1;
+    QList<int> row(b.size() + 1);
+    for (int j = 0; j < row.size(); ++j) row[j] = j;
+    for (int i = 1; i <= a.size(); ++i) {
+        int corner = row[0];
+        row[0] = i;
+        for (int j = 1; j <= b.size(); ++j) {
+            const int up = row[j];
+            row[j] = std::min({up + 1, row[j - 1] + 1, corner + (a[i - 1] == b[j - 1] ? 0 : 1)});
+            corner = up;
+        }
+    }
+    return double(row.last()) / double(std::max(a.size(), b.size()));
+}
+
+}  // namespace
+
+SpokenCheck compareHeard(const QString& sentence, const QString& heard, const QString& language)
+{
+    SpokenCheck out;
+    out.heard = heard.simplified();
+    out.words = wordsOf(sentence);
+    QStringList a, b;
+    for (const SpokenWord& w : out.words) a << sentence.mid(w.start, w.length);
+    for (const SpokenWord& w : wordsOf(out.heard)) b << out.heard.mid(w.start, w.length);
+    out.speech = !b.isEmpty();
+    const int n = int(a.size()), m = int(b.size());
+    // The cheapest way to turn one into the other, word by word. Another word in a word's place costs less than one left out
+    // and one too many; what was said besides costs little.
+    constexpr double kLeftOut = 0.8, kBesides = 0.5;
+    enum Step { None, Pair, LeftOut, Besides, TwoAsOne, OneAsTwo };
+    struct Cell {
+        double cost = 0;
+        Step step = None;
+    };
+    QList<QList<Cell>> t(n + 1, QList<Cell>(m + 1));
+    for (int i = 0; i <= n; ++i)
+        for (int j = 0; j <= m; ++j) {
+            if (i == 0 && j == 0) continue;
+            Cell best{1e9, None};
+            auto offer = [&](double cost, Step step) {
+                if (cost < best.cost - 1e-9) best = {cost, step};
+            };
+            if (i && j) offer(t[i - 1][j - 1].cost + (soundsLike(a[i - 1], b[j - 1], language) ? 0 : 0.5 + 0.5 * apart(soundOf(a[i - 1], language), soundOf(b[j - 1], language))), Pair);
+            if (i > 1 && j && soundsLike(a[i - 2] + a[i - 1], b[j - 1], language)) offer(t[i - 2][j - 1].cost, TwoAsOne);
+            if (i && j > 1 && soundsLike(a[i - 1], b[j - 2] + b[j - 1], language)) offer(t[i - 1][j - 2].cost, OneAsTwo);
+            if (i) offer(t[i - 1][j].cost + kLeftOut, LeftOut);
+            if (j) offer(t[i][j - 1].cost + kBesides, Besides);
+            t[i][j] = best;
+        }
+    for (int i = n, j = m; i > 0 || j > 0;) {
+        switch (t[i][j].step) {
+        case Pair:
+            --i, --j;
+            if (!soundsLike(a[i], b[j], language)) {
+                out.words[i].clear = false;
+                out.words[i].heard = b[j];
+            }
+            break;
+        case TwoAsOne: i -= 2, --j; break;
+        case OneAsTwo: --i, j -= 2; break;
+        case LeftOut: out.words[--i].clear = false; break;
+        default: --j; break;
+        }
+    }
+    return out;
+}
+
 // ---------------------------------------------------------------- sound
 
 QByteArray wavFile(const QByteArray& pcm, int rate)
@@ -212,44 +394,56 @@ SpeakCoach::SpeakCoach(QObject* parent) : QObject(parent), m_net(new QNetworkAcc
     if (!m_base.isValid()) m_base = QUrl(QStringLiteral("https://generativelanguage.googleapis.com"));
 }
 
-QString SpeakCoach::checkPrompt(const QString& sentence, const QString& language, const QString& to)
+QString SpeakCoach::listenPrompt(const QString& language, const QString& to)
+{
+    // Nothing of the sentence: what it is told to expect is what it hears.
+    const QString spoken = languages::englishName(language), mine = languages::englishName(to);
+    return QStringLiteral("Someone whose own language is %2 speaks %1 in this recording. Fill in this JSON:\n"
+                          "- speech: false when nobody speaks in the recording (silence, noise), otherwise true.\n"
+                          "- heard: every word that is said, in %1 spelling, the way it sounds. Don't correct anything: a wrong word stays the "
+                          "wrong word, a word said wrongly is spelled the way it sounded, a word left out stays left out, and it may make no sense.")
+        .arg(spoken, mine);
+}
+
+QString SpeakCoach::tipsPrompt(const SpokenCheck& check, const QString& sentence, const QString& language, const QString& to)
 {
     const QString spoken = languages::englishName(language), mine = languages::englishName(to);
-    QStringList numbered;
-    const QList<SpokenWord> words = wordsOf(sentence);
-    for (int i = 0; i < words.size(); ++i) numbered << QStringLiteral("%1 %2").arg(i + 1).arg(sentence.mid(words[i].start, words[i].length));
-    QString p = QStringLiteral("In the recording a learner of %1, whose own language is %2, reads this %1 sentence aloud: «%3»\n"
-                               "Its words, numbered: %4\n\n").arg(spoken, mine, sentence, numbered.join(QStringLiteral(", ")));
-    p += QStringLiteral("Listen to what is really said, not to what the sentence says, and fill in this JSON:\n"
-                        "- speech: false when nobody speaks in the recording (silence, noise), otherwise true.\n"
-                        "- heard: what was said, in %1 spelling, the way it sounded.\n").arg(spoken);
-    p += QStringLiteral("- unclear: the words a native speaker of %1 would find hard to understand: a wrong sound, the stress on the "
-                        "wrong syllable, a sound or the whole word left out, or another word said instead. A foreign accent is fine: "
-                        "a word that is easy to understand isn't listed. At most 4, the most important first; an empty list when every "
-                        "word is clear. Each one:\n").arg(spoken);
-    p += QStringLiteral("  - n: the word's number.\n"
-                        "  - heard: how it sounded, in %1 spelling; \"\" when it wasn't said.\n"
-                        "  - tip: one or two short sentences in %2: which sound or stress to change and how to make it, comparing with a "
-                        "sound of %2 when that helps, and the word in syllables with the stressed one in capitals.\n").arg(spoken, mine);
+    QStringList words;
+    for (int i = 0; i < check.words.size() && words.size() < kTips; ++i) {
+        const SpokenWord& w = check.words[i];
+        if (w.clear) continue;
+        const QString word = sentence.mid(w.start, w.length);
+        words << (w.heard.isEmpty() ? QStringLiteral("- n %1: «%2», not heard at all").arg(QString::number(i + 1), word)
+                                    : QStringLiteral("- n %1: «%2», heard as «%3»").arg(QString::number(i + 1), word, w.heard));
+    }
+    QString p = QStringLiteral("A learner of %1, whose own language is %2, read this %1 sentence aloud: «%3»\n"
+                               "Someone who didn't know the sentence wrote down what they heard: «%4»\n"
+                               "These words were heard as something else:\n%5\n\n").arg(spoken, mine, sentence, check.heard, words.join(QLatin1Char('\n')));
+    p += QStringLiteral("Fill in this JSON, with one entry in words for each of them:\n"
+                        "- n: its number.\n"
+                        "- same: true only when what was heard is said exactly like the word and just written in another way (a number in digits, "
+                        "an abbreviation, two spellings of one sound); otherwise false.\n"
+                        "- tip: one or two short sentences in %2, to the learner: which sound or stress to change and how to make it, comparing with a "
+                        "sound of %2 when that helps, and the word in syllables with the stressed one in capitals; for a word that wasn't heard, how to "
+                        "say it so that it is; \"\" when same is true.\n").arg(mine);
     return p;
 }
 
-SpokenCheck SpeakCoach::checkFrom(const QJsonObject& answer, const QString& sentence)
+void SpeakCoach::addTips(SpokenCheck& check, const QJsonObject& answer)
 {
-    SpokenCheck c;
-    c.words = wordsOf(sentence);
-    c.heard = text(answer, "heard");
-    c.speech = answer.value(QLatin1String("speech")).toBool(true) && !c.heard.isEmpty();
-    for (const QJsonValue& v : answer.value(QLatin1String("unclear")).toArray()) {
+    for (const QJsonValue& v : answer.value(QLatin1String("words")).toArray()) {
         const QJsonObject o = v.toObject();
         const int n = o.value(QLatin1String("n")).toInt();
-        if (n < 1 || n > c.words.size()) continue;
-        SpokenWord& w = c.words[n - 1];
-        w.clear = false;
-        w.heard = text(o, "heard");
-        w.tip = text(o, "tip");
+        // Only about the words that were heard as something else.
+        if (n < 1 || n > check.words.size() || check.words[n - 1].clear) continue;
+        SpokenWord& w = check.words[n - 1];
+        if (o.value(QLatin1String("same")).toBool() && !w.heard.isEmpty()) {
+            w.clear = true;
+            w.heard.clear();
+        } else {
+            w.tip = text(o, "tip");
+        }
     }
-    return c;
 }
 
 QString SpeakCoach::talkSystemPrompt(const SpeakTopic& topic, const QString& to)
@@ -271,18 +465,28 @@ QString SpeakCoach::talkSystemPrompt(const SpeakTopic& topic, const QString& to)
 void SpeakCoach::check(const QString& sentence, const QString& language, const QByteArray& pcm, Checked done)
 {
     const QString to = languages::readerLanguage();
-    const QJsonObject word = object({{QStringLiteral("n"), type("integer")}, {QStringLiteral("heard"), type("string")}, {QStringLiteral("tip"), type("string")}});
-    const QJsonObject schema = object({{QStringLiteral("speech"), type("boolean")},
-                                       {QStringLiteral("heard"), type("string")},
-                                       {QStringLiteral("unclear"), QJsonObject{{QStringLiteral("type"), QStringLiteral("array")}, {QStringLiteral("items"), word}}}});
-    const QJsonObject body{
-        {QStringLiteral("systemInstruction"),
-         QJsonObject{{QStringLiteral("parts"), QJsonArray{textPart(QStringLiteral("You are a careful pronunciation coach. You judge only what can be heard in "
-                                                                                  "the recording. Answer only with the requested JSON object."))}}}},
-        {QStringLiteral("contents"), QJsonArray{message("user", {soundPart(pcm), textPart(checkPrompt(sentence, language, to))})}}};
-    ask(body, schema, [sentence, done](const QJsonObject& answer, const QString& problem) {
-        done(problem.isEmpty() ? checkFrom(answer, sentence) : SpokenCheck(), problem);
-    });
+    auto body = [](const char* system, const QJsonArray& parts) {
+        return QJsonObject{{QStringLiteral("systemInstruction"), QJsonObject{{QStringLiteral("parts"), QJsonArray{textPart(QString::fromLatin1(system))}}}},
+                           {QStringLiteral("contents"), QJsonArray{message("user", parts)}}};
+    };
+    const QJsonObject heard = object({{QStringLiteral("speech"), type("boolean")}, {QStringLiteral("heard"), type("string")}});
+    ask(body("You write down recordings word for word. You write what is really said, never what would make more sense. "
+             "Answer only with the requested JSON object.",
+             {soundPart(pcm), textPart(listenPrompt(language, to))}),
+        heard, [this, body, sentence, language, to, done](const QJsonObject& answer, const QString& problem) {
+            if (!problem.isEmpty()) return done({}, problem);
+            SpokenCheck c = compareHeard(sentence, text(answer, "heard"), language);
+            c.speech = c.speech && answer.value(QLatin1String("speech")).toBool(true);
+            if (!c.speech || c.clearWords() == c.words.size()) return done(c, {});
+            const QJsonObject word = object({{QStringLiteral("n"), type("integer")}, {QStringLiteral("same"), type("boolean")}, {QStringLiteral("tip"), type("string")}});
+            const QJsonObject tips = object({{QStringLiteral("words"), QJsonObject{{QStringLiteral("type"), QStringLiteral("array")}, {QStringLiteral("items"), word}}}});
+            ask(body("You are a pronunciation coach. Answer only with the requested JSON object.", {textPart(tipsPrompt(c, sentence, language, to))}), tips,
+                [c, done](const QJsonObject& answer, const QString& problem) mutable {
+                    // Without tips (Gemini busy just now) the words are still marked, with what was heard.
+                    if (problem.isEmpty()) addTips(c, answer);
+                    done(c, {});
+                });
+        });
 }
 
 void SpeakCoach::answer(const SpeakTopic& topic, const QList<SpokenTurn>& before, const QByteArray& pcm, Answered done)

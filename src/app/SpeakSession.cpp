@@ -242,6 +242,7 @@ QStringList SpeakSession::checkNotes() const
     if (!m_check) return out;
     for (const core::SpokenWord& w : m_check->words) {
         if (w.clear) continue;
+        if (out.size() == core::SpeakCoach::kTips) break;   // the rest are only marked in the sentence
         const QString word = QStringLiteral("<b>%1</b>").arg(m_sentence.text.mid(w.start, w.length).toHtmlEscaped());
         QString note = w.heard.isEmpty() ? tr("%1 wasn't heard.").arg(word) : tr("%1 sounded like “%2”.").arg(word, w.heard.toHtmlEscaped());
         if (!w.tip.isEmpty()) note += QLatin1Char(' ') + w.tip.toHtmlEscaped();
