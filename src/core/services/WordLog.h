@@ -18,6 +18,8 @@
 #include <QString>
 #include <QStringList>
 
+class QSqlDatabase;
+
 namespace core {
 
 class Library;
@@ -220,10 +222,14 @@ public:
         QJsonObject before;        // the word's row (and, when it went, its cards, reviews and decks) from before
     };
     Unhighlighted removeHighlighted(const Annotation& highlight);
+    // What happened to the word in between stays (looked up again, practised, its own note): only what went comes back.
     bool restoreHighlighted(const Unhighlighted& what);
+    // Book and Page, and Go to Word, show the latest of the word's places (the one they showed went). False: it has none.
+    static bool showLatestPlace(QSqlDatabase db, int wordId);
     // A word's places without those taken away since they were last seen; `removed`: when the place with this key
     // (placeKey: book, spine and start) was, else empty.
     static QString withoutRemovedPlaces(const QString& places, const std::function<QString(const QString& placeKey)>& removed);
+    static bool hasPlace(const QString& places, const QString& placeKey);
     int count() const;
     QList<QPair<int, QString>> booksWithWords() const;   // (book id, title), by title
 

@@ -2,6 +2,7 @@
 
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QPointer>
 #include <QPushButton>
 #include <QResizeEvent>
 
@@ -84,9 +85,9 @@ void EngineRow::setEngines(const QList<EngineChoice>& engines)
         b->setFixedHeight(30);
         b->setStyleSheet(QStringLiteral("QPushButton { padding: 2px 12px; font-size: 12px; border-radius: 15px; }"));
         b->setToolTip(e.current ? QObject::tr("This answer is from %1").arg(e.label) : QObject::tr("Translate this with %1").arg(e.label));
-        // Queued: the answer that follows makes these buttons anew.
-        QObject::connect(b, &QPushButton::clicked, this, [this, b, e] {
-            b->setChecked(e.current);
+        // Queued: the answer that follows makes these buttons anew (one that came just before may have already).
+        QObject::connect(b, &QPushButton::clicked, this, [this, b = QPointer<QPushButton>(b), e] {
+            if (b) b->setChecked(e.current);
             if (!e.current && chosen) chosen(e.provider);
         }, Qt::QueuedConnection);
         b->show();
