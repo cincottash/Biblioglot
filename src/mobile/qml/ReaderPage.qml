@@ -19,13 +19,18 @@ Page {
     property double dismissedAt: 0
     property double pinchedAt: 0   // when a pinch last ended: its fingers lifting is no swipe
     // The translation or the dictionary up (or closing): the page under it doesn't turn.
-    function sheetUp() { return sheet.visible || card.visible }
+    // Contents and Notebook too.
+    function sheetUp() { return sheet.visible || card.visible || nav.visible }
+    // When they last closed: a second swipe, made because the first didn't seem to close them, turned the page (the
+    // owner's report, 2026-12-28).
+    property double navClosedAt: 0
     // Practice, the Word List or Translate open beside the book: its pages don't turn (the owner's report, 2026-12-16:
     // a page turned while changing cards; then "block the book while any practice tab is open"), while Settings' Lock
     // the Page While Practicing is on (the default). Words on the page can still be selected, and a link still followed.
     function practiceUp() { return practiceShown && app !== null && app.options.lockPageWhilePracticing !== false }
     signal settingsRequested()
     signal closeRequested()
+    signal speakRequested()
 
     function showChrome(on) { chrome = on }
     // The screenshot mode opens these by name.
@@ -85,6 +90,16 @@ Page {
     // left, upright above it.
     readonly property bool dockFirst: app ? app.options.practiceOnLeft === true : false
 
+    // Held sideways, a word's translation and its Dictionary card are a panel beside the page, at its right, instead of
+    // a sheet from the bottom (the owner's choice, 2026-12-28). With Practice on the left they are at the left, over
+    // it: the page keeps its place.
+    readonly property bool sideways: width > height && width >= 560
+    readonly property bool sheetsOnLeft: wide && practiceShown && dockFirst
+    readonly property real sheetWidth: Math.round(Math.min(380, Math.max(280, width * 0.44)))
+    // What the panel takes of the page's width, at the right (Practice and English Alongside there are under it).
+    readonly property real panelRoom: sideways && !sheetsOnLeft && (sheet.visible || card.visible) ? sheetWidth : 0
+    onPanelRoomChanged: book.keepSelectionInView(panelRoom > 0)
+
     BookPage {
         id: book
         objectName: "bookPage"
@@ -93,6 +108,9 @@ Page {
         anchors.left: practiceDock.visible && reader.wide && reader.dockFirst ? practiceDock.right : parent.left
         anchors.right: practiceDock.visible && reader.wide && !reader.dockFirst ? practiceDock.left
                        : alongsidePanel.visible && reader.wide ? alongsidePanel.left : parent.right
+        anchors.rightMargin: Math.max(0, reader.panelRoom - (!reader.wide ? 0
+                                                             : practiceDock.visible && !reader.dockFirst ? practiceDock.width
+                                                             : alongsidePanel.visible ? alongsidePanel.width : 0))
         // Under the book: Practice at the height it was last left at (not the one being dragged: the page is laid out
         // again only when the finger lifts), and English Alongside.
         anchors.bottom: footer.top
@@ -107,8 +125,8 @@ Page {
             enabled: !reader.selecting
             onTapped: (point) => {
                 if (Date.now() - reader.dismissedAt < 500) return   // this tap closed the selection's bar
+                if (card.opened) { card.close(); return }   // it can be over the other one
                 if (sheet.opened) { sheet.close(); return }
-                if (card.opened) { card.close(); return }
                 if (book.hasSelection) {
                     // The selection goes, and its bar with it (left open, it took the next tap).
                     book.clearSelection()
@@ -158,7 +176,7 @@ Page {
                 if (active) {
                     swipeX = 0
                     swipeY = 0
-                    noTurn = reader.sheetUp() || reader.practiceUp()
+                    noTurn = reader.sheetUp() || reader.practiceUp() || Date.now() - reader.navClosedAt < 600
                     return
                 }
                 if (reader.selecting) return
@@ -342,6 +360,7 @@ Page {
                 app: reader.app
                 theme: reader.theme
                 docked: true
+                onSpeakRequested: reader.speakRequested()
                 onCloseRequested: reader.practiceShown = false
             }
         }
@@ -370,7 +389,7 @@ Page {
                 Label {
                     Layout.fillWidth: true
                     text: (alongsidePanel.data_.title || "").toUpperCase()
-                    font.pixelSize: 12
+                    font.pixelSize: reader.theme.px(12)
                     font.weight: Font.DemiBold
                     font.letterSpacing: 1
                     color: reader.theme.muted
@@ -427,10 +446,14 @@ Page {
         }
         // "Page 7 of 1,180 · 6 min left in chapter": a tap on it switches to the pages left (and back).
         Label {
+            id: footerText
             objectName: "footerText"
             anchors.centerIn: parent
+            anchors.horizontalCenterOffset: -reader.panelRoom / 2   // under the page, beside a word's panel
             text: reader.app.pageText + (reader.app.chapterLeft.length > 0 ? "   ·   " + reader.app.chapterLeft : "")
-            font.pixelSize: 12
+            readonly property real room: footer.width - reader.panelRoom - 16
+            TextMetrics { id: footerWords; font.family: footerText.font.family; font.pixelSize: reader.theme.px(12); text: footerText.text }
+            font.pixelSize: Math.max(9, Math.floor(reader.theme.px(12) * Math.min(1, room / Math.max(1, footerWords.advanceWidth))))
             color: reader.theme.muted
             MouseArea {
                 anchors.fill: parent
@@ -486,7 +509,7 @@ Page {
                 text: "Aa"
                 theme: reader.theme
                 textColor: reader.theme.fg
-                font.pixelSize: 18
+                font.pixelSize: reader.theme.px(18)
                 font.family: reader.theme.serif
                 onClicked: look.opened ? look.close() : look.open()
             }
@@ -886,8 +909,10 @@ Page {
     NoteEditor { id: note; app: reader.app; theme: reader.theme; page: book; onClosed: book.clearSelection() }
     Navigator {
         id: nav
+        objectName: "navigator"
         app: reader.app
         theme: reader.theme
+        onClosed: reader.navClosedAt = Date.now()
         onExportRequested: { nav.close(); notebookTools.exportNotebook() }
         onImportRequested: { nav.close(); notebookTools.importHighlights() }
     }
@@ -908,22 +933,36 @@ Page {
         z: 10
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.bottom: parent.bottom
+        // Above the Back button and the menu's bottom row, not over them.
+        anchors.bottom: backChip.visible ? backChip.top : reader.chrome ? bottomBar.top : footer.top
         anchors.margins: 16
-        anchors.bottomMargin: footer.height + 16
-        height: toastText.implicitHeight + 24
+        anchors.bottomMargin: backChip.visible || reader.chrome ? 8 : 16
+        height: Math.max(toastText.implicitHeight + 24, toastUndo.visible ? toastUndo.height + 8 : 0)
         radius: 8
         color: reader.theme.pop
         border.color: reader.theme.line
         visible: toastText.text.length > 0 && toastTimer.running
         Label {
             id: toastText
-            anchors.fill: parent
+            anchors.left: parent.left
+            anchors.right: toastUndo.visible ? toastUndo.left : parent.right
+            anchors.verticalCenter: parent.verticalCenter
             anchors.margins: 12
             text: reader.app.message
             wrapMode: Text.Wrap
             font.pixelSize: reader.theme.small
             color: reader.theme.fg
+        }
+        Button {
+            id: toastUndo
+            objectName: "messageUndo"
+            anchors.right: parent.right
+            anchors.rightMargin: 8
+            anchors.verticalCenter: parent.verticalCenter
+            height: 48
+            visible: reader.app.messageUndo
+            text: qsTr("Undo")
+            onClicked: reader.app.undoHighlightRemoval()
         }
         Timer { id: toastTimer; interval: 6000 }
         Connections {
@@ -1011,7 +1050,12 @@ Page {
         app: reader.app
         theme: reader.theme
         page: book
-        onClosed: book.clearSelection()
+        side: reader.sideways
+        onLeft: reader.sheetsOnLeft
+        sideWidth: reader.sheetWidth
+        onEntryWordRequested: card.open()   // over this sheet: closed, this one shows again
+        onSettingsRequested: reader.settingsRequested()
+        onClosed: if (!card.visible) book.clearSelection()
     }
     DictionarySheet {
         id: card
@@ -1019,8 +1063,12 @@ Page {
         app: reader.app
         theme: reader.theme
         page: book
+        side: reader.sideways
+        onLeft: reader.sheetsOnLeft
+        sideWidth: reader.sheetWidth
         onTranslateRequested: reader.lookUpSelection()
         onSettingsRequested: reader.settingsRequested()
-        onClosed: if (!sheet.opened) book.clearSelection()
+        // (`visible`, not `opened`: a sheet still sliding in, for an engine chosen here, needs its words too.)
+        onClosed: if (!sheet.visible) book.clearSelection()
     }
 }

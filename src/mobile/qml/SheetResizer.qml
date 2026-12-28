@@ -49,13 +49,22 @@ MouseArea {
     function settle(h, v, mayClose) {
         const max = area.sheet.maxHeight
         if (mayClose && (v > flickSpeed || h < area.sheet.screenHeight * 0.2)) {
-            area.sheet.dragHeight = -1
+            // From where the finger left it: the height goes back to the usual one only when the sheet is gone
+            // (Connections below). Reset here, a sheet at its full height jumped up to it again and then closed (the
+            // owner's report, 2026-12-28: "it sort of collapses once, opens full and then collapses fully again").
+            snap.stop()
             area.sheet.close()
             return
         }
         // Flicked up, or dragged all the way up: the full height, for this sheet only.
         if (v < -flickSpeed || h >= max - 8) goTo(h, max, true)
         else goTo(h, Math.max(80, h), false)
+    }
+
+    Connections {
+        target: area.sheet
+        function onAboutToShow() { area.sheet.dragHeight = -1 }
+        function onClosed() { area.sheet.dragHeight = -1 }
     }
 
     onDoubleClicked: {

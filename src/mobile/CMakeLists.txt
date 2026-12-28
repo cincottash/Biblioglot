@@ -1,6 +1,6 @@
 # Biblioglot for phones and tablets: a Qt Quick touch interface over the same core as the desktop app (books,
 # layout, library, word log, translation). Android builds this; desktops can build it for testing.
-find_package(Qt6 6.5 REQUIRED COMPONENTS Quick QuickControls2)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Quick QuickControls2 Svg)
 # Qt's GUI internals (Qt 6.9 and later ask for them by name; earlier ones bring them with Gui).
 find_package(Qt6 QUIET COMPONENTS GuiPrivate)
 
@@ -10,6 +10,7 @@ qt_add_executable(freereader_mobile
     BookPage.cpp
     StatChartItem.cpp
     CardTurnItem.cpp
+    IconShape.cpp
     AndroidSystem.cpp
     AndroidSignIn.cpp
     AndroidBack.cpp
@@ -18,6 +19,8 @@ qt_add_executable(freereader_mobile
     ../app/ThemeCore.cpp
     ../app/ThemeData.cpp
     ../app/InterfaceLanguage.cpp
+    ../app/SpeakSession.cpp
+    ../app/VoiceRecorder.cpp
 )
 set_target_properties(freereader_mobile PROPERTIES OUTPUT_NAME FreeReaderMobile)
 if(ANDROID)
@@ -38,6 +41,10 @@ qt_add_qml_module(freereader_mobile
         qml/LibraryPage.qml
         qml/ReaderPage.qml
         qml/LookupSheet.qml
+        qml/WordSheet.qml
+        qml/SheetHead.qml
+        qml/EntryView.qml
+        qml/EnginePills.qml
         qml/SettingsPage.qml
         qml/Theme.qml
         qml/BarButton.qml
@@ -63,15 +70,17 @@ qt_add_qml_module(freereader_mobile
         qml/HighlightButton.qml
         qml/VoiceSettings.qml
         qml/RecentlyDeletedPage.qml
+        qml/SpeakPage.qml
     SOURCES
         BookPage.h
         MobileApp.h
         StatChartItem.h
         CardTurnItem.h
+        IconShape.h
 )
 
 target_include_directories(freereader_mobile PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(freereader_mobile PRIVATE freereader_core Qt6::Quick Qt6::QuickControls2)
+target_link_libraries(freereader_mobile PRIVATE freereader_core Qt6::Quick Qt6::QuickControls2 Qt6::Svg)
 
 # The app's controls style (the owner's report, 2026-12-16: square boxes beside rounded ones): Qt's Basic controls with
 # rounded shapes; Basic for every control it doesn't name.
@@ -93,6 +102,13 @@ qt_add_qml_module(biblioglot_style
 )
 target_link_libraries(biblioglot_style PRIVATE Qt6::Quick Qt6::QuickControls2)
 target_link_libraries(freereader_mobile PRIVATE biblioglot_styleplugin)
+# Speak: the microphone, and the recording played back (../app/VoiceRecorder.cpp). Sound in and out is in the module
+# itself; it needs none of the media plugins left out below.
+find_package(Qt6 QUIET COMPONENTS Multimedia)
+if(TARGET Qt6::Multimedia)
+    target_link_libraries(freereader_mobile PRIVATE Qt6::Multimedia)
+    target_compile_definitions(freereader_mobile PRIVATE HAVE_MULTIMEDIA)
+endif()
 # Hear Pronunciation and Read Aloud: the phone's own voices (Android's text-to-speech), when this Qt has the module.
 find_package(Qt6 QUIET COMPONENTS TextToSpeech)
 if(TARGET Qt6::TextToSpeech)
@@ -142,6 +158,13 @@ if(ANDROID)
         set_property(TARGET freereader_mobile APPEND PROPERTY QT_ANDROID_EXTRA_LIBS
             ${FREEREADER_ANDROID_OPENSSL_DIR}/${CMAKE_ANDROID_ARCH_ABI}/libcrypto_3.so
             ${FREEREADER_ANDROID_OPENSSL_DIR}/${CMAKE_ANDROID_ARCH_ABI}/libssl_3.so)
+    endif()
+    # Sentences translated without the internet: Bergamot as a library, built before the app (src/translator). A build
+    # without it has everything else.
+    if(DEFINED FREEREADER_ANDROID_TRANSLATOR_DIR)
+        set_property(TARGET freereader_mobile APPEND PROPERTY QT_ANDROID_EXTRA_LIBS
+            ${FREEREADER_ANDROID_TRANSLATOR_DIR}/${CMAKE_ANDROID_ARCH_ABI}/libbiblioglot_translator.so)
+        target_compile_definitions(freereader_mobile PRIVATE HAVE_TRANSLATOR_LIBRARY)
     endif()
 endif()
 

@@ -147,11 +147,23 @@ Page {
     component Chip: Button {
         id: chip
         flat: true
-        font.pixelSize: 14
+        font.pixelSize: stats.theme.px(14)
         implicitHeight: 40
+        Layout.fillWidth: true   // narrower when the two have no room side by side
+        Layout.maximumWidth: implicitWidth
         contentItem: RowLayout {
             spacing: 4
-            Label { text: chip.text; font: chip.font; color: stats.theme.fg; elide: Text.ElideRight; Layout.maximumWidth: 220 }
+            Label {
+                text: chip.text
+                font: chip.font
+                fontSizeMode: Text.HorizontalFit
+                minimumPixelSize: 12
+                verticalAlignment: Text.AlignVCenter
+                color: stats.theme.fg
+                elide: Text.ElideRight
+                Layout.fillWidth: true
+                Layout.maximumWidth: Math.min(220, implicitWidth)
+            }
             Icon { name: "chevronDown"; color: stats.theme.muted; width: 16; height: 16 }
         }
         background: Rectangle { radius: 20; color: stats.theme.pop; border.color: stats.theme.line }
@@ -175,6 +187,7 @@ Page {
             spacing: 10
 
             RowLayout {
+                Layout.fillWidth: true
                 spacing: 8
                 Chip {
                     objectName: "statsRange"
@@ -200,7 +213,6 @@ Page {
                 Chip {
                     objectName: "statsBook"
                     text: stats.bookName()
-                    Layout.fillWidth: false
                     onClicked: bookMenu.popup()
                     Menu {
                         id: bookMenu
@@ -246,7 +258,7 @@ Page {
                         readonly property real unit: (flow.width - (stats.columns - 1) * flow.spacing) / stats.columns
                         objectName: "statCard:" + cid
                         width: card.wideNow ? Math.min(flow.width, unit * 2 + flow.spacing) : unit
-                        height: 188
+                        height: Math.round(188 * (1 + (stats.theme.fontScale - 1) * 0.5))   // room for larger text
 
                         // Where it will land while it is carried.
                         Rectangle {
@@ -309,7 +321,9 @@ Page {
                                     width: parent.width - 58
                                     text: slot.card.title || ""
                                     elide: Text.ElideRight
-                                    font.pixelSize: 14
+                                    fontSizeMode: Text.HorizontalFit
+                                    minimumPixelSize: 11
+                                    font.pixelSize: stats.theme.px(14)
                                     font.weight: Font.DemiBold
                                     color: stats.theme.fg
                                 }
@@ -326,6 +340,7 @@ Page {
                                     accent: stats.theme.accent
                                     behind: stats.theme.pop
                                     dark: stats.theme.dark
+                                    textScale: stats.theme.fontScale
                                 }
                                 IconButton {
                                     objectName: "statCardMenu"
@@ -432,7 +447,7 @@ Page {
                 text: stats.openedCard ? stats.openedCard.about : ""
                 wrapMode: Text.Wrap
                 color: stats.theme.muted
-                font.pixelSize: 14
+                font.pixelSize: stats.theme.px(14)
             }
             Flow {
                 Layout.fillWidth: true
@@ -445,7 +460,7 @@ Page {
                         objectName: "statsStyle:" + modelData.key
                         text: modelData.name
                         flat: true
-                        font.pixelSize: 14
+                        font.pixelSize: stats.theme.px(14)
                         implicitHeight: 40
                         readonly property bool chosen: stats.openedCard && stats.openedCard.chosen === modelData.key
                         contentItem: Label { text: parent.text; font: parent.font; color: stats.theme.fg; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
@@ -472,6 +487,7 @@ Page {
                 accent: stats.theme.accent
                 behind: stats.theme.bg
                 dark: stats.theme.dark
+                textScale: stats.theme.fontScale
                 // A tap says what is under the finger.
                 TapHandler {
                     onTapped: (point) => {
@@ -488,7 +504,7 @@ Page {
                 visible: text !== ""
                 wrapMode: Text.Wrap
                 color: stats.theme.fg
-                font.pixelSize: 15
+                font.pixelSize: stats.theme.px(15)
                 font.weight: Font.DemiBold
             }
             // Every figure.
@@ -505,7 +521,7 @@ Page {
                         horizontalAlignment: index > 0 && stats.table.numbers ? Text.AlignRight : Text.AlignLeft
                         text: modelData
                         color: stats.theme.muted
-                        font.pixelSize: 13
+                        font.pixelSize: stats.theme.px(13)
                         elide: Text.ElideRight
                     }
                 }
@@ -526,7 +542,7 @@ Page {
                             horizontalAlignment: index > 0 && stats.table.numbers ? Text.AlignRight : Text.AlignLeft
                             text: modelData
                             color: index === 0 ? stats.theme.fg : stats.theme.muted
-                            font.pixelSize: 14
+                            font.pixelSize: stats.theme.px(14)
                             elide: Text.ElideRight
                         }
                     }
@@ -560,14 +576,14 @@ Page {
                 spacing: 6
                 RowLayout {
                     Layout.fillWidth: true
-                    Label { text: qsTr("CARDS"); color: stats.theme.muted; font.pixelSize: 12; font.weight: Font.DemiBold; font.letterSpacing: 1; Layout.fillWidth: true }
+                    Label { text: qsTr("CARDS"); color: stats.theme.muted; font.pixelSize: stats.theme.px(12); font.weight: Font.DemiBold; font.letterSpacing: 1; Layout.fillWidth: true }
                     BarButton { text: qsTr("Done"); theme: stats.theme; onClicked: customize.close() }
                 }
                 Label {
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap
                     color: stats.theme.muted
-                    font.pixelSize: 13
+                    font.pixelSize: stats.theme.px(13)
                     text: qsTr("Hold a card to move it; tap it to open it. Each card's menu has these choices too.")
                 }
                 Switch {
@@ -612,7 +628,7 @@ Page {
                             Layout.topMargin: 14
                             text: choice.modelData.group.toUpperCase()
                             color: stats.theme.muted
-                            font.pixelSize: 12
+                            font.pixelSize: stats.theme.px(12)
                             font.weight: Font.DemiBold
                             font.letterSpacing: 1
                         }

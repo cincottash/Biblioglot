@@ -122,7 +122,7 @@ Item {
                     anchors.margins: 6
                     placeholderText: qsTr("Type or Paste Text")
                     wrapMode: TextEdit.Wrap
-                    font.pixelSize: 18
+                    font.pixelSize: pane.theme.px(18)
                     color: pane.theme.fg
                     placeholderTextColor: pane.theme.muted
                     background: Item {}
@@ -152,7 +152,7 @@ Item {
                     Item { Layout.fillWidth: true }
                     Label {
                         text: input.text.length + " / 4000"
-                        font.pixelSize: 11
+                        font.pixelSize: pane.theme.px(11)
                         color: pane.theme.muted
                     }
                     IconButton {
@@ -184,7 +184,7 @@ Item {
                         objectName: "translateOutput"
                         Layout.fillWidth: true
                         wrapMode: Text.Wrap
-                        font.pixelSize: 18
+                        font.pixelSize: pane.theme.px(18)
                         text: pane.t.loading === true ? qsTr("Translating…")
                               : (pane.t.translation || "").length > 0 ? pane.t.translation
                               : (pane.t.nothing || "").length > 0 ? qsTr("No translation.")
@@ -207,8 +207,41 @@ Item {
                         objectName: "translateSource"
                         visible: (pane.t.source || "").length > 0 && pane.t.loading !== true
                         text: pane.t.source || ""
-                        font.pixelSize: 11
+                        font.pixelSize: pane.theme.px(11)
                         color: pane.theme.muted
+                    }
+                    // No answer, and the offline translator's model for these two languages isn't here yet: a download
+                    // away (as on the desktop).
+                    ColumnLayout {
+                        id: offer
+                        objectName: "translateModelOffer"
+                        readonly property var model: pane.app ? pane.app.translatorModels.find(function (m) { return m.key === pane.from + "-" + pane.to }) : undefined
+                        // Downloaded: the text that had no answer is translated at once.
+                        readonly property bool ready: model !== undefined && model.installed
+                        onReadyChanged: if (ready && (pane.t.nothing || "").length > 0) pane.translate(false)
+                        Layout.fillWidth: true
+                        spacing: 6
+                        visible: pane.t.loading !== true && (pane.t.nothing || "").length > 0 && model !== undefined && !model.installed
+                                 && pane.app.options.useOfflineTranslator === true
+                        Label {
+                            Layout.fillWidth: true
+                            wrapMode: Text.Wrap
+                            font.pixelSize: pane.theme.small
+                            color: pane.theme.muted
+                            text: qsTr("The offline translator works with no internet.")
+                        }
+                        ProgressBar {
+                            Layout.fillWidth: true
+                            visible: offer.model !== undefined && offer.model.downloading
+                            value: offer.model !== undefined ? Math.max(0, offer.model.progress) : 0
+                        }
+                        Button {
+                            objectName: "translateGetModel"
+                            enabled: offer.model !== undefined && !offer.model.waits
+                            text: offer.model !== undefined && offer.model.downloading ? qsTr("Cancel Download")
+                                  : qsTr("Download (%1 MB)").arg(offer.model !== undefined ? offer.model.sizeMb : 0)
+                            onClicked: offer.model.downloading ? pane.app.cancelTranslatorModel() : pane.app.downloadTranslatorModel(offer.model.key)
+                        }
                     }
                     Flow {
                         Layout.fillWidth: true

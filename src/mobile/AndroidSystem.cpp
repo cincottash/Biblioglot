@@ -77,6 +77,16 @@ void setLightSystemBars(bool light)
     });
 }
 
+double fontScale()
+{
+    const QJniObject context = QNativeInterface::QAndroidApplication::context();
+    if (!context.isValid()) return 1;
+    const QJniObject resources = context.callObjectMethod("getResources", "()Landroid/content/res/Resources;");
+    if (!resources.isValid()) return 1;
+    const QJniObject configuration = resources.callObjectMethod("getConfiguration", "()Landroid/content/res/Configuration;");
+    return configuration.isValid() ? double(configuration.getField<jfloat>("fontScale")) : 1;
+}
+
 bool shareText(const QString& chooserTitle, const QString& subject, const QString& text, const QString& mimeType)
 {
     const QJniObject activity = QNativeInterface::QAndroidApplication::context();
@@ -108,6 +118,7 @@ bool shareText(const QString& chooserTitle, const QString& subject, const QStrin
 
 void requestSystemBarInsets(QObject*, std::function<void(QMargins)>) {}
 void setLightSystemBars(bool) {}
+double fontScale() { return 1; }
 bool shareText(const QString&, const QString&, const QString&, const QString&) { return false; }
 
 #endif

@@ -282,8 +282,4 @@ private:
     QPushButton* m_translatorRemove;
     class QProgressBar* m_translatorProgress;
     void installTranslator(const QString& folder, const QString& error);
-    core::DictionaryDownload* m_modelDownload = nullptr;
-    QString m_modelPair;               // the model downloading now
-    QHash<QString, core::DictionaryDownload::Source> m_modelSources;
-    void installTranslatorModel(const QString& pair, const QString& unpacked, const QString& error);
 };

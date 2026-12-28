@@ -12,6 +12,7 @@
 #include "SegmentedTabs.h"
 #include "Settings.h"
 #include "SlowMoments.h"
+#include "SpeakTool.h"
 #include "TranslateTool.h"
 
 #include "AppearancePanel.h"
@@ -297,6 +298,8 @@ PracticeView::PracticeView(core::WordLog* log, Settings& settings, QWidget* pare
     m_tabList = m_tabs->addTab("list", tr("Word List"), "tabWordList");
     m_tabTranslate = m_tabs->addTab("translate", tr("Translate"), "tabTranslate");
     m_tabTranslate->setToolTip(tr("Type or paste any text and see its translation"));
+    m_tabSpeak = m_tabs->addTab("mic", tr("Speak"), "tabSpeak");
+    m_tabSpeak->setToolTip(tr("Practice your pronunciation, or have a conversation"));
     h->addWidget(m_tabs);
     // The full window's way back to the panel beside the book (the owner's request, 2026-11-25: the panel's button
     // makes it bigger, and nothing made it smaller again).
@@ -340,6 +343,9 @@ PracticeView::PracticeView(core::WordLog* log, Settings& settings, QWidget* pare
         emit wordSaved(id);
     });
     m_pages->addWidget(m_translateTool);
+    m_speakTool = new SpeakTool;
+    connect(m_speakTool, &SpeakTool::translationSettingsRequested, this, &PracticeView::translationSettingsRequested);
+    m_pages->addWidget(m_speakTool);
     lay->addWidget(m_pages, 1);
 
     // Leaving keeps a session: Practice again shows the card left (the owner's request, 2026-12-09: "starting flash
@@ -351,6 +357,7 @@ PracticeView::PracticeView(core::WordLog* log, Settings& settings, QWidget* pare
     });
     connect(m_tabList, &QPushButton::clicked, this, &PracticeView::showList);
     connect(m_tabTranslate, &QPushButton::clicked, this, &PracticeView::showTranslate);
+    connect(m_tabSpeak, &QPushButton::clicked, this, &PracticeView::showSpeak);
 }
 
 void PracticeView::showPractice()
@@ -461,12 +468,19 @@ void PracticeView::showTranslate()
     m_tabTranslate->setChecked(true);
 }
 
+void PracticeView::showSpeak()
+{
+    m_pages->setCurrentIndex(SpeakPage);
+    m_tabSpeak->setChecked(true);
+}
+
 void PracticeView::setTheme(const Theme& t)
 {
     m_theme = t;
     m_back->setIcon(icons::icon("back", t.fg));
     m_tabs->setTheme(t);
     m_translateTool->setTheme(t);
+    m_speakTool->setTheme(t);
     m_beside->setIcon(icons::icon("collapse", t.fg));   // as the panel's Restore
     showListSort();   // the direction's arrow in the theme's color
     sizeCardButtons();   // another theme, another font: the card's buttons one width again
@@ -639,7 +653,7 @@ QWidget* PracticeView::buildStart()
         auto* s = new SegmentedTabs;
         for (const auto& [text, id] : tabs) s->addTab("", text, id);
         s->setStretched(true);
-        s->setMinimumWidth(240);
+        s->setUsualWidth(240);   // narrower in a narrow panel beside the book, down to its names
         s->setMaximumWidth(340);
         return s;
     };
@@ -3094,7 +3108,9 @@ void PracticeView::setCompact(bool on)
     m_beside->setVisible(!on && m_canShowBeside);
     m_tabs->setText(0, on ? tr("Flashcards") : tr("Practice"));
     m_tabs->setStretched(on);   // beside the book: across the panel; the whole window: beside the heading
+    m_tabs->setFitting(on);
     m_translateTool->setCompact(on);
+    m_speakTool->setCompact(on);
     // Beside the book the column fills the panel; in the whole window it is centred.
     m_startCol->setMinimumWidth(on ? 0 : 320);
     m_startOuter->setStretch(0, on ? 0 : 1);
@@ -3107,9 +3123,16 @@ void PracticeView::setCompact(bool on)
     // Beside the book the panel is narrow: Start Practice under the title, not beside it.
     m_startHead->setDirection(on ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
     for (QGridLayout* g : std::as_const(m_startGrids)) g->setColumnMinimumWidth(0, on ? 0 : 124);
+    if (QLayout* l = m_startCol->layout()) l->setContentsMargins(on ? 12 : 16, 24, on ? 12 : 16, 24);
     m_cardFrame->setMinimumWidth(on ? 0 : 360);
     placeCardButtons(on);
     applyListColumns();
+}
+
+int PracticeView::narrowest() const
+{
+    const auto* start = static_cast<const QScrollArea*>(m_pages->widget(StartPage));
+    return start->widget()->minimumSizeHint().width() + start->verticalScrollBar()->sizeHint().width();
 }
 
 void PracticeView::placeCardButtons(bool compact)

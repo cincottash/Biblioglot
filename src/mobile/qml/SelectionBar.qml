@@ -89,10 +89,22 @@ Popup {
             }
         }
         Rectangle { Layout.fillWidth: true; height: 1; color: bar.theme.line }
-        RowLayout {
+        // One row, or two where the words have no room side by side (a large font, a longer language).
+        GridLayout {
+            id: actions
             Layout.fillWidth: true
-            spacing: 0
+            columnSpacing: 0
+            rowSpacing: 0
+            readonly property var labels: choices.model.map(c => c.label)
+            readonly property real needed: labels.reduce((w, l) => w + Math.max(22, wordSize.advanceWidth(l)) + 6, 0)
+            columns: needed <= bar.availableWidth ? labels.length : Math.ceil(labels.length / 2)
+            readonly property int usual: bar.theme ? bar.theme.px(11) : 11
+            readonly property real longest: labels.reduce((w, l) => Math.max(w, wordSize.advanceWidth(l)), 1)
+            readonly property int labelPx: columns === labels.length ? usual
+                                           : Math.max(11, Math.floor(usual * Math.min(1, (bar.availableWidth / columns - 8) / longest)))
+            FontMetrics { id: wordSize; font.family: bar.font.family; font.pixelSize: actions.usual }
             Repeater {
+                id: choices
                 model: [
                     {"icon": "translate", "label": qsTr("Translate"), "act": "translate"},
                     {"icon": "explain", "label": qsTr("Explain"), "act": "explain"},
@@ -105,7 +117,8 @@ Popup {
                 delegate: AbstractButton {
                     required property var modelData
                     Layout.fillWidth: true
-                    implicitHeight: 56
+                    Layout.preferredWidth: actions.columns < actions.labels.length ? 1 : -1   // two rows: even columns
+                    implicitHeight: Math.max(56, 32 + Math.ceil(wordSize.height))
                     objectName: "sel-" + modelData.act
                     contentItem: Column {
                         spacing: 2
@@ -113,7 +126,7 @@ Popup {
                         Label {
                             anchors.horizontalCenter: parent.horizontalCenter
                             text: modelData.label
-                            font.pixelSize: 11   // seven choices side by side on a phone
+                            font.pixelSize: actions.labelPx   // seven choices side by side on a phone
                             color: bar.theme.fg
                         }
                     }

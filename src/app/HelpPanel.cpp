@@ -193,7 +193,7 @@ QString HelpPanel::html() const
           tr("<b>Footnotes</b> open in a small pop-up. <b>Pictures</b> open full size when clicked."),
           tr("<b>Any size:</b> drag a pop-up's edges or corner, or a panel's edge beside the page, to make it bigger or "
              "smaller; it keeps that size. Double-click the grip or the edge for the usual size."),
-          tr("<b>Full screen:</b> F11. <b>Every command</b> with a search box: Ctrl+K (%1).")
+          tr("<b>Full screen:</b> F11, and Esc to leave. <b>Every command</b> with a search box: Ctrl+K (%1).")
               .arg(link(QStringLiteral("commands"), tr("Show Commands")))});
 
     section("translation");
@@ -202,11 +202,14 @@ QString HelpPanel::html() const
              "sentence first; <b>Flip</b> shows its definitions in the book's language. A passage shows its translation."),
           tr("On the card: <b>Hear Pronunciation</b> and <b>Highlight</b>, which highlights the word without another "
              "right-click. A passage's pop-up also has <b>Copy</b>."),
+          tr("<b>Remove Highlight</b> takes that place out of the Word List too; <b>Undo</b> brings both back."),
+          tr("<b>A single word</b> starts with the offline dictionary's entry. <b>Translate With,</b> under an answer, "
+             "asks another engine."),
           tr("<b>Explain This Sentence</b> (Ctrl+Shift+E): the sentence translated, with notes on its grammar and idioms."),
           tr("<b>Your language alongside:</b> %1 (Ctrl+Shift+B) is a work in progress for now: the command says so. It "
              "will translate every paragraph on the page in a panel beside it.")
               .arg(link(QStringLiteral("bilingual"), tr("Show %1 Alongside").arg(core::languages::displayName(core::languages::readerLanguage())))),
-          tr("<b>Where answers come from,</b> in this order: Google's Gemini (online, free), LM Studio on your computer, "
+          tr("<b>Where the other answers come from,</b> in this order: Google's Gemini (online, free), LM Studio on your computer, "
              "the offline dictionaries, the offline translator, then last of all your Word List. Each can be switched off in "
              "Settings ▸ Translation. When Gemini or LM Studio takes longer than its <b>Wait</b> time there over a word "
              "or passage (2.5 seconds at first), the next one answers instead."),
@@ -245,6 +248,9 @@ QString HelpPanel::html() const
           tr("<b>While reading:</b> the <b>Practice</b> button in the header (Ctrl+P) opens flashcards and the words of "
              "this page beside the book."),
           tr("<b>In the library:</b> %1 opens Practice in the whole window.").arg(link(QStringLiteral("practice"), tr("Practice Words"))),
+          tr("<b>Speak:</b> say a sentence from your Word List and see which words weren't clear and how to say them, or "
+             "have a conversation about what you are reading. Click the microphone (or press Space), talk, and click it "
+             "again. Gemini listens (it needs your Gemini key)."),
           tr("Choose the directions (the book's language first, yours first, definition, a sentence with a gap), flip the "
              "card or type the answer, and the order."),
           tr("<b>Newest First</b> starts with the word you highlighted or looked up last, also one in the Word List for "

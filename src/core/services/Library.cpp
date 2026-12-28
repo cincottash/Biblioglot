@@ -7,6 +7,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QJsonDocument>
+#include <QSet>
 #include <QSqlDatabase>
 #include <QSqlError>
 #include <QSqlQuery>
@@ -74,6 +75,26 @@ LibraryBook readBook(const QSqlQuery& q)
     b.pageCount = q.value(10).toString();
     b.hasCover = q.value(11).toBool();
     return b;
+}
+
+// The place each opens at, as far as it was read on any device, not only this one (the owner's report, 2026-12-28: the
+// home screen said 89 % and the book, read on the phone, opened at 91 %).
+void showPlaces(const Library* library, QList<LibraryBook>& books)
+{
+    // Only books with a place from elsewhere or a mark can differ from what the row says.
+    QSet<int> ids;
+    QSqlQuery q(QSqlDatabase::database(library->connectionName()));
+    for (const char* table : {"positions_remote", "annotations"})
+        if (q.exec(QStringLiteral("SELECT DISTINCT book_id FROM %1").arg(QLatin1String(table))))
+            while (q.next()) ids.insert(q.value(0).toInt());
+    for (LibraryBook& b : books) {
+        if (!ids.contains(b.id)) continue;
+        const sync::PlaceChoice place = sync::placeToOpen(library, b.id);
+        if (!place.found || !place.open.read) continue;
+        if (place.open.progress > 0) b.progress = place.open.progress;   // 0: not known for this place
+        if (!place.open.pageLabel.isEmpty()) b.pageLabel = place.open.pageLabel;
+        if (!place.open.pageCount.isEmpty()) b.pageCount = place.open.pageCount;
+    }
 }
 
 }  // namespace
@@ -488,6 +509,7 @@ QList<LibraryBook> Library::books(bool withElsewhere) const
     QSqlQuery q(QSqlDatabase::database(m_connection));
     if (!q.exec(QString::fromLatin1(kBookColumns) + (withElsewhere ? QString() : QStringLiteral("WHERE b.path NOT LIKE 'sync:%'")))) return out;
     while (q.next()) out << readBook(q);
+    showPlaces(this, out);
     return out;
 }
 
@@ -510,6 +532,7 @@ QList<LibraryBook> Library::recentBooks(int limit) const
     q.addBindValue(limit);
     if (!q.exec()) return out;
     while (q.next()) out << readBook(q);
+    showPlaces(this, out);
     return out;
 }
 
@@ -519,7 +542,10 @@ LibraryBook Library::book(int id) const
     QSqlQuery q(QSqlDatabase::database(m_connection));
     q.prepare(QString::fromLatin1(kBookColumns) + QStringLiteral("WHERE b.id=?"));
     q.addBindValue(id);
-    return q.exec() && q.next() ? readBook(q) : LibraryBook();
+    if (!q.exec() || !q.next()) return {};
+    QList<LibraryBook> one{readBook(q)};
+    showPlaces(this, one);
+    return one.first();
 }
 
 QByteArray Library::cover(int bookId) const

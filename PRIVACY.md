@@ -1,6 +1,6 @@
 # Biblioglot privacy policy
 
-*Last updated: November 28, 2026. The full policy, including Google Drive Sync, is on Biblioglot's website:
+*Last updated: December 28, 2026. The full policy, including Google Drive Sync, is on Biblioglot's website:
 [cincottash.github.io/Biblioglot/privacy.html](https://cincottash.github.io/Biblioglot/privacy.html).*
 
 Biblioglot is an e-book reader for Android, Windows and Linux, made by cincottash. This page says what happens to
@@ -34,9 +34,15 @@ the Limited Use requirements.
   [Google's privacy policy](https://policies.google.com/privacy)); on Gemini's free tier Google may use it to improve
   its products. Your key is stored encrypted, with an encryption key that stays in Android's Keystore (on a computer:
   in the system's key store), and is sent only to Google. Without a key, no text leaves your device.
-- **Dictionary downloads (optional).** When you tap Download in Settings, Biblioglot downloads the dictionary file
-  from Biblioglot's page on GitHub. GitHub sees the request like any web download (your IP address); nothing else is
-  sent.
+- **Speaking practice with Google Gemini (optional).** In Practice ▸ Speak, recording starts when you tap the microphone
+  button and ends when you tap it again (or after 30 seconds). The recording is then sent to Google's Gemini service
+  with your own key, together with the sentence you were asked to say, or, in a conversation, what was said before, a
+  few words from your Word List and the title and author of the book you are reading (never of a book you keep
+  offline). Biblioglot keeps the last recording in memory, to play it back to you, and never saves it. Without a key,
+  nothing is recorded or sent.
+- **Downloads (optional).** When you tap Download in Settings, Biblioglot downloads the dictionary or the offline
+  translator's file from Biblioglot's page on GitHub. GitHub sees the request like any web download (your IP
+  address); nothing else is sent.
 - **Links you tap.** "Get a Free Key", "Full Definition" (Wiktionary) and "Report" open your web browser. "Report"
   opens a pre-filled issue on Biblioglot's GitHub page with the selected text and the answer being reported; nothing
   is sent unless you choose to submit it there, and what you submit is public on GitHub.
@@ -48,7 +54,8 @@ to it stays on your computer.
 
 ## Permissions
 
-- **Internet and network state:** for Gemini lookups and dictionary downloads, only when you use them.
+- **Internet and network state:** for Gemini and downloads, only when you use them.
+- **Microphone:** for Practice ▸ Speak only. Android asks you the first time; everything else works without it.
 - **Files:** books are chosen with Android's own file picker; Biblioglot reads only the files you pick.
 
 ## Children

@@ -20,7 +20,10 @@ ApplicationWindow {
     readonly property int safeTop: app.safeTop
     readonly property int safeBottom: app.safeBottom
 
-    Theme { id: appTheme; colors: win.app.colors }
+    Theme { id: appTheme; colors: win.app.colors; fontScale: win.app.fontScale }
+
+    // Text without a size of its own (buttons, fields, lists, menus): as large as the phone wants it.
+    font.pixelSize: appTheme.px(Qt.application.font.pixelSize)
 
     // The controls (buttons, fields, sliders) in the theme's colors: a highlighted button in the accent color.
     palette.window: appTheme.bg
@@ -48,6 +51,7 @@ ApplicationWindow {
         else if (name === "welcome") welcome.open()
         else if (name === "guide") stack.push(guideScreen)
         else if (name === "deleted") stack.push(deletedScreen)
+        else if (name === "speak" || name === "conversation") { stack.push(speakScreen); if (name === "conversation") win.app.setSpeakMode("talk") }
         else if (name === "words" || name === "practice") { stack.push(wordsScreen); if (name === "practice") stack.currentItem.startPractice() }
         else if (name === "menu" && stack.currentItem && stack.currentItem.showChrome) stack.currentItem.showChrome(true)
         else if (name.startsWith("part:") && stack.currentItem && stack.currentItem.showPart) stack.currentItem.showPart(name.substring(5))
@@ -69,6 +73,7 @@ ApplicationWindow {
             theme: appTheme
             onSettingsRequested: stack.push(settingsScreen)
             onWordsRequested: (tab) => stack.push(wordsScreen, { tab: tab })
+            onSpeakRequested: stack.push(speakScreen)
             onStatisticsRequested: stack.push(statsScreen)
             onGuideRequested: stack.push(guideScreen)
         }
@@ -88,6 +93,7 @@ ApplicationWindow {
             app: win.app
             theme: appTheme
             onSettingsRequested: stack.push(settingsScreen)
+            onSpeakRequested: stack.push(speakScreen)
             onCloseRequested: stack.pop()
         }
     }
@@ -96,6 +102,16 @@ ApplicationWindow {
         WordsPage {
             app: win.app
             theme: appTheme
+            onSpeakRequested: stack.push(speakScreen)
+            onCloseRequested: stack.pop()
+        }
+    }
+    Component {
+        id: speakScreen
+        SpeakPage {
+            app: win.app
+            theme: appTheme
+            onSettingsRequested: stack.push(settingsScreen)
             onCloseRequested: stack.pop()
         }
     }
@@ -236,6 +252,9 @@ ApplicationWindow {
         }
     }
     onClosing: (close) => {
-        close.accepted = win.goBack()
+        const leave = win.goBack()
+        // On a phone the app goes to the background, as from the newer Androids' Back (exitApp).
+        if (leave && Qt.platform.os === "android") win.app.exitApp()
+        close.accepted = leave && Qt.platform.os !== "android"
     }
 }

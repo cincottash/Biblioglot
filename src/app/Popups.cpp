@@ -1,5 +1,6 @@
 #include "Popups.h"
 
+#include "CardPlace.h"
 #include "ResizeGrips.h"
 
 #include <QApplication>
@@ -99,10 +100,7 @@ void NotePopup::showNote(const QString& text, const QRect& anchor, std::function
     const int textH = m_text->heightForWidth(w - 44);
     const int h = qMin(most, textH + 90 + 2 * frameWidth());
     resize(w, h);
-    int x = qBound(16, anchor.center().x() - w / 2, p->width() - w - 16);
-    int y = anchor.bottom() + 10;
-    if (y + h > p->height() - 16) y = anchor.top() - h - 10;
-    move(x, qMax(16, y));
+    move(cardPlace(anchor, QSize(w, h), p->size()));
     show();
     raise();
     setFocus();

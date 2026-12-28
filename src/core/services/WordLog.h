@@ -13,13 +13,17 @@
 #include <QSet>
 
 #include <functional>
+#include <QJsonObject>
 #include <QList>
 #include <QString>
 #include <QStringList>
 
+class QSqlDatabase;
+
 namespace core {
 
 class Library;
+struct Annotation;
 struct TranslationResult;
 
 struct WordSeenAt;
@@ -206,6 +210,26 @@ public:
                    const QString& meaningLanguage = QString()) const;
     bool update(const WordEntry& e);                 // meaning, note, star; marks the meaning as edited
     void remove(int id);                             // with its cards and their history
+    // A highlight taken away (the owner's request, 2026-12-28: "Removing highlight should remove it from word list";
+    // chosen: "keep the other entries but delete the entry I removed the highlight of, not all instances of that word"):
+    // the place it gave its word goes, on the other devices too; the word itself, with its cards, only when that was its
+    // last place. `highlight` is the annotation as it was. Undone by restoreHighlighted with what this returns.
+    struct Unhighlighted {
+        QString word;              // empty: no word of the Word List was at the highlight
+        bool wordRemoved = false;  // its last place: the word went too
+        QStringList places;        // the places that went (book, spine and start)
+        QString highlight;         // the highlight itself, for sync::restoreDeleted (kept here by the apps)
+        QJsonObject before;        // the word's row (and, when it went, its cards, reviews and decks) from before
+    };
+    Unhighlighted removeHighlighted(const Annotation& highlight);
+    // What happened to the word in between stays (looked up again, practised, its own note): only what went comes back.
+    bool restoreHighlighted(const Unhighlighted& what);
+    // Book and Page, and Go to Word, show the latest of the word's places (the one they showed went). False: it has none.
+    static bool showLatestPlace(QSqlDatabase db, int wordId);
+    // A word's places without those taken away since they were last seen; `removed`: when the place with this key
+    // (placeKey: book, spine and start) was, else empty.
+    static QString withoutRemovedPlaces(const QString& places, const std::function<QString(const QString& placeKey)>& removed);
+    static bool hasPlace(const QString& places, const QString& placeKey);
     int count() const;
     QList<QPair<int, QString>> booksWithWords() const;   // (book id, title), by title
 

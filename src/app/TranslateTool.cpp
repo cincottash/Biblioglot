@@ -150,8 +150,14 @@ TranslateTool::TranslateTool(Settings& settings, QWidget* parent) : QWidget(pare
     m_source->setStyleSheet(QStringLiteral("font-size: 11px;"));
     m_source->setWordWrap(true);
     m_source->setProperty("testId", "translateSource");
+    m_getModel = new QPushButton;
+    m_getModel->setProperty("testId", "translateGetModel");
+    m_getModel->setCursor(Qt::PointingHandCursor);
+    m_getModel->setFocusPolicy(Qt::NoFocus);
+    m_getModel->hide();
     out->addWidget(m_output);
     out->addWidget(m_details);
+    out->addWidget(m_getModel, 0, Qt::AlignLeft);
     out->addStretch(1);
     out->addWidget(m_source);
     auto* outBar = new QHBoxLayout;
@@ -220,6 +226,13 @@ TranslateTool::TranslateTool(Settings& settings, QWidget* parent) : QWidget(pare
         m_copy->setText(tr("Copied"));
     });
     connect(m_askGemini, &QPushButton::clicked, this, &TranslateTool::askGemini);
+    connect(m_getModel, &QPushButton::clicked, this, [this] {
+        if (!m_offline) return;
+        // Canceled: modelFinished says so, and the button offers the download again.
+        if (!m_offline->downloadingModel().isEmpty()) return m_offline->cancelModelDownload();
+        m_offline->downloadModel(missingModel());
+        showModelOffer();
+    });
     connect(m_add, &QPushButton::clicked, this, [this] {
         if (!m_log || m_result.isEmpty()) return;
         core::WordPlace place;
@@ -290,6 +303,41 @@ void TranslateTool::setTranslator(core::TranslationService* service)
     });
 }
 
+void TranslateTool::setOfflineTranslator(core::OfflineTranslator* offline)
+{
+    m_offline = offline;
+    if (!offline) return;
+    connect(offline, &core::OfflineTranslator::modelProgress, this, [this](const QString& pair, qint64 got, qint64 total) {
+        if (pair != missingModel() || m_getModel->isHidden()) return;
+        m_source->setText(tr("%1 of %2 MB").arg(QLocale().toString(double(got) / 1e6, 'f', 1), QLocale().toString(double(total) / 1e6, 'f', 1)));
+    });
+    connect(offline, &core::OfflineTranslator::modelFinished, this, [this](const QString& pair, const QString& error) {
+        if (m_getModel->isHidden()) return;   // not what is shown here
+        if (error.isEmpty() && missingModel().isEmpty()) return translateNow();   // it can be translated now
+        showModelOffer();
+        if (pair == missingModel()) m_source->setText(error);
+    });
+}
+
+QString TranslateTool::missingModel() const
+{
+    if (!m_offline || !m_settings.useOfflineTranslator || !m_offline->hasProgram() || m_offline->hasPair(fromLanguage(), toLanguage())) return {};
+    return fromLanguage() + QLatin1Char('-') + toLanguage();
+}
+
+void TranslateTool::showModelOffer()
+{
+    const QString pair = missingModel();
+    const qint64 size = pair.isEmpty() ? 0 : m_offline->modelSource(pair).size;
+    if (size <= 0) return m_getModel->hide();
+    const bool busy = !m_offline->downloadingModel().isEmpty();
+    // The words before the button is shown: showing it lays the panel out at once, with the width it has then.
+    m_getModel->setText(busy ? tr("Cancel Download") : tr("Download (%1 MB)").arg((size + 500000) / 1000000));
+    m_getModel->show();
+    m_getModel->setToolTip(tr("The offline translator's model for these two languages, from Biblioglot's page on GitHub"));
+    m_source->setText(busy ? tr("Connecting…") : QString());
+}
+
 void TranslateTool::setTheme(const Theme& t)
 {
     m_theme = t;
@@ -356,6 +404,14 @@ void TranslateTool::ask(const QString& onlyProvider)
     m_details->hide();
     m_source->clear();
     m_askGemini->hide();
+    m_getModel->hide();
+    // Only the offline translator, and it has no model for these languages: said at once, with the download (the
+    // owner's report, 2026-12-28: English into Spanish only said that nothing was found).
+    if (onlyProvider == core::OfflineTranslator::tr("Offline translator") && !missingModel().isEmpty()) {
+        m_lookupId = 0;
+        showResult({}, QString());
+        return;
+    }
     // Typed here, not in a book: never held back by a book's Keep This Book Offline.
     m_translator->setOfflineOnly(false);
     m_lookupId = m_translator->translate(r);
@@ -367,12 +423,20 @@ void TranslateTool::showResult(const core::TranslationResult& r, const QString& 
     m_output->setObjectName(r.isEmpty() ? QStringLiteral("Muted") : QString());
     m_output->style()->unpolish(m_output);
     m_output->style()->polish(m_output);
+    m_getModel->hide();
     if (m_input->toPlainText().trimmed().isEmpty()) {
         m_output->setText(tr("Translation"));
         m_details->hide();
         m_source->clear();
     } else if (r.isEmpty()) {
         QString text = why.isEmpty() ? tr("No translation.") : why;
+        const bool offlineAsked = engine().isEmpty() || engine() == core::OfflineTranslator::tr("Offline translator");
+        const bool noModel = offlineAsked && !missingModel().isEmpty();
+        if (noModel) {
+            const QString lacks = tr("The offline translator can't translate from %1 into %2 yet: its model for that isn't downloaded.")
+                                      .arg(core::languages::displayName(fromLanguage()), core::languages::displayName(toLanguage()));
+            text = why.isEmpty() ? lacks : why + QLatin1Char('\n') + lacks;
+        }
         if (!engine().isEmpty())
             text += QLatin1Char('\n') + tr("Only %1 was asked: choose Automatic to ask the other engines too.").arg(m_engine->currentText());
         else if (m_settings.useGemini && m_settings.geminiExplainOnly)
@@ -381,6 +445,7 @@ void TranslateTool::showResult(const core::TranslationResult& r, const QString& 
         m_details->setText(text);
         m_details->show();
         m_source->clear();
+        if (noModel) showModelOffer();
     } else {
         m_output->setText(r.translation);
         // A word: what kind of word, its dictionary form, its other meanings.

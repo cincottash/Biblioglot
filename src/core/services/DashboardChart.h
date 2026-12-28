@@ -33,9 +33,9 @@ struct ChartMark {
 };
 
 // Draws `card` as `style` into `r` (large: an opened card, with its scale's values, bigger type, every row it fits).
-// `hover`: the mark under the pointer (-1: none), drawn stronger.
+// `hover`: the mark under the pointer (-1: none), drawn stronger. `textScale`: the phone's font size (1: the usual one).
 QList<ChartMark> paintCard(QPainter& p, const QRectF& r, const Card& card, const QString& style, const ChartColors& colors,
-                           const QFont& font, bool large, int hover);
+                           const QFont& font, bool large, int hover, double textScale = 1);
 
 // The style a card is drawn in: the one chosen when it fits the card, else the card's own, else its kind's first.
 QString resolveStyle(const Card& card, const QString& chosen);

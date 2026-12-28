@@ -25,6 +25,7 @@ class ImageViewer;
 class QMenu;
 class QNetworkAccessManager;
 class QStackedWidget;
+class QToolButton;
 class ReaderView;
 class LibraryView;
 class PracticeView;
@@ -141,6 +142,8 @@ protected:
     void dragEnterEvent(QDragEnterEvent*) override;
     void dropEvent(QDropEvent*) override;
     void resizeEvent(QResizeEvent*) override;
+    void changeEvent(QEvent*) override;
+    void keyPressEvent(QKeyEvent*) override;   // Esc leaves full screen
 
 private:
     void buildCommands();
@@ -158,6 +161,7 @@ private:
     void changeTextSize(int delta);
     void setColumns(const QString& mode);
     void toggleFullScreen();
+    void showFullScreenState(const Theme& t);   // the menu bar, and every screen's Full Screen button
     void changeDataFolder();
     void about();
     void showTheme(const Theme& t, bool preview);
@@ -250,6 +254,7 @@ private:
     ReaderView* m_reader;
     PracticeView* m_practice = nullptr;
     PracticeView* m_practiceSide = nullptr;   // the practice workspace beside the page (in the reader)
+    class SpeakSession* m_speak = nullptr;    // Speak, shown by both
     HelpPanel* m_help = nullptr;
     QWidget* m_body = nullptr;            // the central widget: the screens and the guide
     class QHBoxLayout* m_bodyLay = nullptr;
@@ -290,4 +295,5 @@ private:
     QString m_lastError;
     QTimer* m_settingsTimer;
     bool m_wasMaximized = false;
+    QList<QToolButton*> m_fullButtons;   // one in the header of the library, Practice, Search All Books and Statistics
 };

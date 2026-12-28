@@ -192,7 +192,7 @@ void Settings::setCustomOrder(const QList<int>& ids)
 
 QStringList Settings::translationOrderKeys()
 {
-    // The offline sentence translator is the desktop's only (the phone leaves it out).
+    // A phone build without the offline sentence translator leaves that one out.
     return {QStringLiteral("gemini"), QStringLiteral("lmstudio"), QStringLiteral("dictionary"), QStringLiteral("translator")};
 }
 

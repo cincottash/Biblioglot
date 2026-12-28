@@ -70,6 +70,16 @@ DictionaryDownload::Source DictionaryDownload::translatorModel(const QString& pa
     return s;
 }
 
+DictionaryDownload::Source DictionaryDownload::spanishEnglishModel()
+{
+    Source s;   // entry empty: the whole pack is unpacked into a folder
+    s.url = QUrl(QStringLiteral("https://github.com/cincottash/Biblioglot/releases/download/offline-translator-1/FreeReader-offline-translator-linux-x64.zip"));
+    s.sha256 = "37d60635125e8193e8419e01e98e9e59b6b3aa97e213b9abca5bd0a02cac57fb";
+    s.size = 31105442;
+    s.unpackedSize = 48934585;
+    return s;
+}
+
 DictionaryDownload::Source DictionaryDownload::offlineTranslator()
 {
     Source s;   // entry empty: the whole pack is unpacked into a folder
@@ -79,10 +89,7 @@ DictionaryDownload::Source DictionaryDownload::offlineTranslator()
     s.size = 30277946;
     s.unpackedSize = 48009153;
 #elif defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID) && defined(Q_PROCESSOR_X86_64)
-    s.url = QUrl(QStringLiteral("https://github.com/cincottash/Biblioglot/releases/download/offline-translator-1/FreeReader-offline-translator-linux-x64.zip"));
-    s.sha256 = "37d60635125e8193e8419e01e98e9e59b6b3aa97e213b9abca5bd0a02cac57fb";
-    s.size = 31105442;
-    s.unpackedSize = 48934585;
+    return spanishEnglishModel();
 #endif
     return s;
 }

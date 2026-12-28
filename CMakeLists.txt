@@ -43,6 +43,8 @@ if(NOT ANDROID)
 endif()
 # Spoken pronunciation in the translation pop-up, when this Qt has the module.
 find_package(Qt6 QUIET COMPONENTS TextToSpeech)
+# The microphone, for Speak (src/app/VoiceRecorder.h), when this Qt has the module.
+find_package(Qt6 QUIET COMPONENTS Multimedia)
 find_package(ZLIB REQUIRED)
 # 7-Zip and RAR comics (CB7, CBR) through libarchive, when it is there (desktop builds); without it they get a
 # plain message.
@@ -144,6 +146,7 @@ add_library(freereader_core STATIC
     src/core/practice/Scheduler.cpp
     src/core/practice/Answer.cpp
     src/core/practice/Session.cpp
+    src/core/practice/Speaking.cpp
     src/core/translate/Translation.cpp
     src/core/translate/AiProviders.cpp
     src/core/translate/TranslationService.cpp
@@ -262,6 +265,10 @@ target_link_libraries(freereader_ui PUBLIC freereader_core Qt6::Widgets Qt6::Svg
 if(TARGET Qt6::TextToSpeech)
     target_link_libraries(freereader_ui PUBLIC Qt6::TextToSpeech)
     target_compile_definitions(freereader_ui PUBLIC HAVE_TEXT_TO_SPEECH)
+endif()
+if(TARGET Qt6::Multimedia)
+    target_link_libraries(freereader_ui PUBLIC Qt6::Multimedia)
+    target_compile_definitions(freereader_ui PUBLIC HAVE_MULTIMEDIA)
 endif()
 # A log of where each start and close got to (Biblioglot-startup.log in the temporary folder), for builds made to
 # find a start that shows no window; never in a release.

@@ -1,10 +1,13 @@
 #include "MainWindow.h"
+#include "Icons.h"
 
 #include "AppData.h"
 #include "Popups.h"
 #include "ReaderView.h"
 #include "LibraryView.h"
 #include "PracticeView.h"
+#include "SpeakSession.h"
+#include "SpeakTool.h"
 #include "StartupTrace.h"
 #include "TranslateTool.h"
 #include "LibrarySearchView.h"
@@ -45,7 +48,9 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QKeyEvent>
 #include <QMouseEvent>
+#include <QToolButton>
 #include <QClipboard>
 #include <QCloseEvent>
 #include <QDir>
@@ -182,8 +187,30 @@ MainWindow::MainWindow(Settings& settings, core::Library* library, bool interact
     m_practiceSide->setInteractive(interactive);
     m_practiceSide->setTranslator(m_translator);
     m_reader->setPracticeView(m_practiceSide);
+    // Speak: one for both, so a conversation goes on when the panel becomes the whole window. It is read aloud with the
+    // reader's voices, which are quiet while the microphone listens.
+    m_speak = new SpeakSession(this);
+    m_speak->setMouse(true);
+    m_speak->setWordLog(m_words.get());
+    m_speak->setAround([this] {
+        SpeakSession::Around a;
+        a.offlineBooks = m_settings.offlineBooks;
+        if (m_engine->isOpen() && !m_reader->bookIsOffline()) {
+            const core::LibraryBook b = m_library->book(m_reader->bookId());
+            a.title = b.title;
+            a.author = b.author;
+        }
+        return a;
+    });
+    connect(m_speak, &SpeakSession::sayRequested, this, [this](const QString& text, const QString& language) {
+        if (const QString problem = m_reader->speechProblem(language); !problem.isEmpty()) m_speak->setProblem(problem);
+        else m_reader->speak(text, language);
+    });
+    connect(m_speak, &SpeakSession::hushRequested, m_reader, &ReaderView::stopReadingAloud);
     // The Word List's Dictionary (right-click a word): the same dictionaries as the reader's, and its voice.
     for (PracticeView* v : {m_practice, m_practiceSide}) {
+        v->translateTool()->setOfflineTranslator(m_offline);
+        v->speakTool()->setSession(m_speak);
         v->setDictionaries({m_definitionsEs, m_dictionaryEn, m_dictionary, m_dictionaryEnEs});
         connect(v, &PracticeView::speakRequested, m_reader, &ReaderView::speak);
         // A card's word read aloud by itself, with the voices and settings of reading (the owner's request, 2026-12-16).
@@ -208,6 +235,24 @@ MainWindow::MainWindow(Settings& settings, core::Library* library, bool interact
     m_stack->addWidget(m_statistics);
     connect(m_statistics, &StatisticsView::settingsChanged, this, &MainWindow::saveSettingsSoon);
     m_stack->setCurrentWidget(m_start);   // the library first, whatever order the screens were added in
+    // Full Screen in the header of every screen, as in the reader's (the owner's request, 2026-12-28: turned on in a book,
+    // it couldn't be turned off from the library). In full screen it says so in words.
+    for (QWidget* screen : {static_cast<QWidget*>(m_start), static_cast<QWidget*>(m_practice), static_cast<QWidget*>(m_librarySearch),
+                            static_cast<QWidget*>(m_statistics)}) {
+        auto* bar = screen->findChild<QWidget*>(QStringLiteral("Bar"));
+        if (!bar || !bar->layout()) continue;
+        auto* b = new QToolButton;
+        b->setObjectName(QStringLiteral("Icon"));
+        b->setMinimumSize(36, 36);
+        b->setIconSize(QSize(20, 20));
+        b->setCursor(Qt::PointingHandCursor);
+        b->setFocusPolicy(Qt::NoFocus);
+        b->setText(tr("Leave Full Screen"));
+        b->setProperty("testId", "screenFullScreen");
+        bar->layout()->addWidget(b);
+        connect(b, &QToolButton::clicked, this, &MainWindow::toggleFullScreen);
+        m_fullButtons << b;
+    }
     // The screens, and the Getting Started guide beside them on the right when it is open.
     m_body = new QWidget;
     m_bodyLay = new QHBoxLayout(m_body);
@@ -1083,6 +1128,7 @@ void MainWindow::applyTranslationSettings()
     m_gemini->setEnabled(m_settings.useGemini);
     m_gemini->setModel(m_settings.geminiModel);
     m_gemini->setExplainOnly(m_settings.geminiExplainOnly);
+    m_speak->setGemini(m_gemini->key(), m_settings.geminiModel, m_settings.useGemini);
     m_lmStudio->setEnabled(m_settings.useLmStudio);
     m_lmStudio->setAddress(m_settings.lmStudioAddress);
     m_lmStudio->setModel(m_settings.lmStudioModel);
@@ -1444,8 +1490,42 @@ void MainWindow::toggleFullScreen()
         m_wasMaximized = isMaximized();
         showFullScreen();
     }
-    menuBar()->setVisible(!isFullScreen());
-    m_reader->setFullScreenIcon(isFullScreen());
+    showFullScreenState(m_theme);
+}
+
+void MainWindow::showFullScreenState(const Theme& t)
+{
+    const bool full = isFullScreen();
+    menuBar()->setVisible(!full);
+    m_reader->setFullScreenIcon(full);
+    for (QToolButton* b : std::as_const(m_fullButtons)) {
+        b->setIcon(icons::icon(full ? "exitFullscreen" : "fullscreen", t.fg));
+        b->setToolButtonStyle(full ? Qt::ToolButtonTextBesideIcon : Qt::ToolButtonIconOnly);
+        b->setToolTip(full ? tr("Leave Full Screen (F11 or Esc)") : tr("Full Screen (F11)"));
+    }
+}
+
+void MainWindow::changeEvent(QEvent* e)
+{
+    QMainWindow::changeEvent(e);
+    // Left or entered some other way than by the app's own button and keys (the system's).
+    if (e->type() == QEvent::WindowStateChange && m_reader) showFullScreenState(m_theme);
+}
+
+void MainWindow::keyPressEvent(QKeyEvent* e)
+{
+    // Esc leaves full screen (the owner's request, 2026-12-28) when nothing else took it: a pop-up, a selection or a
+    // search open closes first.
+    if (e->key() == Qt::Key_Escape && isReading() && m_reader->closePopups()) {
+        e->accept();
+        return;
+    }
+    if (e->key() == Qt::Key_Escape && e->modifiers() == Qt::NoModifier && isFullScreen()) {
+        toggleFullScreen();
+        e->accept();
+        return;
+    }
+    QMainWindow::keyPressEvent(e);
 }
 
 void MainWindow::changeDataFolder()
@@ -1722,6 +1802,7 @@ void MainWindow::showTheme(const Theme& t, bool preview)
     m_librarySearch->setTheme(t);
     m_statistics->setTheme(t);
     m_imageViewer->setTheme(t);
+    showFullScreenState(t);
 }
 
 void MainWindow::endPreview()

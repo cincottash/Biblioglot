@@ -41,14 +41,17 @@ Page {
             qsTr("The translation sheet and the Dictionary card: drag the top strip to any height (it's kept), flick it down to close it, and double-tap it to fit the answer again. The arrow at its right, or a flick up, makes this sheet full height; at full height the arrow closes it."),
             qsTr("Dictionary: the word's card from the offline dictionaries (Flip for the other language). Translate: the meaning in this sentence. Explain: the whole sentence, with notes on its grammar and idioms."),
             qsTr("Listen reads the words aloud; the speaker on a card says the word."),
-            qsTr("Highlight in a color, add a note, or bookmark the word. Everything is in the Notebook (Contents and Notebook > Notebook).") ] },
+            qsTr("Highlight in a color, add a note, or bookmark the word. Everything is in the Notebook (Contents and Notebook > Notebook)."),
+            qsTr("Removing a highlight takes that place out of the Word List too; Undo brings both back.") ] },
         { title: qsTr("Translation"), lines: [
+            qsTr("A single word starts with the offline dictionary's entry. The buttons at the bottom ask another engine."),
             qsTr("Gemini (Google, online) answers in context; add a free key in Settings. The offline dictionaries work without the internet. Your Word List is asked last."),
             qsTr("At Gemini's daily limit (the free plan's), a lookup that would ask Gemini asks first: Ask Gemini Anyway, or go on with the next engine. The question says when the limit renews."),
             qsTr("In Settings: use Gemini only for Explain This Sentence, how long to wait for it, and Keep This Book Offline."),
             qsTr("Show %1 Alongside (the menu's bottom bar) is a work in progress for now: the button says so. It will show each paragraph of the page in your language, under the page or beside it on a tablet.").arg(guide.app.alongsideText.title || "") ] },
         { title: qsTr("Practice"), lines: [
             qsTr("Every word you translate or highlight joins the Word List. Practice shows them as flashcards, with the same schedule as the desktop. In the library, the Practice button opens Flashcards, the Word List or Translate; while reading, the menu's Practice opens them under the book."),
+            qsTr("Speak, in Practice: say a sentence from your Word List and see which words weren't clear and how to say them, or have a conversation about what you are reading. Tap the microphone, talk, and tap it again. Gemini listens (it needs your Gemini key)."),
             qsTr("On a card: tap it to turn it over and back; tap left of it for the card before, right of it for the next, or swipe it. The ⋮ beside the star: Practice Menu, Restart, End Session."),
             qsTr("Under the book, drag the bar at the top of the cards for more cards or more page; drag or flick it all the way up for the whole screen. While Practice, the Word List or Translate is open there, a swipe doesn't turn the book's page."),
             qsTr("The lock in the practice panel's header keeps the page from turning; tap it to let the page turn, and again to lock it."),
@@ -98,7 +101,7 @@ Page {
                     Label {
                         Layout.topMargin: 14
                         text: modelData.title.toUpperCase()
-                        font.pixelSize: 12
+                        font.pixelSize: guide.theme.px(12)
                         font.weight: Font.DemiBold
                         font.letterSpacing: 1
                         color: guide.theme.muted

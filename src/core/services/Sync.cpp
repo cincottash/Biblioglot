@@ -741,6 +741,42 @@ MergeResult SyncEngine::merge(const QByteArray& file)
     };
     auto obj = [&](const char* name) { return root.value(QLatin1String(name)).toArray(); };
 
+    // Places a word lost with their highlights (WordLog::removeHighlighted), there and here. A word that lost its last
+    // place that way is noted as deleted too, not after that place: another device can know it at other places, and there
+    // it stays, with those (the owner's choice: not every instance of the word goes).
+    for (const QJsonValue& v : obj("tombstones")) {
+        const QJsonObject t = v.toObject();
+        if (t.value(QStringLiteral("kind")).toString() == QLatin1String("place"))
+            keepTomb(QStringLiteral("place"), t.value(QStringLiteral("key")).toString(), t.value(QStringLiteral("deleted")).toString());
+    }
+    QHash<QString, QString> lastPlaceGone;   // a word's key -> when the last of them went
+    for (auto it = tombs.cbegin(); it != tombs.cend(); ++it) {
+        const QStringList part = it.key().split(kSep);
+        if (part.size() != 4 || part[0] != QLatin1String("place")) continue;
+        QString& last = lastPlaceGone[key({part[1], part[2]})];
+        last = qMax(last, it.value());
+    }
+    auto placesLeft = [&](const QString& wordKey, const QString& places) {
+        return WordLog::withoutRemovedPlaces(places, [&](const QString& place) { return tombs.value(key({QStringLiteral("place"), wordKey, place})); });
+    };
+    // Whether a word deleted then is kept by its other places.
+    auto keptByPlaces = [&](const QString& wordKey, const QString& deleted, const QString& places) {
+        return !deleted.isEmpty() && lastPlaceGone.value(wordKey) >= deleted &&
+               !QJsonDocument::fromJson(placesLeft(wordKey, places).toUtf8()).array().isEmpty();
+    };
+    // The places of a word here, and in Book and Page the latest of them when the one there was taken away.
+    auto writePlaces = [&](int wordId, const QString& wordKey, const QString& places) {
+        exec(s, QStringLiteral("UPDATE words SET places=? WHERE id=?"), {places, wordId});
+        QSqlQuery f(db);
+        f.prepare(QStringLiteral("SELECT COALESCE(b.content_hash, '') || '|' || w.spine || '|' || w.sel_start FROM words w LEFT JOIN books b ON b.id=w.book_id "
+                                 "WHERE w.id=?"));
+        f.addBindValue(wordId);
+        if (!f.exec() || !f.next()) return;
+        const QString shown = f.value(0).toString();
+        f.finish();
+        if (tombs.contains(key({QStringLiteral("place"), wordKey, shown})) && !WordLog::hasPlace(places, shown)) WordLog::showLatestPlace(db, wordId);
+    };
+
     // 0. A pause before big deletions: more than the limit of highlights, notes and bookmarks, or any book, wait for
     //    the owner (held, and not kept as deletions here until then). What this device held from that file before is
     //    worked out again from the file as it is now.
@@ -830,10 +866,17 @@ MergeResult SyncEngine::merge(const QByteArray& file)
                 gone = true;
             }
         } else if (kind == QLatin1String("word") && part.size() == 2) {
+            QVariant places;
             if (find(QStringLiteral("SELECT id, sync_modified FROM words WHERE language=? AND word_key=?"), {part[0], part[1]}, &id, &modified) &&
-                modified < deleted) {
-                exec(s, QStringLiteral("DELETE FROM words WHERE id=?"), {id});
-                gone = true;
+                modified < deleted && find(QStringLiteral("SELECT places FROM words WHERE id=?"), {id}, &places, nullptr)) {
+                if (keptByPlaces(k, deleted, places.toString())) {
+                    // As a change made now: the device it was deleted on gets it back, with the places it has here.
+                    writePlaces(id.toInt(), k, placesLeft(k, places.toString()));
+                    exec(s, QStringLiteral("UPDATE words SET sync_modified=? WHERE id=?"), {stamp(), id});
+                } else {
+                    exec(s, QStringLiteral("DELETE FROM words WHERE id=?"), {id});
+                    gone = true;
+                }
             }
         } else if (kind == QLatin1String("card") && part.size() == 3) {
             if (find(QStringLiteral("SELECT c.id, c.sync_modified FROM cards c JOIN words w ON w.id=c.word_id "
@@ -1063,13 +1106,18 @@ MergeResult SyncEngine::merge(const QByteArray& file)
     for (const QJsonValue& v : obj("words")) {
         const QJsonObject o = v.toObject();
         const QString lang = o.value(QStringLiteral("language")).toString(), k = o.value(QStringLiteral("key")).toString();
-        const QString m = o.value(QStringLiteral("m")).toString();
+        QString m = o.value(QStringLiteral("m")).toString();
         if (lang.isEmpty() || k.isEmpty()) continue;
         const int bid = bookIds.value(o.value(QStringLiteral("book")).toString());
+        const QString wordKey = key({lang, k}), places = o.value(QStringLiteral("places")).toString();
         QVariant id;
         QString modified;
         const bool exists = find(QStringLiteral("SELECT id, sync_modified FROM words WHERE language=? AND word_key=?"), {lang, k}, &id, &modified);
-        const int action = decide(exists, modified, m, QStringLiteral("word"), key({lang, k}));
+        int action = decide(exists, modified, m, QStringLiteral("word"), wordKey);
+        if (!exists && !action && keptByPlaces(wordKey, tombs.value(key({QStringLiteral("word"), wordKey})), places)) {
+            action = 1;   // it went here with its highlight, and is at another place there: as a change made now
+            m = stamp();
+        }
         QSqlQuery up(db);
         if (action == 1) {
             up.prepare(QStringLiteral("INSERT INTO words (language, word_key, book_id, sync_modified, %1) VALUES (?,?,?,?,%2)")
@@ -1089,7 +1137,6 @@ MergeResult SyncEngine::merge(const QByteArray& file)
         if (action && !up.exec() && sqlError.isEmpty()) sqlError = up.lastError().text();
         count(action);
         // Its places, combined with this device's (whichever copy of the word won), when the word is here.
-        const QString places = o.value(QStringLiteral("places")).toString();
         if (!places.isEmpty()) {
             QSqlQuery p(db);
             p.prepare(QStringLiteral("SELECT id, places FROM words WHERE language=? AND word_key=?"));
@@ -1098,13 +1145,10 @@ MergeResult SyncEngine::merge(const QByteArray& file)
             if (p.exec() && p.next()) {
                 const int wordId = p.value(0).toInt();
                 const QString mine = p.value(1).toString();
-                const QString both = WordLog::combinedPlaces(mine, places);
-                if (both != mine) {
-                    p.prepare(QStringLiteral("UPDATE words SET places=? WHERE id=?"));
-                    p.addBindValue(both);
-                    p.addBindValue(wordId);
-                    if (!p.exec() && sqlError.isEmpty()) sqlError = p.lastError().text();
-                }
+                p.finish();
+                // Without those whose highlight was removed since, on either device.
+                const QString both = placesLeft(wordKey, WordLog::combinedPlaces(mine, places));
+                if (both != mine || action) writePlaces(wordId, wordKey, both);
             }
         }
     }
@@ -1581,6 +1625,17 @@ bool restoreDeleted(Library* library, const QString& uid)
     return ok;
 }
 
+// "1,180" -> 1180 (any language's separators); 0 when it isn't a number ("xiv").
+static int pageNumberOf(const QString& label)
+{
+    QString digits;
+    for (const QChar c : label) {
+        if (c.isDigit()) digits += QChar(u'0' + c.digitValue());
+        else if (c.isLetter()) return 0;
+    }
+    return digits.toInt();
+}
+
 PlaceChoice placeToOpen(const Library* library, int bookId)
 {
     PlaceChoice c;
@@ -1687,7 +1742,11 @@ PlaceChoice placeToOpen(const Library* library, int bookId)
     if (hasMarked && (!readHere || bestRead.position < marked.position)) {
         bestIsOwn = false;
         // (When it is on the same screen as the place, the book opens on that screen either way.)
-        if (hasRead && !hasFurthest) marked.pageCount = ownRead.pageCount;
+        // Its percentage isn't kept with it: worked out from its page, for the home screen (inside the page's own share of
+        // the book, never less than the place read before it, and never enough to call the book finished).
+        marked.pageCount = !bestRead.pageCount.isEmpty() ? bestRead.pageCount : jump.pageCount;
+        const int page = pageNumberOf(marked.pageLabel), pages = pageNumberOf(marked.pageCount);
+        marked.progress = page > 0 && page <= pages ? qBound(bestRead.progress, (page - 0.5) / pages, qMax(bestRead.progress, 0.994)) : bestRead.progress;
         bestRead = marked;
         furthestDevice.clear();
         hasFurthest = false;

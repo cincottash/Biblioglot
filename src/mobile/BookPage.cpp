@@ -211,9 +211,25 @@ void BookPage::onLayoutReady(int spine)
 
 void BookPage::setPosition(const core::Position& p) { moveTo(p); }
 
+void BookPage::keepSelectionInView(bool on)
+{
+    if (on) {
+        if (m_kept || !hasSelection() || m_selSpine != m_anchor.spine) return;
+        m_home = m_anchor;
+        m_kept = true;
+        m_anchor.offset = m_selStart;
+    } else {
+        if (!m_kept) return;
+        m_kept = false;
+        m_anchor = m_home;
+    }
+    render();
+}
+
 void BookPage::moveTo(const core::Position& p)
 {
     if (!m_app || !m_app->engine()->book()) return;
+    m_kept = false;
     if (!m_toImage.isNull()) {   // a jump during a turn: the turn ends at once
         m_turn->stop();
         m_fromImage = m_toImage = QImage();

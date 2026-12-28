@@ -1,6 +1,6 @@
 // A line icon drawn from an SVG path on a 24×24 grid (the desktop app's icon shapes), in any color and size.
 import QtQuick
-import QtQuick.Shapes
+import FreeReaderMobile
 
 Item {
     id: icon
@@ -28,6 +28,9 @@ Item {
         "theme": "M12 4.5a7.5 7.5 0 1 1 0 15a7.5 7.5 0 1 1 0-15z",
         "explain": "M4 5h16v11H10l-5 4v-4H4zM8 9h8M8 12h5",
         "speaker": "M4 9.5h4l5-4v13l-5-4H4zM16.5 9a4.5 4.5 0 0 1 0 6M19 6.5a8.5 8.5 0 0 1 0 11",
+        // Speak: a microphone, and a tick for the words that were clear.
+        "mic": "M12 3.5a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0v-5a3 3 0 0 1 3-3zM5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3",
+        "check": "M5 12.5l4.5 4.5L19 7.5",
         "tune": "M4 8h8M16 8h4M4 16h3M11 16h9M14 6a2 2 0 1 1 0 4a2 2 0 1 1 0-4zM9 14a2 2 0 1 1 0 4a2 2 0 1 1 0-4z",
         "stop": "M7 7h10v10H7z",
         "flip": "M4 9h13l-3-3M20 15H7l3 3",
@@ -54,19 +57,10 @@ Item {
         "unlock": "M7 11h10a2 2 0 0 1 2 2v5.5a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V13a2 2 0 0 1 2-2zM8 11V8a4 4 0 0 1 7.6-1.7"
     })
 
-    Shape {
-        anchors.centerIn: parent
-        width: 24
-        height: 24
-        scale: Math.min(icon.width, icon.height) / 24
-        preferredRendererType: Shape.CurveRenderer
-        ShapePath {
-            strokeColor: icon.color
-            strokeWidth: 1.8
-            fillColor: icon.filled ? icon.color : "transparent"
-            capStyle: ShapePath.RoundCap
-            joinStyle: ShapePath.RoundJoin
-            PathSvg { path: icon.paths[icon.name] || "" }
-        }
+    IconShape {
+        anchors.fill: parent
+        path: icon.paths[icon.name] || ""
+        color: icon.color
+        filled: icon.filled
     }
 }

@@ -26,6 +26,13 @@ public:
     void setTheme(const Theme& t);
     // Fill the width given (beside the book) or take only what the names need (the whole window).
     void setStretched(bool on);
+    // The width it takes when there is room (it can be narrower, down to its names).
+    void setUsualWidth(int px);
+    // Narrow, the names alone with little room around them; the icons come back when there is room (Practice beside the
+    // book, with four sections in a panel that can be 360 px wide).
+    void setFitting(bool on);
+    QSize sizeHint() const override;
+    QSize minimumSizeHint() const override;
 
 signals:
     void currentChanged(int index);
@@ -37,6 +44,8 @@ protected:
 private:
     void placePill(bool animate);
     void paintIcons();
+    void fit();
+    int namesWidth(int around) const;   // of all the names, each with this much beside it
 
     QHBoxLayout* m_lay;
     QButtonGroup* m_group;
@@ -44,5 +53,7 @@ private:
     QPropertyAnimation* m_slide;
     QList<QPushButton*> m_tabs;
     QList<QByteArray> m_icons;
+    int m_usualWidth = 0;
+    bool m_fitting = false, m_tight = false;
     Theme m_theme = Theme::midnight();
 };

@@ -97,6 +97,15 @@ void Annotations::remove(int id)
     q.exec();
 }
 
+QString Annotations::uid(int id) const
+{
+    if (!isOpen()) return {};
+    QSqlQuery q(QSqlDatabase::database(m_connection));
+    q.prepare(QStringLiteral("SELECT uid FROM annotations WHERE id=?"));
+    q.addBindValue(id);
+    return q.exec() && q.next() ? q.value(0).toString() : QString();
+}
+
 Annotation Annotations::get(int id) const
 {
     if (!isOpen()) return {};

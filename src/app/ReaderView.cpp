@@ -78,23 +78,7 @@
 
 namespace {
 
-// The name on the card's side in the book's language, written in that language (the side is all in it).
-QString bookDictionaryTitle(const QString& book)
-{
-    if (book == QLatin1String("es")) return QStringLiteral("Diccionario de español");
-    if (book == QLatin1String("en")) return QStringLiteral("English Dictionary");
-    return ReaderView::tr("%1 Dictionary").arg(core::languages::displayName(book));
-}
-
-// The word's entry on Wiktionary: the `edition` in the reader's language, at the book language's section.
-QUrl wiktionaryUrl(const core::DictionaryCard& card, const QString& edition, const QString& book)
-{
-    if (card.isEmpty()) return {};
-    QUrl u(QStringLiteral("https://%1.wiktionary.org/wiki/").arg(edition) +
-           QString(card.headwords.first().word).replace(QLatin1Char(' '), QLatin1Char('_')));
-    if (edition != book) u.setFragment(QLocale::languageToString(QLocale(book).language()));
-    return u;
-}
+using core::bookDictionaryTitle;
 
 // The side in the book's language when nothing has the word in it: says why, and offers the download where a
 // dictionary of definitions exists for that language.
@@ -168,7 +152,7 @@ ReaderView::ReaderView(core::BookEngine* engine, core::Library* library, Setting
     m_tocButton = iconButton("toc", tr("Contents (Ctrl+T)"), m_theme);
     m_tocButton->setCheckable(true);
     m_tocButton->setProperty("testId", "tocButton");
-    m_fullButton = iconButton("fullscreen", tr("Full screen (F11)"), m_theme);
+    m_fullButton = iconButton("fullscreen", tr("Full Screen (F11)"), m_theme);
     m_searchButton = iconButton("search", tr("Search This Book (Ctrl+F)"), m_theme);
     m_searchButton->setCheckable(true);
     m_searchButton->setProperty("testId", "searchButton");
@@ -279,10 +263,7 @@ ReaderView::ReaderView(core::BookEngine* engine, core::Library* library, Setting
     // While dragging, the panel follows the mouse and so does the book's text, one layout at a time (PageView::
     // setHoldLayout); a guide line with the panel changing only on release didn't look like resizing, and text kept
     // as it was stopped following once the page was narrower than its column (the owner's reports, 2026-11-25/26).
-    auto clampWidth = [this](int wanted) {
-        const int least = m_practicePanel->narrowest();
-        return qBound(least, wanted, qMax(least, width() - otherPanelsWidth(m_practicePanel) - 360));
-    };
+    auto clampWidth = [this](int wanted) { return practiceRoom(wanted); };
     connect(m_practicePanel, &PracticePanel::widthDragging, this, [this, clampWidth](int wanted) {
         m_pages->setHoldLayout(true);
         m_practicePanel->setFixedWidth(clampWidth(wanted));
@@ -371,6 +352,21 @@ ReaderView::ReaderView(core::BookEngine* engine, core::Library* library, Setting
         emit appearanceChanged();   // the settings file is saved
         m_pages->setFocus();
     });
+    // A highlight removed took its word's entry from the Word List: said for a moment, a click brings both back.
+    m_undoChip = new QPushButton(m_pages);
+    m_undoChip->setObjectName(QStringLiteral("Chip"));
+    m_undoChip->setCursor(Qt::PointingHandCursor);
+    m_undoChip->setFocusPolicy(Qt::NoFocus);
+    m_undoChip->setProperty("testId", "undoChip");
+    m_undoChip->setToolTip(tr("Brings the highlight and its Word List entry back"));
+    m_undoChip->hide();
+    m_undoChipTimer.setSingleShot(true);
+    m_undoChipTimer.setInterval(8000);
+    connect(&m_undoChipTimer, &QTimer::timeout, m_undoChip, &QWidget::hide);
+    connect(m_undoChip, &QPushButton::clicked, this, [this] {
+        undoHighlightRemoval();
+        m_pages->setFocus();
+    });
     m_note = new NotePopup(m_pages);
     m_translate = new TranslationPopup(m_pages);
     connect(m_translate, &TranslationPopup::settingsRequested, this, [this] {
@@ -396,7 +392,7 @@ ReaderView::ReaderView(core::BookEngine* engine, core::Library* library, Setting
     connect(m_dictCard, &DictionaryPopup::sizeChosen, this, keepSize(&Settings::dictionaryCardWidth, &Settings::dictionaryCardHeight));
     connect(m_note, &NotePopup::sizeChosen, this, keepSize(&Settings::notePopupWidth, &Settings::notePopupHeight));
     connect(m_dictCard, &DictionaryPopup::translateRequested, this, [this] { translateSelection(false); });
-    connect(m_translate, &TranslationPopup::askGeminiRequested, this, &ReaderView::askGemini);
+    connect(m_translate, &TranslationPopup::engineRequested, this, &ReaderView::askEngine);
     connect(m_translate, &TranslationPopup::stopRequested, this, &ReaderView::stopLookup);
     connect(m_translate, &TranslationPopup::retryRequested, this, &ReaderView::retryLookup);
     connect(m_translate, &TranslationPopup::goBackRequested, this, [this] { backToFirstAnswer(QString()); });
@@ -404,9 +400,9 @@ ReaderView::ReaderView(core::BookEngine* engine, core::Library* library, Setting
         // Closed while waiting (Esc, a click elsewhere): the question stops instead of going on unseen.
         if (m_translator && m_lookupId > 0) m_translator->stop(m_lookupId);
         m_lookupId = 0;
-        m_askingGemini = false;
+        m_askingEngine.clear();
     });
-    connect(m_dictCard, &DictionaryPopup::askGeminiRequested, this, &ReaderView::askGemini);
+    connect(m_dictCard, &DictionaryPopup::engineRequested, this, &ReaderView::askEngine);
     // Highlight from the pop-ups, without the right-click menu.
     connect(m_translate, &TranslationPopup::highlightRequested, this, &ReaderView::toggleLookupHighlight);
     connect(m_dictCard, &DictionaryPopup::highlightRequested, this, &ReaderView::toggleLookupHighlight);
@@ -563,11 +559,7 @@ ReaderView::ReaderView(core::BookEngine* engine, core::Library* library, Setting
         m_notes->update(a);
         refreshAnnotations();
     });
-    connect(m_notebook, &NotebookPanel::deleteRequested, this, [this](int id) {
-        if (!m_notes) return;
-        m_notes->remove(id);
-        refreshAnnotations();
-    });
+    connect(m_notebook, &NotebookPanel::deleteRequested, this, &ReaderView::removeAnnotation);
     connect(m_notebook, &NotebookPanel::recentlyDeletedRequested, this, &ReaderView::recentlyDeletedRequested);
     connect(m_notebook, &NotebookPanel::exportRequested, this, [this] {
         if (!m_interactive || !m_bookId) return;
@@ -794,6 +786,7 @@ void ReaderView::showBook(int bookId, const core::Position& start)
     m_history.clear();
     m_backChip->hide();
     m_syncChip->hide();
+    m_undoChip->hide();
     m_syncOffered.clear();   // a newly opened book: its places may be offered again
     m_note->hide();
     const core::Book* book = m_engine->book();
@@ -894,10 +887,20 @@ bool ReaderView::isSettled() const
     return m_engine->isOpen() && m_engine->index() && !m_lookTimer.isActive() && m_pages->isReady();
 }
 
+bool ReaderView::closePopups()
+{
+    bool any = false;
+    for (QWidget* w : {static_cast<QWidget*>(m_translate), static_cast<QWidget*>(m_dictCard), static_cast<QWidget*>(m_note)}) {
+        any = any || w->isVisible();
+        w->hide();
+    }
+    return any;
+}
+
 void ReaderView::setFullScreenIcon(bool fullScreen)
 {
     m_fullButton->setIcon(icons::icon(fullScreen ? "exitFullscreen" : "fullscreen", m_theme.fg));
-    m_fullButton->setToolTip(fullScreen ? tr("Leave full screen (F11)") : tr("Full screen (F11)"));
+    m_fullButton->setToolTip(fullScreen ? tr("Leave Full Screen (F11 or Esc)") : tr("Full Screen (F11)"));
 }
 
 void ReaderView::onIndexReady()
@@ -1522,99 +1525,118 @@ void ReaderView::translateSelection(bool dictionaryFirst)
         m_translate->showNothing(tr("Translation isn't available."));
         return;
     }
+    const core::TranslationRequest r = requestForSelection();
+    m_dictionaryFirst = dictionaryFirst;
+    readHere({m_lookupSpine, m_lookupStart});   // read up to this word
+    readWordAloud(text);
+    m_translator->setOfflineOnly(bookIsOffline());
+    m_lookupId = m_translator->translate(r);
+}
+
+core::TranslationRequest ReaderView::requestForSelection()
+{
+    // The selection as a lookup: kept, for Translate With, the word log and Highlight.
+    const QString text = m_pages->selectedText().trimmed();
     core::TranslationRequest r;
     r.text = text.size() > 4000 ? text.left(4000) : text;
     r.sentence = m_pages->selectionSentence();
     if (r.sentence.size() > 600 || r.sentence == r.text) r.sentence.clear();
     r.from = languageCode();
-    m_dictionaryFirst = dictionaryFirst;
+    m_lookupText = text;
+    m_lookupAnchor = m_pages->rangeRect(m_pages->selectionSpine(), m_pages->selectionStart(), m_pages->selectionEnd());
     m_lookupSpine = m_pages->selectionSpine();
     m_lookupStart = m_pages->selectionStart();
     m_lookupEnd = m_pages->selectionEnd();
-    readHere({m_lookupSpine, m_lookupStart});   // read up to this word
-    readWordAloud(text);
     m_lookupSentence = r.sentence.isEmpty() ? r.text : r.sentence;
     m_lookupKind = core::TranslationRequest::Kind::Lookup;
     m_lookupIsWord = r.isWord();
     m_lastRequest = r;
-    forgetGeminiAnswer();
+    forgetAnswers();
+    return r;
+}
+
+void ReaderView::forgetAnswers()
+{
+    m_answers.clear();
+    m_shownEngine.clear();
+    m_askingEngine.clear();
+    m_loggedWord = 0;
+}
+
+QString ReaderView::engineLabel(const QString& provider)
+{
+    if (provider == core::OfflineDictionary::providerName()) return tr("Dictionary");
+    if (provider == core::OfflineTranslator::tr("Offline translator")) return tr("Offline");
+    return provider;
+}
+
+QList<EngineChoice> ReaderView::engineChoices(const QString& answeredBy) const
+{
+    if (!m_translator || m_lookupKind != core::TranslationRequest::Kind::Lookup || m_lastRequest.text.isEmpty()) return {};
     m_translator->setOfflineOnly(bookIsOffline());
-    m_lookupId = m_translator->translate(r);
-}
-
-bool ReaderView::canAskGemini(const QString& answeredBy) const
-{
-    static const QString gemini = QStringLiteral("Gemini");
-    return geminiForExplainOnly() && m_translator && m_translator->canAsk(gemini) && answeredBy != gemini &&
-           m_lookupKind == core::TranslationRequest::Kind::Lookup && !m_lastRequest.text.isEmpty();
-}
-
-void ReaderView::forgetGeminiAnswer()
-{
-    m_askingGemini = false;
-    m_hasGeminiAnswer = false;
-    m_showingGemini = false;
-    m_firstAnswer = {};
-    m_geminiAnswer = {};
-}
-
-GeminiButton ReaderView::geminiButton(const QString& answeredBy) const
-{
-    if (m_hasGeminiAnswer) return m_showingGemini ? GeminiButton::ShowOriginal : GeminiButton::ShowGemini;
-    return canAskGemini(answeredBy) ? GeminiButton::Ask : GeminiButton::Hidden;
-}
-
-void ReaderView::askGemini()
-{
-    slow::Mark mark("askGemini");
-    slow::note(QStringLiteral("Ask Gemini (or Show Original / Show Gemini) pressed"));
-    if (!m_translator || m_lastRequest.text.isEmpty()) return;
-    if (m_hasGeminiAnswer) {
-        // Show Original / Show Gemini: the other answer, from memory (Gemini isn't asked again).
-        m_showingGemini = !m_showingGemini;
-        const LookupAnswer a = m_showingGemini ? m_geminiAnswer : m_firstAnswer;
-        m_dictCard->hide();
-        m_translate->setTheme(m_theme);
-        m_translate->showLoading(m_lastRequest.text, languageCode(), m_lookupAnchor);   // a clean pop-up first
-        m_lookupKind = core::TranslationRequest::Kind::Lookup;
-        m_lookupIsWord = m_lastRequest.isWord();
-        showLookupAnswer(a.result, a.why);
-        return;
+    QList<EngineChoice> out;
+    for (const QString& p : m_translator->enginesFor(m_lastRequest)) {
+        const QString key = p == core::OfflineDictionary::providerName() ? QStringLiteral("dictionary")
+                            : p == QLatin1String("Gemini")               ? QStringLiteral("gemini")
+                            : p == QLatin1String("LM Studio")            ? QStringLiteral("lmstudio")
+                                                                         : QStringLiteral("offline");
+        out << EngineChoice{key, p, engineLabel(p), p == answeredBy};
     }
-    m_askingGemini = true;
-    core::TranslationRequest r = m_lastRequest;
-    r.onlyProvider = QStringLiteral("Gemini");
+    return out;
+}
+
+void ReaderView::askAgain(const core::TranslationRequest& r)
+{
     m_dictCard->hide();
     m_translate->setTheme(m_theme);
     m_translate->showLoading(r.text, languageCode(), m_lookupAnchor);
     m_lookupKind = core::TranslationRequest::Kind::Lookup;
     m_lookupIsWord = r.isWord();
+}
+
+void ReaderView::askEngine(const QString& provider)
+{
+    slow::Mark mark("askEngine");
+    slow::note(QStringLiteral("Translate With %1 pressed").arg(provider));
+    if (!m_translator || m_lastRequest.text.isEmpty()) return;
+    core::TranslationRequest r = m_lastRequest;
+    askAgain(r);   // a clean pop-up first
+    if (m_answers.contains(provider)) {
+        // Answered before: its answer from memory (not asked again).
+        m_shownEngine = provider;
+        const LookupAnswer a = m_answers.value(provider);
+        showLookupAnswer(a.result, a.why);
+        return;
+    }
+    m_askingEngine = provider;
+    r.onlyProvider = provider;
     m_translator->setOfflineOnly(bookIsOffline());
     m_lookupId = m_translator->translate(r);
 }
 
 void ReaderView::stopLookup()
 {
-    // Stop while asking: the question ends, and the answer from before Ask Gemini shows again, saying so.
+    // Stop while asking: the question ends, and the answer from before Translate With shows again, saying so.
     if (!m_translator || m_lookupId <= 0) return;
     m_translator->stop(m_lookupId);
     m_lookupId = 0;
-    if (m_askingGemini && !m_firstAnswer.result.isEmpty()) {
-        backToFirstAnswer(tr("Gemini was stopped. The earlier answer:"));
+    if (!m_askingEngine.isEmpty() && !m_answers.value(m_shownEngine).result.isEmpty()) {
+        backToFirstAnswer(tr("%1 was stopped. The earlier answer:").arg(engineLabel(m_askingEngine)));
         return;
     }
-    m_askingGemini = false;
+    m_askingEngine.clear();
     m_translate->hide();
 }
 
-void ReaderView::showFailedLookup(int id, const QString& why, bool timedOut, bool gemini)
+void ReaderView::showFailedLookup(int id, const QString& why, bool timedOut, const QString& engine)
 {
     m_failedLookupId = id;
-    m_retryGemini = gemini;
-    const bool canGoBack = gemini && !m_firstAnswer.result.isEmpty();
-    const QString title = timedOut ? (gemini ? tr("Gemini didn't answer in time.") : tr("No answer in time."))
-                                   : tr("Gemini couldn't answer.");
-    QString detail = timedOut ? tr("Google may be busy right now.") : why;
+    m_retryEngine = engine;
+    const bool canGoBack = !engine.isEmpty() && !m_answers.value(m_shownEngine).result.isEmpty();
+    const QString title = engine.isEmpty() ? tr("No answer in time.")
+                          : timedOut       ? tr("%1 didn't answer in time.").arg(engineLabel(engine))
+                                           : tr("%1 couldn't answer.").arg(engineLabel(engine));
+    QString detail = timedOut && (engine.isEmpty() || engine == QLatin1String("Gemini")) ? tr("Google may be busy right now.") : why;
     detail += QLatin1Char('\n') + (canGoBack ? tr("Try again, or go back to the answer that was there before.") : tr("Try again in a moment."));
     m_dictCard->hide();
     m_translate->showFailed(title, detail, canGoBack);
@@ -1626,14 +1648,11 @@ void ReaderView::retryLookup()
     if (m_translator && m_failedLookupId > 0) m_translator->stop(m_failedLookupId);
     m_failedLookupId = 0;
     if (!m_translator || m_lastRequest.text.isEmpty()) return;
-    if (m_retryGemini) {
-        askGemini();
+    if (!m_retryEngine.isEmpty()) {
+        askEngine(m_retryEngine);
         return;
     }
-    m_translate->setTheme(m_theme);
-    m_translate->showLoading(m_lastRequest.text, languageCode(), m_lookupAnchor);
-    m_lookupKind = core::TranslationRequest::Kind::Lookup;
-    m_lookupIsWord = m_lastRequest.isWord();
+    askAgain(m_lastRequest);
     m_translator->setOfflineOnly(bookIsOffline());
     m_lookupId = m_translator->translate(m_lastRequest);
 }
@@ -1642,19 +1661,16 @@ void ReaderView::backToFirstAnswer(const QString& notice)
 {
     if (m_translator && m_failedLookupId > 0) m_translator->stop(m_failedLookupId);
     m_failedLookupId = 0;
-    m_askingGemini = false;
-    m_showingGemini = false;
-    if (m_firstAnswer.result.isEmpty()) {
+    const QString asked = m_askingEngine.isEmpty() ? m_retryEngine : m_askingEngine;
+    m_askingEngine.clear();
+    const LookupAnswer before = m_answers.value(m_shownEngine);
+    if (before.result.isEmpty()) {
         m_translate->hide();
         return;
     }
-    m_dictCard->hide();
-    m_translate->setTheme(m_theme);
-    m_translate->showLoading(m_lastRequest.text, languageCode(), m_lookupAnchor);   // a clean pop-up first
-    m_lookupKind = core::TranslationRequest::Kind::Lookup;
-    m_lookupIsWord = m_lastRequest.isWord();
-    showLookupAnswer(m_firstAnswer.result, m_firstAnswer.why);
-    const QString said = notice.isEmpty() ? tr("Gemini didn't answer. The earlier answer:") : notice;
+    askAgain(m_lastRequest);   // a clean pop-up first
+    showLookupAnswer(before.result, before.why);
+    const QString said = notice.isEmpty() ? tr("%1 didn't answer. The earlier answer:").arg(engineLabel(asked)) : notice;
     if (m_dictCard->isVisible()) m_dictCard->showNotice(said);
     else m_translate->showNotice(said);
 }
@@ -1671,16 +1687,25 @@ void ReaderView::showDictionary()
     }
     m_note->hide();
     m_translate->hide();
-    const QRect anchor = m_pages->rangeRect(m_pages->selectionSpine(), m_pages->selectionStart(), m_pages->selectionEnd());
-    // The card's words, for its Highlight button.
-    m_lookupSpine = m_pages->selectionSpine();
-    m_lookupStart = m_pages->selectionStart();
-    m_lookupEnd = m_pages->selectionEnd();
+    // The card's words, for its Highlight button and Translate With (the dictionary's meaning is the answer it has now).
+    const core::TranslationRequest r = requestForSelection();
+    const QRect anchor = m_lookupAnchor;
+    m_dictionaryFirst = false;
+    QList<EngineChoice> engines;
+    if (m_translator) {
+        const QString dictionary = core::OfflineDictionary::providerName();
+        if (const core::TranslationResult meaning = m_translator->offlineMeaning(r.text, r.from); !meaning.isEmpty()) {
+            m_answers.insert(dictionary, {meaning, {}});
+            m_shownEngine = dictionary;
+        }
+        engines = engineChoices(dictionary);
+    }
+    bool others = false;
+    for (const EngineChoice& e : std::as_const(engines)) others = others || !e.current;
     m_dictCard->setTheme(m_theme);
     m_dictCard->setChosenSize(QSize(m_settings.dictionaryCardWidth, m_settings.dictionaryCardHeight));   // Practice's card may have changed it
-    m_dictCard->setTranslateLink(true);
-    m_dictCard->setAskGemini(false);
-    forgetGeminiAnswer();
+    m_dictCard->setTranslateLink(!others);   // Translate With has the engines; without one, the translation pop-up says why
+    m_dictCard->setEngines(engines);
     forgetCardTrail();
     m_dictCard->setSpeech(text, languageCode());
     updateLookupHighlight();
@@ -1746,11 +1771,11 @@ void ReaderView::showWordCard(const core::TranslationResult& r)
         front.title = book == mine ? tr("%1 Dictionary").arg(core::languages::displayName(book))
                                    : tr("%1–%2 Dictionary").arg(core::languages::displayName(book), core::languages::displayName(mine));
         front.source = source;
-        front.fullDefinition = wiktionaryUrl(front.card, mine, book);
+        front.fullDefinition = core::wiktionaryEntry(front.card, mine, book);
     }
     if (front.card.isEmpty()) {   // nothing to make a card of (an answer with no meaning): the pop-up says so
         m_translate->showResult(r, m_dictionaryFirst);
-        m_translate->setGeminiButton(m_geminiMode, m_firstAnswer.result.provider);
+        m_translate->setEngines(m_cardEngines);
         return;
     }
     // The translation pop-up keeps the answer (its lookup is over) but stays hidden: the card shows it.
@@ -1759,7 +1784,7 @@ void ReaderView::showWordCard(const core::TranslationResult& r)
     m_dictCard->setTheme(m_theme);
     m_dictCard->setChosenSize(QSize(m_settings.dictionaryCardWidth, m_settings.dictionaryCardHeight));   // Practice's card may have changed it
     m_dictCard->setTranslateLink(false);   // this is the translation
-    m_dictCard->setGeminiButton(m_geminiMode, m_firstAnswer.result.provider);
+    m_dictCard->setEngines(m_cardEngines);
     m_dictCard->setSpeech(text, book);
     if (book == mine) {
         m_dictCard->showCard(front.card, front.title, front.source, front.fullDefinition, m_lookupAnchor, false);
@@ -1770,13 +1795,13 @@ void ReaderView::showWordCard(const core::TranslationResult& r)
     DictionaryPopup::Side back;
     back.language = book;
     if (!r.bookCard.isEmpty()) {
-        back = {r.bookCard, bookDictionaryTitle(book), source, wiktionaryUrl(r.bookCard, book, book), book};
+        back = {r.bookCard, bookDictionaryTitle(book), source, core::wiktionaryEntry(r.bookCard, book, book), book};
     } else if (const core::FoundCard d = m_settings.useDictionary ? core::findDictionaryCard(m_dictionaries, text, book, core::DictionaryKind::Definitions)
                                                                   : core::FoundCard();
                d.found()) {
         back = {d.card, d.title, d.source, d.fullDefinition, book};
     } else if (const core::DictionaryCard made = DictionaryPopup::cardFromResult(r, true, book); !made.isEmpty()) {
-        back = {made, bookDictionaryTitle(book), source, wiktionaryUrl(made, book, book), book};
+        back = {made, bookDictionaryTitle(book), source, core::wiktionaryEntry(made, book, book), book};
     } else {
         back = missingDefinitions(m_dictionaries, book, m_settings.useDictionary);
     }
@@ -1802,8 +1827,7 @@ void ReaderView::toggleLookupHighlight()
     if (!m_notes || !m_bookId || m_lookupSpine < 0 || m_lookupEnd <= m_lookupStart) return;
     const QList<core::Annotation> hits = m_notes->highlightsAt(m_bookId, m_lookupSpine, m_lookupStart, m_lookupEnd);
     if (!hits.isEmpty()) {
-        m_notes->remove(hits.first().id);
-        refreshAnnotations();
+        removeAnnotation(hits.first().id);
     } else {
         // The looked-up words again (the selection may be gone), highlighted in the color used last.
         m_keepPopup = true;
@@ -1843,7 +1867,7 @@ void ReaderView::explainSelection()
     r.sentence = text;
     r.from = languageCode();
     m_lookupKind = r.kind;
-    forgetGeminiAnswer();
+    forgetAnswers();
     m_translator->setOfflineOnly(bookIsOffline());
     m_lookupId = m_translator->translate(r);
 }
@@ -1858,30 +1882,28 @@ void ReaderView::onTranslated(int id, const core::TranslationResult& r, const QS
     }
     if (id != m_lookupId || !m_translate->isVisible()) return;
     if (m_lookupKind == core::TranslationRequest::Kind::Lookup) {
-        // Gemini asked on an answer didn't come back (too slow, or Google couldn't answer); or a lookup ran out of
+        // An engine chosen in Translate With didn't come back (too slow, or it couldn't answer); or a lookup ran out of
         // time: Retry, or Go Back to the answer before (the owner's request, 2026-12-16).
         const bool timedOut = m_translator && why == m_translator->deadlineWhy(m_lookupKind);
-        if (r.isEmpty() && (m_askingGemini || timedOut)) {
-            showFailedLookup(id, why, timedOut, m_askingGemini);
-            m_askingGemini = false;
+        const QString engine = std::exchange(m_askingEngine, QString());
+        if (r.isEmpty() && (!engine.isEmpty() || timedOut)) {
+            showFailedLookup(id, why, timedOut, engine);
             return;
         }
-        // Kept, so Show Original and Show Gemini can turn between the two answers without asking again.
-        if (m_askingGemini) {
-            m_askingGemini = false;
-            m_geminiAnswer = {r, why};
-            m_hasGeminiAnswer = true;
-            m_showingGemini = true;
-        } else {
-            m_firstAnswer = {r, why};
-        }
+        // Kept, so Translate With can go back to it without asking again.
+        m_shownEngine = engine.isEmpty() ? r.provider : engine;
+        m_answers.insert(m_shownEngine, {r, why});
     }
     showLookupAnswer(r, why);
     slow::Mark logging("word log after an answer");
     // A lookup goes to the word log only when chosen (Practice > Add Looked-Up Words): by default the Word List is
     // what was highlighted (the owner's choice, 2026-11-26), with the place it was seen.
-    if (!r.isEmpty() && m_lookupKind != core::TranslationRequest::Kind::Explain && m_words && m_bookId && m_settings.practiceLookups) {
-        const int id = m_words->record(r, wordPlace(m_lookupSpine, m_lookupStart, m_lookupEnd, m_lookupSentence));
+    if (m_loggedWord > 0 && m_lookupKind == core::TranslationRequest::Kind::Lookup) {
+        // Another engine's answer to the same lookup: the same entry gets it (an engine may name another dictionary
+        // form, which made a second entry), and the lookup isn't counted again.
+        if (m_settings.practiceLookups && m_words && m_words->fillMeaning(m_loggedWord, r, false)) emit wordLogged();
+    } else if (!r.isEmpty() && m_lookupKind != core::TranslationRequest::Kind::Explain && m_words && m_bookId && m_settings.practiceLookups) {
+        const int id = m_loggedWord = m_words->record(r, wordPlace(m_lookupSpine, m_lookupStart, m_lookupEnd, m_lookupSentence));
         emit wordLogged();
         if (id > 0) emit wordSaved(id);
     } else if (!r.isEmpty() && m_lookupKind == core::TranslationRequest::Kind::Lookup && m_words && m_bookId) {
@@ -1889,6 +1911,7 @@ void ReaderView::onTranslated(int id, const core::TranslationResult& r, const QS
         // with its place.
         if (const int id = m_words->countLookup(r, languageCode(), QDateTime::currentDateTimeUtc(),
                                                 wordPlace(m_lookupSpine, m_lookupStart, m_lookupEnd, m_lookupSentence))) {
+            m_loggedWord = id;
             emit wordLogged();
             emit wordSaved(id);
         }
@@ -1898,13 +1921,12 @@ void ReaderView::onTranslated(int id, const core::TranslationResult& r, const QS
 void ReaderView::showLookupAnswer(const core::TranslationResult& r, const QString& why)
 {
     slow::Mark mark("showLookupAnswer");
-    const QString original = m_firstAnswer.result.provider;
     if (r.isEmpty()) {
         const bool allOff = !m_settings.useGemini && !m_settings.useLmStudio && !m_settings.useDictionary && !m_settings.useOfflineTranslator;
         QString text = allOff ? tr("Every translation engine is turned off (Settings > Translation).")
                               : why.isEmpty() ? tr("No translation engine is set up yet.") : why;
         if (bookIsOffline() && m_settings.useGemini) text += QLatin1Char('\n') + tr("This book is kept offline, so Gemini isn't asked.");
-        else if (geminiForExplainOnly() && m_lookupKind != core::TranslationRequest::Kind::Explain && !m_showingGemini)
+        else if (geminiForExplainOnly() && m_lookupKind != core::TranslationRequest::Kind::Explain)
             text += QLatin1Char('\n') + tr("Gemini is used only for Explain This Sentence (Settings > Translation).");
         // Nothing answered, and a free download would have: say where to get it (the dictionary for a word, the
         // offline translator for Spanish sentences).
@@ -1924,7 +1946,7 @@ void ReaderView::showLookupAnswer(const core::TranslationResult& r, const QStrin
         m_translate->showNothing(text);
         if (m_lookupKind == core::TranslationRequest::Kind::Lookup) {
             updateLookupHighlight();
-            m_translate->setGeminiButton(geminiButton(QString()), original);
+            m_translate->setEngines(engineChoices(QString()));
         }
     } else if (m_lookupKind == core::TranslationRequest::Kind::Explain) {
         // An explanation isn't vocabulary: shown, not logged.
@@ -1933,12 +1955,12 @@ void ReaderView::showLookupAnswer(const core::TranslationResult& r, const QStrin
         // A word: the Dictionary card (no "in this sentence": Explain This Sentence is for that). A passage: the
         // translation pop-up.
         if (m_lookupIsWord) {
-            m_geminiMode = geminiButton(r.provider);
+            m_cardEngines = engineChoices(r.provider);
             showWordCard(r);
-            m_geminiMode = GeminiButton::Hidden;
+            m_cardEngines.clear();
         } else {
             m_translate->showResult(r, m_dictionaryFirst);
-            m_translate->setGeminiButton(geminiButton(r.provider), original);
+            m_translate->setEngines(engineChoices(r.provider));
         }
         updateLookupHighlight();
         // Kept for a highlight of the same words right after (its meaning in the word log).
@@ -2313,6 +2335,7 @@ int ReaderView::highlightSelection(const QString& color, bool chosen)
     if (!m_notes || !m_bookId || !m_pages->hasSelection() || m_pages->selectedText().trimmed().isEmpty()) return 0;
     const int spine = m_pages->selectionSpine(), start = m_pages->selectionStart(), end = m_pages->selectionEnd();
     const QString sentence = m_pages->selectionSentence();
+    const core::Annotation before = m_notes->get(highlightAtSelection());
     const core::HighlightChange c = core::highlightRange(*m_notes, *m_engine, m_bookId, spine, start, end, color,
                                                          chapterTitleAt({spine, start}), m_pages->selectedText());
     if (c.id && !c.recolored) markHighlightedWord(c.text, spine, c.from, c.to, sentence);
@@ -2324,6 +2347,7 @@ int ReaderView::highlightSelection(const QString& color, bool chosen)
     }
     clearSelectionKeepingPopup();
     refreshAnnotations();
+    if (c.removed) unhighlighted(before, c.uid);
     return c.id;
 }
 
@@ -2367,10 +2391,51 @@ bool ReaderView::removeHighlightAtSelection()
 {
     const int id = highlightAtSelection();
     if (!id) return false;
-    m_notes->remove(id);
     m_pages->clearSelection();
-    refreshAnnotations();
+    removeAnnotation(id);
     return true;
+}
+
+void ReaderView::removeAnnotation(int id)
+{
+    if (!m_notes) return;
+    const core::Annotation was = m_notes->get(id);
+    const QString uid = m_notes->uid(id);
+    m_notes->remove(id);
+    refreshAnnotations();
+    unhighlighted(was, uid);
+}
+
+void ReaderView::unhighlighted(const core::Annotation& highlight, const QString& uid)
+{
+    m_undoChip->hide();
+    m_unhighlighted = {};
+    // Highlights that don't put words in the Word List don't take them out either (Settings > Practice).
+    if (!m_words || !m_settings.practiceHighlights) return;
+    m_unhighlighted = m_words->removeHighlighted(highlight);
+    if (m_unhighlighted.word.isEmpty()) return;
+    m_unhighlighted.highlight = uid;
+    emit wordLogged();
+    const QString said = m_unhighlighted.wordRemoved ? tr("“%1” Removed From the Word List · Undo") : tr("This Place of “%1” Removed From the Word List · Undo");
+    m_undoChip->setText(said.arg(m_unhighlighted.word));
+    m_undoChip->adjustSize();
+    m_undoChip->move((m_pages->width() - m_undoChip->width()) / 2, 8);
+    m_undoChip->show();
+    m_undoChip->raise();
+    m_undoChipTimer.start();
+}
+
+bool ReaderView::undoHighlightRemoval()
+{
+    m_undoChip->hide();
+    const core::WordLog::Unhighlighted was = std::exchange(m_unhighlighted, {});
+    if (was.word.isEmpty() || !m_words) return false;
+    core::sync::restoreDeleted(m_library, was.highlight);
+    const bool ok = m_words->restoreHighlighted(was);
+    refreshAnnotations();
+    updateLookupHighlight();
+    emit wordLogged();
+    return ok;
 }
 
 int ReaderView::addNoteToSelection(const QString& note)
@@ -2688,6 +2753,13 @@ int ReaderView::otherPanelsWidth(const QWidget* except) const
     return w;
 }
 
+int ReaderView::practiceRoom(int wanted) const
+{
+    // The practice panel: as clampPanelWidth, with its own least width.
+    const int least = m_practicePanel->narrowest();
+    return qBound(least, wanted, qMax(least, width() - otherPanelsWidth(m_practicePanel) - 360));
+}
+
 int ReaderView::clampPanelWidth(QWidget* panel, int wanted) const
 {
     // As wide as its contents need at least (kPanelLeast px or more), and the page keeps at least 360 px beside it and
@@ -2744,8 +2816,7 @@ void ReaderView::resetPracticeWidth()
     m_settings.practiceWidth = usual;
     if (!m_practiceMaximized) {
         // As wide as usual, or as wide as fits beside the page (and the contents or search panel, when open).
-        const int least = m_practicePanel->narrowest();
-        m_practicePanel->setFixedWidth(qBound(least, usual, qMax(least, width() - otherPanelsWidth(m_practicePanel) - 360)));
+        m_practicePanel->setFixedWidth(practiceRoom(usual));
         if (layout()) layout()->activate();
     }
     if (changed) emit appearanceChanged();   // the settings file needs saving
@@ -2776,12 +2847,20 @@ void ReaderView::setPracticeVisible(bool on)
     if (on && m_notebook->isVisible()) setNotebookVisible(false);
     if (on && m_bilingual->isVisible()) setBilingualVisible(false);
     if (on) emit rightPanelOpened();
-    // Never narrower than its contents (a width saved before, or in another interface language).
-    if (on && !m_practiceMaximized && m_practicePanel->width() < m_practicePanel->narrowest()) m_practicePanel->setFixedWidth(m_practicePanel->narrowest());
-    if (on) makeRoom(true, m_practicePanel->width());
+    if (on && !m_practiceMaximized && !m_practicePanel->isVisible()) {
+        // The width kept, but no wider than fits beside the page: the window keeps its size (a width kept from a wider
+        // window, 1181 px, made the window wider; the owner's report, 2026-12-28). Never narrower than its contents.
+        makeRoom(true, practiceRoom(m_settings.practiceWidth));
+        m_practicePanel->setFixedWidth(practiceRoom(m_settings.practiceWidth));
+    }
     const bool was = m_practicePanel->isVisible();
     if (!on && m_practiceMaximized) setPracticeMaximized(false);   // closed: the page comes back
+    // A window too narrow for both: Practice over the page (Restore puts it beside it). The page goes first: shown
+    // together for a moment, the two made the window wider.
+    const bool over = on && !was && m_practicePanel->narrowest() + qMax(m_pages->minimumWidth(), m_pages->minimumSizeHint().width()) > width();
+    if (over) m_pages->hide();
     m_practicePanel->setVisible(on);
+    if (over) setPracticeMaximized(true);
     {
         const QSignalBlocker b(m_practiceButton);
         m_practiceButton->setChecked(on);
@@ -2819,7 +2898,7 @@ void ReaderView::setPracticeMaximized(bool on)
         m_pages->hide();
     } else {
         m_practicePanel->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
-        m_practicePanel->setFixedWidth(qBound(m_practicePanel->narrowest(), m_settings.practiceWidth, 1600));
+        m_practicePanel->setFixedWidth(practiceRoom(m_settings.practiceWidth));
         m_pages->show();
         m_pages->setFocus();
     }

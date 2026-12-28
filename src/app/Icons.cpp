@@ -58,6 +58,9 @@ const QHash<QString, QString>& shapes()
         {"swap", "<path d='M4 8h14M14.5 4.5L18 8l-3.5 3.5M20 16H6M9.5 12.5L6 16l3.5 3.5'/>"},
         // Back to what was there before (Show Original, after Ask Gemini): a curved arrow, as Undo draws it.
         {"undo", "<path d='M9 14L4 9l5-5'/><path d='M4 9h10.5a5.5 5.5 0 010 11H11'/>"},
+        // Speak: a microphone, and a tick for the words that were clear.
+        {"mic", "<rect x='9' y='3.5' width='6' height='11' rx='3'/><path d='M5.5 11.5a6.5 6.5 0 0013 0M12 18v3'/>"},
+        {"check", "<path d='M5 12.5l4.5 4.5L19 7.5'/>"},
     };
     return s;
 }

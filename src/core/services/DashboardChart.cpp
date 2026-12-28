@@ -75,8 +75,8 @@ QString kindName(Kind k)
 
 class Painter {
 public:
-    Painter(QPainter& p, const Card& card, const QString& style, const ChartColors& c, const QFont& font, bool large, int hover)
-        : p(p), m_card(card), m_style(style), m_c(c), m_font(font), m_large(large), m_hover(hover)
+    Painter(QPainter& p, const Card& card, const QString& style, const ChartColors& c, const QFont& font, bool large, int hover, double textScale)
+        : p(p), m_card(card), m_style(style), m_c(c), m_font(font), m_large(large), m_hover(hover), m_textScale(textScale)
     {
     }
 
@@ -92,7 +92,7 @@ public:
         // The figure and its line on top.
         if (!m_card.value.isEmpty() || !m_card.detail.isEmpty()) {
             QFont f = m_font;
-            f.setPixelSize(m_large ? 26 : 20);
+            f.setPixelSize(px(m_large ? 26 : 20));
             f.setWeight(QFont::DemiBold);
             p.setFont(f);
             p.setPen(m_c.fg);
@@ -100,7 +100,7 @@ public:
             p.drawText(QRectF(r.left(), r.top(), r.width(), h1), Qt::AlignLeft | Qt::AlignVCenter,
                        QFontMetrics(f).elidedText(m_card.value, Qt::ElideRight, int(r.width())));
             QFont d = m_font;
-            d.setPixelSize(m_large ? 13 : 11);
+            d.setPixelSize(px(m_large ? 13 : 11));
             p.setFont(d);
             p.setPen(m_c.muted);
             const int h2 = QFontMetrics(d).height();
@@ -147,10 +147,10 @@ private:
     void drawNumber(const QRectF& r)
     {
         QFont f = m_font;
-        f.setPixelSize(m_large ? 44 : 30);
+        f.setPixelSize(px(m_large ? 44 : 30));
         f.setWeight(QFont::DemiBold);
         QFont d = m_font;
-        d.setPixelSize(m_large ? 15 : 12);
+        d.setPixelSize(px(m_large ? 15 : 12));
         const int h1 = QFontMetrics(f).height(), h2 = QFontMetrics(d).height();
         const qreal top = r.top() + qMax(0.0, (r.height() - h1 - h2 - 4) / 2);
         p.setFont(f);
@@ -184,7 +184,7 @@ private:
             top = step * lines;
         }
         QFont small = m_font;
-        small.setPixelSize(m_large ? 12 : 10);
+        small.setPixelSize(px(m_large ? 12 : 10));
         p.setFont(small);
         const QFontMetrics fm(small);
         // Room for the axis: the scale's values on the left (large only: the widest of them), the first and last day
@@ -266,7 +266,7 @@ private:
         const int n = int(m_card.values.size());
         if (n == 0) return nothing(area);
         QFont small = m_font;
-        small.setPixelSize(m_large ? 13 : 11);
+        small.setPixelSize(px(m_large ? 13 : 11));
         p.setFont(small);
         const QFontMetrics fm(small);
         const qreal row = qMax<qreal>(fm.height() + (m_large ? 10 : 4), 14);
@@ -348,7 +348,7 @@ private:
         }
         // The legend: a dot, the name and the share.
         QFont small = m_font;
-        small.setPixelSize(m_large ? 13 : 11);
+        small.setPixelSize(px(m_large ? 13 : 11));
         p.setFont(small);
         const QFontMetrics fm(small);
         const qreal row = fm.height() + (m_large ? 8 : 3);
@@ -371,7 +371,7 @@ private:
     void drawTable(const QRectF& area)
     {
         QFont small = m_font;
-        small.setPixelSize(m_large ? 13 : 11);
+        small.setPixelSize(px(m_large ? 13 : 11));
         p.setFont(small);
         const QFontMetrics fm(small);
         const qreal row = fm.height() + (m_large ? 8 : 4);
@@ -453,6 +453,9 @@ private:
         }
     }
 
+    // A text size, as large as the phone wants it; a large figure grows less (as Theme.qml's px).
+    int px(int size) const { return qRound(size * (1 + (m_textScale - 1) * qMin(1.0, 18.0 / size))); }
+
     QPainter& p;
     const Card& m_card;
     QString m_style;
@@ -460,15 +463,16 @@ private:
     QFont m_font;
     bool m_large;
     int m_hover;
+    double m_textScale;
     QList<ChartMark> m_marks;
 };
 
 }  // namespace
 
 QList<ChartMark> paintCard(QPainter& p, const QRectF& r, const Card& card, const QString& style, const ChartColors& colors, const QFont& font,
-                           bool large, int hover)
+                           bool large, int hover, double textScale)
 {
-    return Painter(p, card, resolveStyle(card, style), colors, font, large, hover).paint(r);
+    return Painter(p, card, resolveStyle(card, style), colors, font, large, hover, textScale).paint(r);
 }
 
 QString resolveStyle(const Card& card, const QString& chosen)

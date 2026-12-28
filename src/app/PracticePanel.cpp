@@ -127,8 +127,10 @@ void PracticePanel::setTheme(const Theme& t)
 int PracticePanel::narrowest() const
 {
     // 360 px, or more when its contents need more (the Word List's buttons, longer in Spanish): at 360 px "Show in
-    // Book" was cut off (2026-11-25).
-    return qMax(360, layout()->minimumSize().width());
+    // Book" was cut off (2026-11-25). The start page scrolls up and down only, so what it needs isn't in the layout's
+    // least width: asked for by itself (cut off on the right in a narrow window, 2026-12-28).
+    const int frame = width() - contentsRect().width() + 1;   // the line beside the page
+    return qMax(360, qMax(layout()->minimumSize().width(), m_view ? m_view->narrowest() + frame : 0));
 }
 
 void PracticePanel::setMaximized(bool on)

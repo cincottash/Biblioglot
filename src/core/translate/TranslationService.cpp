@@ -2,6 +2,7 @@
 
 #include "core/services/Library.h"
 #include "OfflineDictionary.h"
+#include "SavedWords.h"
 
 #include <algorithm>
 
@@ -53,6 +54,33 @@ QStringList TranslationService::engines() const
     for (TranslationProvider* p : m_providers)
         if (p && p->isSetUp() && !out.contains(p->name())) out << p->name();
     return out;
+}
+
+std::vector<TranslationProvider*> TranslationService::orderFor(const TranslationRequest& request) const
+{
+    if (request.kind != TranslationRequest::Kind::Lookup || !request.onlyProvider.isEmpty() || !request.isWord()) return m_providers;
+    std::vector<TranslationProvider*> first, rest;
+    for (TranslationProvider* p : m_providers) {
+        auto* d = dynamic_cast<OfflineDictionary*>(p);
+        const bool has = d && d->isSetUp() && d->handles(request) && !d->lookUp(request.text, request.from).translation.isEmpty();
+        (has ? first : rest).push_back(p);
+    }
+    first.insert(first.end(), rest.begin(), rest.end());
+    return first;
+}
+
+QStringList TranslationService::enginesFor(const TranslationRequest& request) const
+{
+    QStringList dictionary, others;
+    for (TranslationProvider* p : m_providers) {
+        if (!p || !p->isSetUp() || dynamic_cast<SavedWords*>(p) || (m_offlineOnly && p->sendsTextOnline())) continue;
+        if (auto* d = dynamic_cast<OfflineDictionary*>(p)) {
+            if (dictionary.isEmpty() && d->handles(request) && !d->lookUp(request.text, request.from).translation.isEmpty()) dictionary << p->name();
+        } else if ((p->sendsTextOnline() || p->handles(request)) && !others.contains(p->name())) {
+            others << p->name();   // an AI answers when asked by name, also when kept for Explain This Sentence
+        }
+    }
+    return dictionary + others;
 }
 
 int TranslationService::translate(const TranslationRequest& request)
@@ -145,7 +173,7 @@ bool TranslationService::considered(TranslationProvider* p, const TranslationReq
 QString TranslationService::limitedFirst(const TranslationRequest& request, QString* instead) const
 {
     QString first;
-    for (TranslationProvider* p : m_providers) {
+    for (TranslationProvider* p : orderFor(request)) {
         if (!considered(p, request)) continue;
         if (pausedUntil(p->name()).isValid()) {
             // Held back for a minute only: skipped, as next() does. For its daily limit: the one in question.
@@ -179,7 +207,7 @@ bool TranslationService::cacheFits(const QString& provider, const TranslationReq
     // would be asked now, and its own engine is still on (Gemini, then LM Studio, then the offline ones: the
     // owner's rule, 2026-11-23). One that is only held back (offline only, or paused for its limit) still counts:
     // its kept answers work with no internet.
-    for (TranslationProvider* p : m_providers) {
+    for (TranslationProvider* p : orderFor(request)) {
         if (!p) continue;
         if (p->name() == provider) return p->isSetUp() && p->handles(request);
         const bool asked = p->isSetUp() && p->handles(request) && !(m_offlineOnly && p->sendsTextOnline()) &&
@@ -236,8 +264,9 @@ void TranslationService::next(int id, const TranslationRequest& request, size_t 
 {
     // Stopped (or ended) before this engine's turn came, also before the first one was asked: nobody more is asked.
     if (state->done) return;
-    for (size_t i = from; i < m_providers.size(); ++i) {
-        TranslationProvider* p = m_providers[i];
+    const std::vector<TranslationProvider*> providers = orderFor(request);
+    for (size_t i = from; i < providers.size(); ++i) {
+        TranslationProvider* p = providers[i];
         if (!p) continue;
         const bool chosen = !request.onlyProvider.isEmpty();
         if (chosen && p->name() != request.onlyProvider) continue;

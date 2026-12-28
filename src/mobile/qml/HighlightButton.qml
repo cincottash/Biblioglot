@@ -27,7 +27,10 @@ AbstractButton {
 
     visible: page !== null && (page.hasSelection || done)
     enabled: !done
-    implicitHeight: 36
+    // A finger's height, level with the icons beside it; its outline is lower.
+    implicitHeight: 48
+    topInset: 6
+    bottomInset: 6
     implicitWidth: row.implicitWidth + 20
     Accessible.name: label.text
     background: Rectangle {
@@ -55,7 +58,7 @@ AbstractButton {
                 anchors.verticalCenter: parent.verticalCenter
                 text: hb.done ? (hb.current !== "" ? qsTr("Highlight Removed") : qsTr("Highlighted"))
                               : hb.current !== "" ? qsTr("Remove Highlight") : qsTr("Highlight")
-                font.pixelSize: 14
+                font.pixelSize: hb.theme.px(14)
                 color: hb.theme ? (hb.done ? hb.theme.muted : hb.theme.fg) : "black"
             }
         }

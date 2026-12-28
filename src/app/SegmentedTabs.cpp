@@ -6,6 +6,7 @@
 #include <QHBoxLayout>
 #include <QPropertyAnimation>
 #include <QPushButton>
+#include <QStyle>
 
 SegmentedTabs::SegmentedTabs(QWidget* parent) : QFrame(parent)
 {
@@ -60,6 +61,7 @@ QPushButton* SegmentedTabs::addTab(const char* icon, const QString& text, const 
 void SegmentedTabs::setText(int index, const QString& text)
 {
     if (QPushButton* b = m_tabs.value(index)) b->setText(text);
+    fit();
     placePill(false);
 }
 
@@ -82,12 +84,66 @@ void SegmentedTabs::setStretched(bool on)
     setSizePolicy(on ? QSizePolicy::Expanding : QSizePolicy::Maximum, QSizePolicy::Fixed);
 }
 
+void SegmentedTabs::setUsualWidth(int px)
+{
+    m_usualWidth = px;
+    updateGeometry();
+}
+
+void SegmentedTabs::setFitting(bool on)
+{
+    if (on == m_fitting) return;
+    m_fitting = on;
+    updateGeometry();
+    fit();
+}
+
+int SegmentedTabs::namesWidth(int around) const
+{
+    const QMargins m = m_lay->contentsMargins();
+    int w = m.left() + m.right() + 2 * frameWidth() + m_lay->spacing() * qMax(0, int(m_tabs.size()) - 1);
+    for (const QPushButton* b : m_tabs) {
+        QFont f = b->font();
+        f.setWeight(QFont::DemiBold);   // the style sheet's
+        w += QFontMetrics(f).horizontalAdvance(b->text()) + around;
+    }
+    return w;
+}
+
+void SegmentedTabs::fit()
+{
+    // The icon, the gap beside it and the wide padding (Theme.cpp's Segment), while there is room for them.
+    const bool tight = m_fitting && width() < namesWidth(17 + 4 + 2 * 16 + 2);
+    if (tight == m_tight) return;
+    m_tight = tight;
+    for (QPushButton* b : std::as_const(m_tabs)) {
+        b->setProperty("tight", tight);
+        b->style()->unpolish(b);
+        b->style()->polish(b);
+        b->updateGeometry();
+    }
+    paintIcons();
+}
+
+QSize SegmentedTabs::sizeHint() const
+{
+    const QSize names = QFrame::sizeHint();
+    return QSize(qMax(names.width(), m_usualWidth), names.height());
+}
+
+QSize SegmentedTabs::minimumSizeHint() const
+{
+    const QSize names = QFrame::minimumSizeHint();
+    return m_fitting ? QSize(namesWidth(2 * 5 + 4), names.height()) : names;
+}
+
 void SegmentedTabs::paintIcons()
 {
     // The chosen section's icon in the text color on the accent; the others muted, as their names.
     // (A section made without an icon has none: Practice's Show First and Answer.)
     for (int i = 0; i < int(m_tabs.size()); ++i)
-        if (!m_icons[i].isEmpty()) m_tabs[i]->setIcon(icons::icon(m_icons[i].constData(), m_tabs[i]->isChecked() ? m_theme.accentFg : m_theme.muted));
+        if (!m_icons[i].isEmpty())
+            m_tabs[i]->setIcon(m_tight ? QIcon() : icons::icon(m_icons[i].constData(), m_tabs[i]->isChecked() ? m_theme.accentFg : m_theme.muted));
 }
 
 void SegmentedTabs::placePill(bool animate)
@@ -115,6 +171,7 @@ void SegmentedTabs::placePill(bool animate)
 void SegmentedTabs::resizeEvent(QResizeEvent* e)
 {
     QFrame::resizeEvent(e);
+    fit();
     placePill(false);
 }
 

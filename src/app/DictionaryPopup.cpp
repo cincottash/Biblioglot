@@ -2,6 +2,7 @@
 
 #include "SlowMoments.h"
 
+#include "CardPlace.h"
 #include "FlipAnimation.h"
 #include "HeadButtons.h"
 #include "Icons.h"
@@ -22,7 +23,6 @@
 #include <QTimer>
 #include <QPushButton>
 #include <QScrollArea>
-#include <QHash>
 #include <QScrollBar>
 #include <QTextDocument>
 #include <QToolButton>
@@ -53,13 +53,8 @@ DictionaryPopup::DictionaryPopup(QWidget* parent) : QFrame(parent)
     m_title->setProperty("testId", "dcTitle");
     m_title->setWordWrap(true);
     head->addWidget(m_title, 1);
-    // Ask Gemini beside Highlight, in the same look (the owner's request, 2026-11-28).
     m_highlight = HeadButtons::button(tr("Highlight"), "dcHighlight");
-    m_askGemini = HeadButtons::button(tr("Ask Gemini"), "dcAskGemini");
-    m_askGemini->setIcon(icons::sparkle());
-    m_askGemini->setToolTip(tr("Translate this again with Gemini (Gemini is otherwise kept for Explain This Sentence)"));
     m_headButtons = new HeadButtons;
-    m_headButtons->add(m_askGemini);
     m_headButtons->add(m_highlight);
     m_headButtons->hide();
     head->addWidget(m_headButtons, 0, Qt::AlignTop | Qt::AlignRight);
@@ -155,6 +150,8 @@ DictionaryPopup::DictionaryPopup(QWidget* parent) : QFrame(parent)
     m_body->setAutoFillBackground(false);
     m_lay->addWidget(m_scroll, 1);
 
+    m_engines = new EngineRow("dc");
+    m_lay->addWidget(m_engines);
     auto* actions = new QHBoxLayout;
     actions->setContentsMargins(0, 4, 0, 0);
     auto link = [](const QString& text, const char* id) {
@@ -190,10 +187,10 @@ DictionaryPopup::DictionaryPopup(QWidget* parent) : QFrame(parent)
     m_lay->addWidget(m_source);
 
     connect(m_full, &QPushButton::clicked, this, [this] { emit fullDefinitionRequested(m_url); });
-    connect(m_askGemini, &QPushButton::clicked, this, [this] {
+    m_engines->chosen = [this](const QString& provider) {
         hide();
-        emit askGeminiRequested();
-    });
+        emit engineRequested(provider);
+    };
     connect(m_translate, &QPushButton::clicked, this, [this] {
         hide();
         emit translateRequested();
@@ -277,75 +274,9 @@ void DictionaryPopup::showSpeechProblem(const QString& text, bool canOpenSetting
     place();
 }
 
-namespace {
-
-// The part of speech as Gemini and LM Studio give it ("noun, masculine", "verb, preterite"), in Spanish for the
-// Spanish side; empty when a word of it isn't known (never half English).
-QString spanishPartOfSpeech(const QString& english)
-{
-    static const QHash<QString, QString> words = {
-        {"noun", "sustantivo"}, {"verb", "verbo"}, {"adjective", "adjetivo"}, {"adverb", "adverbio"}, {"pronoun", "pronombre"},
-        {"preposition", "preposición"}, {"conjunction", "conjunción"}, {"interjection", "interjección"}, {"article", "artículo"},
-        {"determiner", "determinante"}, {"numeral", "numeral"}, {"masculine", "masculino"}, {"feminine", "femenino"},
-        {"neuter", "neutro"}, {"plural", "plural"}, {"singular", "singular"}, {"preterite", "pretérito"}, {"imperfect", "imperfecto"},
-        {"present", "presente"}, {"future", "futuro"}, {"conditional", "condicional"}, {"subjunctive", "subjuntivo"},
-        {"indicative", "indicativo"}, {"imperative", "imperativo"}, {"infinitive", "infinitivo"}, {"participle", "participio"},
-        {"gerund", "gerundio"}, {"past", "pasado"}, {"reflexive", "reflexivo"}, {"transitive", "transitivo"},
-        {"intransitive", "intransitivo"}, {"pronominal", "pronominal"}, {"diminutive", "diminutivo"}, {"augmentative", "aumentativo"},
-        {"proper", "propio"}, {"phrase", "locución"}, {"idiom", "modismo"}, {"expression", "expresión"}, {"first", "primera"},
-        {"second", "segunda"}, {"third", "tercera"}, {"person", "persona"}, {"tense", "tiempo"}, {"form", "forma"},
-        {"perfect", "perfecto"}, {"pluperfect", "pluscuamperfecto"}, {"simple", "simple"}, {"and", "y"}, {"or", "o"}};
-    const QString rest = english.toLower();
-    QString result;
-    int i = 0;
-    while (i < rest.size()) {
-        if (rest[i].isLetter() || rest[i] == QLatin1Char('-')) {
-            int j = i;
-            while (j < rest.size() && (rest[j].isLetter() || rest[j] == QLatin1Char('-'))) ++j;
-            const auto it = words.constFind(rest.mid(i, j - i));
-            if (it == words.constEnd()) return {};
-            result += it.value();
-            i = j;
-        } else {
-            result += rest[i];
-            ++i;
-        }
-    }
-    return result.trimmed();
-}
-
-}  // namespace
-
 core::DictionaryCard DictionaryPopup::cardFromResult(const core::TranslationResult& r, bool bookSide, const QString& bookLanguage)
 {
-    core::DictionaryCard c;
-    c.text = r.text.trimmed();
-    core::DictionaryHeadword w;
-    w.word = r.lemma.isEmpty() ? c.text : r.lemma;
-    if (!r.lemma.isEmpty()) w.formOf = c.text;   // "a form of “tener”."
-    core::DictionaryEntry e;
-    if (bookSide) {
-        if (r.definition.trimmed().isEmpty()) return {};
-        // The part of speech comes in the reader's language: put into Spanish for a Spanish book, else left out.
-        e.partOfSpeech = bookLanguage == QLatin1String("es") ? spanishPartOfSpeech(r.partOfSpeech) : QString();
-        if (!r.lemma.isEmpty()) {
-            w.formOf.clear();   // the form's name in the book's language isn't known: the headword alone
-            if (bookLanguage == QLatin1String("es") || bookLanguage == QLatin1String("en")) {
-                w.formOf = c.text;
-                w.formNote = bookLanguage == QLatin1String("es") ? QStringLiteral("forma de %1").arg(r.lemma)
-                                                                 : QStringLiteral("a form of %1").arg(r.lemma);
-            }
-        }
-        e.senses << core::DictionarySense{r.definition.trimmed(), {}, {}};
-    } else {
-        if (r.translation.trimmed().isEmpty()) return {};
-        e.partOfSpeech = r.partOfSpeech;
-        e.senses << core::DictionarySense{r.translation.trimmed(), {}, {}};
-        for (const QString& a : r.alternatives) e.senses << core::DictionarySense{a, {}, {}};
-    }
-    w.entries << e;
-    c.headwords << w;
-    return c;
+    return core::cardFromResult(r, bookSide, bookLanguage);
 }
 
 QString DictionaryPopup::toHtml(const core::DictionaryCard& card, const Theme& t)
@@ -413,8 +344,7 @@ DictionaryPopup::Snapshot DictionaryPopup::snapshot() const
     s.speakText = m_speakText;
     s.speakLanguage = m_speakLanguage;
     s.translateLink = m_translateLink;
-    s.gemini = m_geminiMode;
-    s.geminiOriginal = m_geminiOriginal;
+    s.engines = m_engineChoices;
     s.back = m_backWord;
     return s;
 }
@@ -422,8 +352,7 @@ DictionaryPopup::Snapshot DictionaryPopup::snapshot() const
 void DictionaryPopup::restore(const Snapshot& s)
 {
     m_translateLink = s.translateLink;
-    m_geminiMode = s.gemini;
-    m_geminiOriginal = s.geminiOriginal;
+    m_engineChoices = s.engines;
     setSpeech(s.speakText, s.speakLanguage);
     setBack(s.back);
     if (s.twoSides) {
@@ -473,7 +402,7 @@ bool DictionaryPopup::lookUpWord(const QString& word, const QString& lang)
     const QString from = headword();
     // Not the page's words: nothing to translate or highlight there.
     m_translateLink = false;
-    m_geminiMode = GeminiButton::Hidden;
+    m_engineChoices.clear();
     setSpeech(word, lang);
     const QString error = m_finder(word.trimmed(), lang, m_anchor);
     if (!error.isEmpty()) {
@@ -517,7 +446,7 @@ void DictionaryPopup::showCard(const core::DictionaryCard& card, const QString& 
     m_body->setText(m_html);
     m_full->setVisible(m_url.isValid());
     m_translate->setVisible(m_translateLink);
-    HeadButtons::setGemini(m_askGemini, m_geminiMode, m_geminiOriginal, m_theme.fg);
+    m_engines->setEngines(m_engineChoices);
     m_getDefinitions->setVisible(offerDefinitions);
     m_source->setText(source);
     m_source->setVisible(!source.isEmpty());
@@ -551,7 +480,7 @@ void DictionaryPopup::showSide(const Side& s)
     m_body->setText(m_html);
     m_full->setVisible(m_url.isValid());
     m_translate->setVisible(m_translateLink);
-    HeadButtons::setGemini(m_askGemini, m_geminiMode, m_geminiOriginal, m_theme.fg);
+    m_engines->setEngines(m_engineChoices);
     m_getDefinitions->setVisible(s.card.isEmpty() && s.offerDefinitions);
     m_source->setText(s.source);
     m_source->setVisible(!s.source.isEmpty());
@@ -639,6 +568,7 @@ void DictionaryPopup::place()
     m_lay->activate();
     const int chrome = m_lay->contentsMargins().top() + m_lay->contentsMargins().bottom() + m_title->sizeHint().height() +
                        (m_headButtons->isBelow() && !m_headButtons->isHidden() ? m_headButtons->sizeHint().height() + 6 : 0) +
+                       (m_engines->isVisibleTo(this) ? m_engines->heightForWidth(w - 40 - 2 * frameWidth()) + m_lay->spacing() : 0) +
                        m_full->sizeHint().height() + (m_source->isVisible() ? m_source->heightForWidth(w - 40) : 0) + 4 * m_lay->spacing() + 8 +
                        (m_speechNote->isVisibleTo(this) ? m_speechNote->heightForWidth(w - 40) + m_lay->spacing() : 0) +
                        (m_speechSettings->isVisibleTo(this) ? m_speechSettings->sizeHint().height() + m_lay->spacing() : 0) +
@@ -667,11 +597,7 @@ void DictionaryPopup::place()
         h = qMin(cap, h + missing);
         setFixedHeight(h);
     }
-    int x = qBound(16, m_anchor.center().x() - w / 2, qMax(16, p->width() - w - 16));
-    int y = m_anchor.bottom() + 10;
-    if (y + height() > p->height() - 16) y = m_anchor.top() - height() - 10;
-    if (y < 16) y = qMax(16, p->height() - height() - 16);
-    move(x, y);
+    move(cardPlace(m_anchor, QSize(w, height()), p->size()));
     show();
     raise();
 }

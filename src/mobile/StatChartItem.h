@@ -21,6 +21,7 @@ class StatChartItem : public QQuickPaintedItem {
     Q_PROPERTY(QColor accent MEMBER m_accent NOTIFY changed)
     Q_PROPERTY(QColor behind MEMBER m_behind NOTIFY changed)
     Q_PROPERTY(bool dark MEMBER m_dark NOTIFY changed)
+    Q_PROPERTY(double textScale MEMBER m_textScale NOTIFY changed)   // the phone's font size (Theme.fontScale)
     Q_PROPERTY(QString shownStyle READ shownStyle NOTIFY changed)   // the style drawn (the chosen one, when it fits)
 public:
     explicit StatChartItem(QQuickItem* parent = nullptr);
@@ -48,6 +49,7 @@ private:
     core::stats::Card m_card;
     QString m_style;
     bool m_large = false;
+    double m_textScale = 1;
     int m_hover = -1;
     QColor m_fg = Qt::white, m_muted = Qt::gray, m_line = Qt::darkGray, m_accent = QColor(0xe0, 0xa8, 0x4c), m_behind = Qt::black;
     bool m_dark = true;

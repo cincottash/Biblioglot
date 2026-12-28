@@ -45,6 +45,7 @@ public:
     bool update(const Annotation& a);               // color, note
     void remove(int id);
     Annotation get(int id) const;
+    QString uid(int id) const;   // its name on every device (sync::restoreDeleted brings a removed one back by it)
     QList<Annotation> forBook(int bookId) const;    // in reading order
     // The bookmark added last, in any book (id 0 when there is none): Go to Latest Bookmark.
     Annotation latestBookmark() const;
