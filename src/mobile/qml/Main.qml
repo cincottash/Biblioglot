@@ -88,6 +88,14 @@ ApplicationWindow {
         }
     }
     // The audiobook that plays, or was paused, under every page but its own; not over the keyboard's.
+    Rectangle {   // its color goes on under the phone's own bar
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        height: audioBar.height + win.app.safeBottom
+        visible: audioBar.visible
+        color: appTheme.surface
+    }
     AudioBar {
         id: audioBar
         objectName: "audioBar"

@@ -270,7 +270,10 @@ Page {
         edge: Qt.BottomEdge
         width: parent ? parent.width : 400
         height: parent ? Math.min(parent.height * 0.75, 90 + chapterList.count * 52 + page.app.safeBottom) : 500
+        topPadding: 0
         bottomPadding: page.app.safeBottom
+        leftPadding: page.app.safeLeft    // clear of the camera and of the buttons beside a phone on its side
+        rightPadding: page.app.safeRight
         background: Rectangle { color: page.theme.pop; radius: 18; Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 18; color: parent.color } }
         onAboutToShow: chapterList.positionViewAtIndex(Math.max(0, page.audio.chapter), ListView.Center)
         ColumnLayout {
