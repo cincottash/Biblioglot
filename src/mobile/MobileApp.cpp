@@ -462,9 +462,26 @@ MobileApp::MobileApp(const QString& dataFolder, QObject* parent) : QObject(paren
     m_translator->setLogFile(QDir(m_folder).filePath(QStringLiteral("translation-problems.txt")));   // no text, no key
     // LM Studio on a computer in the same Wi-Fi (as on the desktop, after Gemini).
     m_lmStudio = new core::LmStudioProvider(m_net, this);
+    // Sentences with no internet (the owner's request, 2026-12-28): the desktop's offline translator, here a library in
+    // the app (src/translator); its models are downloaded from Settings or Translate.
+    m_offlineTranslator = new core::OfflineTranslator(this);
+    m_offlineTranslator->setFolder(QDir(m_folder).filePath(QStringLiteral("translator")));
+    m_offlineTranslator->setModelSource(QStringLiteral("es-en"), core::DictionaryDownload::spanishEnglishModel());
+#ifdef HAVE_TRANSLATOR_LIBRARY
+    m_offlineTranslator->setLibrary(QStringLiteral("biblioglot_translator"));
+#endif
+    connect(m_offlineTranslator, &core::OfflineTranslator::modelProgress, this, [this](const QString&, qint64 got, qint64 total) {
+        m_modelProgress = total > 0 ? double(got) / double(total) : 0;
+        emit downloadChanged();
+    });
+    connect(m_offlineTranslator, &core::OfflineTranslator::modelFinished, this, [this](const QString&, const QString& error) {
+        setMessage(error.isEmpty() ? tr("The offline translator is ready.") : error);
+        emit downloadChanged();
+        emit optionsChanged();   // Translate's engines are listed again
+    });
     // The Word List last: its meaning was right for another sentence (the owner's rule, 2026-11-27). Each dictionary
     // answers only in its own language, so a reader gets their own (Spanish -> English or English -> Spanish).
-    m_translator->setProviders({m_gemini, m_lmStudio, m_dictionary, m_dictionaryEnEs, m_dictionaryEn, m_savedWords});
+    // applyTranslationSettings puts the engines in their order.
     m_translator->setInstant({m_dictionary, m_dictionaryEnEs, m_dictionaryEn});
     // The engines switched on or off, Gemini's model and its wait: a word or passage Gemini hasn't answered by then
     // (2.5 s, as on the desktop) is answered by the next engine; Gemini's late answer is kept for next time (the
@@ -2530,6 +2547,11 @@ void MobileApp::onTranslated(int id, const core::TranslationResult& r, const QSt
         else if (bookOffline() && m_settings.useGemini)
             text += QLatin1Char('\n') + tr("This book is kept offline, so Gemini isn't asked.");
         else if (!translatingDictionary()->info().ok) text += QLatin1Char('\n') + tr("Tip: add a Gemini key, or download the offline dictionary, in Settings.");
+        // A sentence nobody could translate, and the offline translator's model for it is a download away.
+        if (!explaining && !m_lastRequest.isWord() && m_settings.useOfflineTranslator && m_offlineTranslator->hasProgram() &&
+            !m_offlineTranslator->hasPair(m_lastRequest.from, core::languages::readerLanguage()) &&
+            m_offlineTranslator->modelSource(m_lastRequest.from + QLatin1Char('-') + core::languages::readerLanguage()).size > 0)
+            text += QLatin1Char('\n') + tr("Tip: the offline translator translates sentences with no internet. Download it in Settings › Translation.");
         if (!explaining && m_settings.useGemini && m_settings.geminiExplainOnly)
             text += QLatin1Char('\n') + tr("Gemini is used only for Explain This Sentence (Settings).");
         m[QStringLiteral("nothing")] = text;
@@ -3798,6 +3820,7 @@ QVariantMap MobileApp::options() const
             {QStringLiteral("geminiModel"), s.geminiModel.isEmpty() ? QString::fromLatin1(core::GeminiProvider::kDefaultModel) : s.geminiModel},
             {QStringLiteral("geminiWaitSec"), s.geminiWaitMs / 1000.0},
             {QStringLiteral("useDictionary"), s.useDictionary},
+            {QStringLiteral("useOfflineTranslator"), s.useOfflineTranslator},
             {QStringLiteral("bookOffline"), bookOffline()},
             {QStringLiteral("practiceHighlights"), s.practiceHighlights},
             {QStringLiteral("practiceLookups"), s.practiceLookups},
@@ -3836,9 +3859,9 @@ QVariantMap MobileApp::options() const
             {QStringLiteral("practiceCardOrder"), s.practiceCardOrder},
             {QStringLiteral("practiceCardsFolded"), s.practiceCardsFolded},
             {QStringLiteral("useLmStudio"), s.useLmStudio},
-            {QStringLiteral("translationOrder"), [&s] {
+            {QStringLiteral("translationOrder"), [&s, this] {
                  QStringList o = s.translationOrderOrDefault();
-                 o.removeAll(QStringLiteral("translator"));   // the desktop's offline sentence translator
+                 if (!m_offlineTranslator->hasProgram()) o.removeAll(QStringLiteral("translator"));   // a build without it
                  return o;
              }()},
             // The desktop's default (this computer) means nothing on a phone: shown empty.
@@ -3987,6 +4010,7 @@ void MobileApp::setOption(const QString& key, const QVariant& value)
         s.cardTextPct = qBound(60, qRound(value.toDouble() / 10.0) * 10, 200);
     }
     else if (key == QLatin1String("useDictionary")) s.useDictionary = value.toBool();
+    else if (key == QLatin1String("useOfflineTranslator")) s.useOfflineTranslator = value.toBool();
     else if (key == QLatin1String("bookOffline")) {
         if (!m_bookId) return;
         const QString id = QString::number(m_bookId);
@@ -4071,6 +4095,7 @@ void MobileApp::applyTranslationSettings()
     m_gemini->setModel(m_settings.geminiModel);
     m_translator->setWait(m_gemini->name(), qMax(0, m_settings.geminiWaitMs));
     for (core::OfflineDictionary* d : {m_dictionary, m_dictionaryEnEs, m_dictionaryEn, m_definitionsEs}) d->setEnabled(m_settings.useDictionary);
+    m_offlineTranslator->setEnabled(m_settings.useOfflineTranslator);
     // LM Studio: only at another computer's address (this phone isn't running it; the desktop's default is
     // localhost, which a settings file may carry).
     m_lmStudio->setEnabled(lmStudioUsable());
@@ -4083,6 +4108,7 @@ void MobileApp::applyTranslationSettings()
     for (const QString& k : m_settings.translationOrderOrDefault()) {
         if (k == QLatin1String("gemini")) order.push_back(m_gemini);
         else if (k == QLatin1String("lmstudio")) order.push_back(m_lmStudio);
+        else if (k == QLatin1String("translator")) order.push_back(m_offlineTranslator);
         else if (k == QLatin1String("dictionary"))
             for (core::OfflineDictionary* d : {m_dictionary, m_dictionaryEnEs, m_dictionaryEn}) order.push_back(d);
     }
@@ -4477,6 +4503,46 @@ QVariantList MobileApp::dictionaries() const
         m[QStringLiteral("sizeMb")] = int((size + 500000) / 1000000);
         m[QStringLiteral("status")] = installed ? tr("%1 words.").arg(QLocale().toString(d->info().entries)) : tr("Not installed.");
         out << m;
+    }
+    return out;
+}
+
+void MobileApp::downloadTranslatorModel(const QString& pair)
+{
+    m_modelProgress = 0;
+    setMessage({});
+    m_offlineTranslator->downloadModel(pair);
+    emit downloadChanged();
+}
+
+void MobileApp::cancelTranslatorModel() { m_offlineTranslator->cancelModelDownload(); }
+
+void MobileApp::removeTranslatorModel(const QString& pair)
+{
+    m_offlineTranslator->removeModel(pair);
+    emit downloadChanged();
+    emit optionsChanged();
+}
+
+QVariantList MobileApp::translatorModels() const
+{
+    QVariantList out;
+    if (!m_offlineTranslator->hasProgram()) return out;
+    // Into the reader's language first.
+    QStringList pairs{QStringLiteral("es-en"), QStringLiteral("en-es")};
+    if (core::languages::readerLanguage() == QLatin1String("es")) pairs.move(0, 1);
+    const QString busy = m_offlineTranslator->downloadingModel();
+    for (const QString& p : std::as_const(pairs)) {
+        const QStringList two = p.split(QLatin1Char('-'));
+        const bool installed = m_offlineTranslator->hasPair(two[0], two[1]);
+        out << QVariantMap{{QStringLiteral("key"), p},
+                           {QStringLiteral("title"), tr("%1 → %2").arg(core::languages::displayTitle(two[0]), core::languages::displayTitle(two[1]))},
+                           {QStringLiteral("installed"), installed},
+                           {QStringLiteral("status"), installed ? tr("Installed.") : tr("Not installed.")},
+                           {QStringLiteral("downloading"), busy == p},
+                           {QStringLiteral("waits"), !busy.isEmpty() && busy != p},   // one at a time
+                           {QStringLiteral("progress"), busy == p ? m_modelProgress : -1.0},
+                           {QStringLiteral("sizeMb"), int((m_offlineTranslator->modelSource(p).size + 500000) / 1000000)}};
     }
     return out;
 }

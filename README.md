@@ -166,8 +166,10 @@ Each section below has a short summary; click **More…** under it for the detai
   internet, in a fraction of a second, when Gemini and LM Studio can't. It's
   [Bergamot](https://github.com/browsermt/bergamot-translator), the engine Firefox translates with, and Mozilla's
   models (MPL 2.0): Spanish → English comes with it, and English → Spanish (25 MB) with the English pack for Spanish
-  speakers, or from **Translate** itself, which offers it when you translate that way. Its translations are plainer than Gemini's and weaker on old Spanish, so they aren't kept: Gemini's
-  answer replaces them once online. [Release](https://github.com/cincottash/Biblioglot/releases/tag/offline-translator-1),
+  speakers, or from **Translate** itself, which offers it when you translate that way. The phone has it too: the
+  engine is part of the app, and **Settings › Translation › Offline Translator** (or **Translate**) downloads the
+  model for each direction. Its translations are plainer than Gemini's and weaker on old Spanish, so they aren't
+  kept: Gemini's answer replaces them once online. [Release](https://github.com/cincottash/Biblioglot/releases/tag/offline-translator-1),
   [English → Spanish model](https://github.com/cincottash/Biblioglot/releases/tag/translator-en-es-1).
 - <img src=".github/readme/selection-menu.png" align="right" width="200" alt="The right-click menu of a selection, with Read Aloud">
   **Read Aloud** (right-click a selection, or the command list) reads the selected words in the book's language;
@@ -636,7 +638,8 @@ cmake --build build
   word log, highlights and notes, book search and the system key store.
 - `src/core/translate`: translation providers (Gemini, LM Studio, the Word List, the offline dictionaries, the
   offline translator, which runs Bergamot as a separate program) and the service that
-  tries them in order and caches answers.
+  tries them in order and caches answers. `src/translator` is Bergamot as a library for the phone app, built on its
+  own with the Android NDK.
 - `src/core/practice`: the FSRS scheduler and typed-answer checking for flashcards.
 - `src/core/services/Sync.cpp`: sync between devices, one file per device in the app's folder of Google Drive,
   merged newest-wins with guards against losing anything.

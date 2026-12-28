@@ -410,6 +410,33 @@ jobs:
           git -C chmlib checkout --quiet 2bef8d063ec7d88a8de6fd9f0513ea42ac0fa21f
           ls -l chmlib/src/chm_lib.c
 
+      # The offline sentence translator: Bergamot (MPL-2.0) as a library in the app (src/translator). It takes about
+      # ten minutes and changes only with its source, so it is kept between runs.
+      - uses: actions/cache@v4
+        id: translator
+        with:
+          path: translator
+          key: translator-android-arm64-${{ env.ANDROID_NDK_VERSION }}-${{ hashFiles('src/translator/**') }}
+
+      - name: Offline translator for Android
+        if: steps.translator.outputs.cache-hit != 'true'
+        env:
+          CMAKE_POLICY_VERSION_MINIMUM: "3.5"   # CMake 4 refuses Bergamot's older libraries without it
+          BERGAMOT_COMMIT: 9271618ebbdc5d21ac4dc4df9e72beb7ce644774   # as the desktop's (build-translator.yml)
+        run: |
+          git init --quiet bergamot
+          git -C bergamot fetch --quiet --depth 1 https://github.com/browsermt/bergamot-translator "$BERGAMOT_COMMIT"
+          git -C bergamot checkout --quiet FETCH_HEAD
+          git -C bergamot submodule update --init --recursive --depth 1
+          cmake -S src/translator -B build-translator -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DBERGAMOT_SOURCE_DIR="$PWD/bergamot" \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_ROOT/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=$ANDROID_ABI -DANDROID_PLATFORM=android-28 -DANDROID_STL=c++_shared
+          cmake --build build-translator --target biblioglot_translator
+          mkdir -p "translator/$ANDROID_ABI"
+          cp build-translator/libbiblioglot_translator.so "translator/$ANDROID_ABI/"
+          ls -l "translator/$ANDROID_ABI"
+
       # Gradle's own downloads (the Android build tools' libraries), kept between runs: Maven Central refuses
       # GitHub's machines now and then ("429 Too Many Requests").
       - uses: actions/cache@v4
@@ -427,9 +454,10 @@ jobs:
             -DQT_HOST_PATH="$host" -DANDROID_SDK_ROOT="$ANDROID_HOME" -DANDROID_NDK_ROOT="$ANDROID_NDK_ROOT" \
             -DRELEASE_VERSION=${{ needs.version.outputs.version }} \
             -DMUPDF_DIR="$PWD/mupdf" -DMUPDF_BUILD=build/android -DCHMLIB_SOURCE_DIR="$PWD/chmlib/src" \
-            -DFREEREADER_ANDROID_OPENSSL_DIR="$PWD/android_openssl/ssl_3"
-          # Every format library linked in: PDF and XPS, CHM.
-          for f in HAVE_MUPDF HAVE_CHMLIB; do
+            -DFREEREADER_ANDROID_OPENSSL_DIR="$PWD/android_openssl/ssl_3" \
+            -DFREEREADER_ANDROID_TRANSLATOR_DIR="$PWD/translator"
+          # Every format library linked in (PDF and XPS, CHM), and the offline translator.
+          for f in HAVE_MUPDF HAVE_CHMLIB HAVE_TRANSLATOR_LIBRARY; do
             grep -q "$f" build-android/build.ninja || { echo "built without $f"; exit 1; }
           done
           # Packaging downloads Gradle's libraries: tried again after a minute when Maven Central refuses (429).
@@ -450,9 +478,10 @@ jobs:
           "$bt/apksigner" sign --ks run.keystore --ks-pass pass:android --key-pass pass:android \
             --out dist/Biblioglot-android-arm64-test.apk aligned.apk
           "$bt/apksigner" verify dist/Biblioglot-android-arm64-test.apk
-          # The app's library, its Qt Quick screens, OpenSSL and the package name are all in the APK.
+          # The app's library, its Qt Quick screens, OpenSSL, the offline translator and the package name are all in the APK.
           unzip -l dist/Biblioglot-android-arm64-test.apk > contents.txt
-          for f in lib/$ANDROID_ABI/libFreeReader_arm64-v8a.so lib/$ANDROID_ABI/libcrypto_3.so lib/$ANDROID_ABI/libssl_3.so; do
+          for f in lib/$ANDROID_ABI/libFreeReader_arm64-v8a.so lib/$ANDROID_ABI/libcrypto_3.so lib/$ANDROID_ABI/libssl_3.so \
+                   lib/$ANDROID_ABI/libbiblioglot_translator.so; do
             grep -q "$f" contents.txt || { echo "missing from the APK: $f"; grep 'lib/' contents.txt | head -n 40; exit 1; }
           done
           "$bt/aapt2" dump badging dist/Biblioglot-android-arm64-test.apk | head -n 3

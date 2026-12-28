@@ -3,10 +3,14 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QFuture>
+#include <QLibrary>
 #include <QPointer>
 #include <QProcess>
 #include <QSaveFile>
+#include <QThreadPool>
 #include <QTimer>
+#include <QtConcurrent/QtConcurrentRun>
 
 #ifdef Q_OS_WIN
 #include <windows.h>
@@ -25,9 +29,113 @@ QString findFile(const QDir& dir, const QString& pattern)
 
 }  // namespace
 
-OfflineTranslator::OfflineTranslator(QObject* parent) : TranslationProvider(parent) {}
+// Bergamot as a library (src/translator). One thread of its own loads it, translates and lets it go again, so the
+// window never waits for it and the engine, which isn't made for more, is only ever used by that one.
+class OfflineTranslator::Library {
+public:
+    struct Answer {
+        QString text, error;
+    };
+
+    explicit Library(const QString& file) : m_file(file)
+    {
+        m_pool.setMaxThreadCount(1);
+        m_pool.setExpiryTimeout(-1);   // the same thread every time
+    }
+    ~Library()
+    {
+        m_pool.clear();   // what waits its turn; the one being translated comes to its end (a second or so)
+        rest();
+        m_pool.waitForDone();
+    }
+
+    QFuture<Answer> translate(const QString& config, const QByteArray& text)
+    {
+        return QtConcurrent::run(&m_pool, [this, config, text]() -> Answer {
+            if (!load()) return {{}, m_error};
+            char why[400] = "";
+            if (m_model && m_config != config) close();
+            if (!m_model) {
+                m_model = m_open(QFile::encodeName(config).constData(), why, int(sizeof why));
+                if (!m_model) return {{}, QStringLiteral("model: ") + QString::fromUtf8(why)};
+                m_config = config;
+            }
+            char* out = m_translate(m_model, text.constData(), why, int(sizeof why));
+            if (!out) {
+                close();   // after an error the engine isn't used again as it is
+                return {{}, QStringLiteral("translate: ") + QString::fromUtf8(why)};
+            }
+            const QString answer = QString::fromUtf8(out);
+            m_free(out);
+            return {answer, {}};
+        });
+    }
+    // The model let go (about 100 MB); loaded again when it's needed.
+    void rest()
+    {
+        m_pool.start([this] { close(); });
+    }
+
+private:
+    bool load()
+    {
+        if (m_open) return true;
+        QLibrary lib(m_file);
+        if (!lib.load()) {
+            m_error = lib.errorString();
+            return false;
+        }
+        const auto open = reinterpret_cast<Open>(lib.resolve("biblioglot_translator_open"));
+        m_translate = reinterpret_cast<Translate>(lib.resolve("biblioglot_translator_translate"));
+        m_free = reinterpret_cast<Free>(lib.resolve("biblioglot_translator_free"));
+        m_close = reinterpret_cast<Close>(lib.resolve("biblioglot_translator_close"));
+        if (!open || !m_translate || !m_free || !m_close) {
+            m_error = QStringLiteral("not the translator's library");
+            return false;
+        }
+        m_open = open;
+        return true;
+    }
+    void close()
+    {
+        if (m_model) m_close(m_model);
+        m_model = nullptr;
+        m_config.clear();
+    }
+
+    using Open = void* (*)(const char*, char*, int);
+    using Translate = char* (*)(void*, const char*, char*, int);
+    using Free = void (*)(char*);
+    using Close = void (*)(void*);
+
+    const QString m_file;
+    QThreadPool m_pool;
+    // Only the pool's thread touches these.
+    Open m_open = nullptr;
+    Translate m_translate = nullptr;
+    Free m_free = nullptr;
+    Close m_close = nullptr;
+    void* m_model = nullptr;
+    QString m_config, m_error;
+};
+
+OfflineTranslator::OfflineTranslator(QObject* parent) : TranslationProvider(parent)
+{
+    m_rest.setSingleShot(true);
+    connect(&m_rest, &QTimer::timeout, this, [this] {
+        if (m_library) m_library->rest();
+    });
+}
+
+OfflineTranslator::~OfflineTranslator() = default;
 
 void OfflineTranslator::setFolder(const QString& folder) { m_folder = folder; }
+
+void OfflineTranslator::setLibrary(const QString& file, int restMs)
+{
+    m_library = file.isEmpty() ? nullptr : std::make_unique<Library>(file);
+    m_rest.setInterval(restMs);
+}
 
 QString OfflineTranslator::program() const
 {
@@ -38,7 +146,7 @@ QString OfflineTranslator::program() const
 #endif
 }
 
-bool OfflineTranslator::hasProgram() const { return !m_folder.isEmpty() && QFileInfo(program()).isFile(); }
+bool OfflineTranslator::hasProgram() const { return !m_folder.isEmpty() && (m_library || QFileInfo(program()).isFile()); }
 
 bool OfflineTranslator::hasPair(const QString& from, const QString& to) const
 {
@@ -117,6 +225,15 @@ QString OfflineTranslator::installModel(const QString& pair, const QString& unpa
     return {};
 }
 
+bool OfflineTranslator::removeModel(const QString& pair)
+{
+    const QString folder = ownFolder();
+    const QStringList two = pair.split(QLatin1Char('-'));
+    if (folder.isEmpty() || two.size() != 2 || !hasPair(two[0], two[1])) return false;
+    if (m_library) m_library->rest();
+    return QDir(QDir(folder).filePath(pair)).removeRecursively();
+}
+
 namespace {
 // The pair a request asks for: the book's language (Spanish when not known, for an English reader; English for a
 // Spanish one) into the reader's.
@@ -175,6 +292,17 @@ void OfflineTranslator::translate(const TranslationRequest& request, Done done)
     for (QString& p : parts) p = p.simplified();
     const QByteArray input = parts.join(QStringLiteral("\n\n")).toUtf8() + '\n';
 
+    if (m_library) {
+        m_rest.stop();
+        m_library->translate(config, input).then(this, [this, request, parts, done](const Library::Answer& a) {
+            m_rest.start();
+            const QString out = a.text.trimmed();
+            if (out.isEmpty()) done({}, TranslationFailure::Failed, a.error.isEmpty() ? QStringLiteral("no answer") : a.error);
+            else answer(request, parts, out, done);
+        });
+        return;
+    }
+
     auto* proc = new QProcess(this);
 #ifdef Q_OS_WIN
     // A console program started from a window: no console window flashing up on the screen.
@@ -186,8 +314,7 @@ void OfflineTranslator::translate(const TranslationRequest& request, Done done)
     auto timer = new QTimer(proc);
     timer->setSingleShot(true);
     connect(timer, &QTimer::timeout, proc, [proc] { proc->kill(); });
-    const QString name = this->name();
-    connect(proc, &QProcess::finished, this, [this, proc, request, parts, done, name](int code, QProcess::ExitStatus status) {
+    connect(proc, &QProcess::finished, this, [this, proc, request, parts, done](int code, QProcess::ExitStatus status) {
         // Windows console programs end lines with \r\n.
         const QString out = QString::fromUtf8(proc->readAllStandardOutput()).replace(QLatin1String("\r\n"), QLatin1String("\n")).trimmed();
         proc->deleteLater();
@@ -195,22 +322,7 @@ void OfflineTranslator::translate(const TranslationRequest& request, Done done)
             done({}, TranslationFailure::Failed, QStringLiteral("exit %1").arg(code));
             return;
         }
-        TranslationResult r;
-        r.text = request.text.trimmed();
-        r.provider = name;
-        if (request.kind == TranslationRequest::Kind::Paragraphs) {
-            QStringList back = out.split(QStringLiteral("\n\n"), Qt::SkipEmptyParts);
-            for (QString& b : back) b = b.trimmed();
-            if (back.size() != parts.size()) {
-                done({}, TranslationFailure::Failed, QStringLiteral("%1 paragraphs back for %2").arg(back.size()).arg(parts.size()));
-                return;
-            }
-            r.paragraphs = back;
-            r.translation = back.first();
-        } else {
-            r.translation = out.simplified();
-        }
-        done(r, TranslationFailure::None, {});
+        answer(request, parts, out, done);
     });
     connect(proc, &QProcess::errorOccurred, this, [proc, done](QProcess::ProcessError e) {
         if (e != QProcess::FailedToStart) return;   // a crash or a kill also ends in finished()
@@ -221,6 +333,26 @@ void OfflineTranslator::translate(const TranslationRequest& request, Done done)
     proc->write(input);
     proc->closeWriteChannel();
     timer->start(60000);
+}
+
+void OfflineTranslator::answer(const TranslationRequest& request, const QStringList& parts, const QString& out, const Done& done) const
+{
+    TranslationResult r;
+    r.text = request.text.trimmed();
+    r.provider = name();
+    if (request.kind == TranslationRequest::Kind::Paragraphs) {
+        QStringList back = out.split(QStringLiteral("\n\n"), Qt::SkipEmptyParts);
+        for (QString& b : back) b = b.trimmed();
+        if (back.size() != parts.size()) {
+            done({}, TranslationFailure::Failed, QStringLiteral("%1 paragraphs back for %2").arg(back.size()).arg(parts.size()));
+            return;
+        }
+        r.paragraphs = back;
+        r.translation = back.first();
+    } else {
+        r.translation = out.simplified();
+    }
+    done(r, TranslationFailure::None, {});
 }
 
 }  // namespace core

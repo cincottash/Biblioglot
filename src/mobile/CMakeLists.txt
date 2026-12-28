@@ -147,6 +147,13 @@ if(ANDROID)
             ${FREEREADER_ANDROID_OPENSSL_DIR}/${CMAKE_ANDROID_ARCH_ABI}/libcrypto_3.so
             ${FREEREADER_ANDROID_OPENSSL_DIR}/${CMAKE_ANDROID_ARCH_ABI}/libssl_3.so)
     endif()
+    # Sentences translated without the internet: Bergamot as a library, built before the app (src/translator). A build
+    # without it has everything else.
+    if(DEFINED FREEREADER_ANDROID_TRANSLATOR_DIR)
+        set_property(TARGET freereader_mobile APPEND PROPERTY QT_ANDROID_EXTRA_LIBS
+            ${FREEREADER_ANDROID_TRANSLATOR_DIR}/${CMAKE_ANDROID_ARCH_ABI}/libbiblioglot_translator.so)
+        target_compile_definitions(freereader_mobile PRIVATE HAVE_TRANSLATOR_LIBRARY)
+    endif()
 endif()
 
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")

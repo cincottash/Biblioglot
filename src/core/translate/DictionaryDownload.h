@@ -42,6 +42,9 @@ public:
     // One more of Mozilla's models for the offline translator, for the pair "en-es" (release "translator-en-es-1",
     // the same file for every system): a zip with the folder en-es/. Size 0 for a pair with no model published.
     static Source translatorModel(const QString& pair);
+    // The Spanish -> English model for the phone app, which carries the engine itself: the Linux pack, whose es-en/
+    // folder is kept and the rest thrown away (the model isn't published on its own).
+    static Source spanishEnglishModel();
 
     explicit DictionaryDownload(QObject* parent = nullptr);
     ~DictionaryDownload() override;

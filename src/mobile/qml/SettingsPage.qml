@@ -318,6 +318,7 @@ Page {
                         Label {
                             text: (orderRow.index + 1) + ".  " + (orderRow.modelData === "gemini" ? qsTr("Gemini")
                                                                 : orderRow.modelData === "lmstudio" ? qsTr("LM Studio")
+                                                                : orderRow.modelData === "translator" ? qsTr("Offline Translator")
                                                                 : qsTr("Offline Dictionaries"))
                             color: settings.theme.fg
                             font.pixelSize: settings.theme.body
@@ -545,6 +546,41 @@ Page {
                                 text: qsTr("Remove")
                                 onClicked: settings.app.removeDictionary(modelData.key)
                             }
+                        }
+                    }
+                }
+            }
+
+            // Whole sentences without the internet (the owner's request, 2026-12-28), as on the desktop.
+            Section { visible: settings.app.translatorModels.length > 0; text: qsTr("OFFLINE TRANSLATOR") }
+            Card {
+                objectName: "offlineTranslatorCard"
+                visible: settings.app.translatorModels.length > 0
+                Note { text: qsTr("Translates sentences and passages on this phone, with no internet: Bergamot, the engine Firefox translates with, and Mozilla's models (MPL 2.0).") }
+                Switch {
+                    objectName: "optUseOfflineTranslator"
+                    text: qsTr("Use the Offline Translator")
+                    checked: settings.app.options.useOfflineTranslator === true
+                    onToggled: settings.app.setOption("useOfflineTranslator", checked)
+                }
+                Repeater {
+                    model: settings.app.translatorModels
+                    delegate: ColumnLayout {
+                        required property var modelData
+                        Layout.fillWidth: true
+                        spacing: 4
+                        Label { text: modelData.title; font.weight: Font.DemiBold; color: settings.theme.fg }
+                        Note { text: modelData.status }
+                        ProgressBar { Layout.fillWidth: true; visible: modelData.downloading; value: Math.max(0, modelData.progress) }
+                        Button {
+                            objectName: "model-" + modelData.key
+                            enabled: !modelData.waits
+                            text: modelData.downloading ? qsTr("Cancel Download")
+                                  : modelData.installed ? qsTr("Remove")
+                                                        : qsTr("Download (%1 MB)").arg(modelData.sizeMb)
+                            onClicked: modelData.downloading ? settings.app.cancelTranslatorModel()
+                                       : modelData.installed ? settings.app.removeTranslatorModel(modelData.key)
+                                                             : settings.app.downloadTranslatorModel(modelData.key)
                         }
                     }
                 }

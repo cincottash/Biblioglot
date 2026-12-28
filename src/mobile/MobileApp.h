@@ -52,6 +52,7 @@ class LibrarySearch;
 class ReadingLog;
 struct KindlePlan;
 class OfflineDictionary;
+class OfflineTranslator;
 class SavedWords;
 class TranslationService;
 class WordLog;
@@ -172,6 +173,9 @@ class MobileApp : public QObject {
     Q_PROPERTY(double downloadProgress READ downloadProgress NOTIFY downloadChanged)
     // Each offline dictionary: {key, title, status, installed, downloading, progress, sizeMb, about}.
     Q_PROPERTY(QVariantList dictionaries READ dictionaries NOTIFY downloadChanged)
+    // The offline translator's models, one per direction, as the dictionaries; key "es-en" or "en-es". Empty when this
+    // build has no offline translator.
+    Q_PROPERTY(QVariantList translatorModels READ translatorModels NOTIFY downloadChanged)
     // Every theme: {key, name, group, bg, fg, accent}.
     Q_PROPERTY(QVariantList themes READ themes CONSTANT)
     // The Dictionary card: {found, title, html, source, url, offer}; empty when closed.
@@ -511,6 +515,11 @@ public:
     Q_INVOKABLE void cancelDownload(const QString& key = QString());   // empty: every running download
     Q_INVOKABLE void removeDictionary(const QString& key);
     QVariantList dictionaries() const;
+    Q_INVOKABLE void downloadTranslatorModel(const QString& pair);   // one at a time
+    Q_INVOKABLE void cancelTranslatorModel();
+    Q_INVOKABLE void removeTranslatorModel(const QString& pair);
+    QVariantList translatorModels() const;
+    core::OfflineTranslator* offlineTranslator() const { return m_offlineTranslator; }   // tests
     QVariantList themes() const;
 
     // The Dictionary card for the page's selection; false when no dictionary knows the word (then look it up).
@@ -842,6 +851,8 @@ private:
     core::OfflineDictionary* m_dictionaryEnEs; // English -> Spanish (a Spanish reader's)
     core::OfflineDictionary* m_dictionaryEn;   // English definitions
     core::OfflineDictionary* m_definitionsEs;  // Spanish definitions (the Dictionary card only)
+    core::OfflineTranslator* m_offlineTranslator;   // sentences without the internet (Bergamot)
+    double m_modelProgress = 0;                     // of its model on the way
     QHash<QString, core::DictionaryDownload*> m_downloads;
     QHash<QString, double> m_progressByKey;
     std::unique_ptr<core::Annotations> m_notes;

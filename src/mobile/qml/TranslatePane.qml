@@ -210,6 +210,39 @@ Item {
                         font.pixelSize: 11
                         color: pane.theme.muted
                     }
+                    // No answer, and the offline translator's model for these two languages isn't here yet: a download
+                    // away (as on the desktop).
+                    ColumnLayout {
+                        id: offer
+                        objectName: "translateModelOffer"
+                        readonly property var model: pane.app ? pane.app.translatorModels.find(function (m) { return m.key === pane.from + "-" + pane.to }) : undefined
+                        // Downloaded: the text that had no answer is translated at once.
+                        readonly property bool ready: model !== undefined && model.installed
+                        onReadyChanged: if (ready && (pane.t.nothing || "").length > 0) pane.translate(false)
+                        Layout.fillWidth: true
+                        spacing: 6
+                        visible: pane.t.loading !== true && (pane.t.nothing || "").length > 0 && model !== undefined && !model.installed
+                                 && pane.app.options.useOfflineTranslator === true
+                        Label {
+                            Layout.fillWidth: true
+                            wrapMode: Text.Wrap
+                            font.pixelSize: pane.theme.small
+                            color: pane.theme.muted
+                            text: qsTr("The offline translator works with no internet.")
+                        }
+                        ProgressBar {
+                            Layout.fillWidth: true
+                            visible: offer.model !== undefined && offer.model.downloading
+                            value: offer.model !== undefined ? Math.max(0, offer.model.progress) : 0
+                        }
+                        Button {
+                            objectName: "translateGetModel"
+                            enabled: offer.model !== undefined && !offer.model.waits
+                            text: offer.model !== undefined && offer.model.downloading ? qsTr("Cancel Download")
+                                  : qsTr("Download (%1 MB)").arg(offer.model !== undefined ? offer.model.sizeMb : 0)
+                            onClicked: offer.model.downloading ? pane.app.cancelTranslatorModel() : pane.app.downloadTranslatorModel(offer.model.key)
+                        }
+                    }
                     Flow {
                         Layout.fillWidth: true
                         spacing: 6
