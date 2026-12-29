@@ -81,6 +81,11 @@ closed testing on Google Play.
 copy a folder over, then **+** (**Add Audiobook**) and choose it. It can be one audiobook, or a folder with one folder for each.
 Nothing is copied, uploaded or synced; the place in each is kept on the phone.
 
+<p align="center">
+  <img src="../../.github/readme/phone-audiobooks.png" width="30%" alt="The phone: the library's audiobooks, each with how much is left, and the bar of the one that plays">
+  <img src="../../.github/readme/phone-audiobook.png" width="30%" alt="The phone: an audiobook's page with its cover, the chapter's time line and the buttons">
+</p>
+
 - **Its page:** play, 15 seconds back, 30 seconds on, the previous and the next chapter; drag the time line to any place in the
   chapter. The list at the top right has the chapters. **Speed** goes from 0.75 to 3. **Sleep Timer** stops after some minutes or
   at the end of the chapter.
