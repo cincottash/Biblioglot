@@ -171,54 +171,60 @@ Page {
     ColumnLayout {
         anchors.fill: parent
         spacing: 0
-        TextField {
-            id: search
-            objectName: "pickBooksSearch"
+        // The search and the filters: one under the other, or beside each other on a phone held sideways, where every line
+        // takes a book off the list.
+        GridLayout {
             Layout.fillWidth: true
             Layout.leftMargin: 16
             Layout.rightMargin: 16
             Layout.topMargin: 12
-            placeholderText: qsTr("Search Title or Author")
-            inputMethodHints: Qt.ImhNoPredictiveText
-            color: page.theme.fg
-            onTextChanged: page.look()
-            background: Rectangle {
-                implicitHeight: 44
-                radius: 12
-                color: page.theme.surface
-                border.color: search.activeFocus ? page.theme.accent : page.theme.line
+            columns: page.width > page.height ? 2 : 1
+            columnSpacing: 12
+            rowSpacing: 10
+            TextField {
+                id: search
+                objectName: "pickBooksSearch"
+                Layout.fillWidth: true
+                Layout.minimumWidth: 160
+                placeholderText: qsTr("Search Title or Author")
+                inputMethodHints: Qt.ImhNoPredictiveText
+                color: page.theme.fg
+                onTextChanged: page.look()
+                background: Rectangle {
+                    implicitHeight: 44
+                    radius: 12
+                    color: page.theme.surface
+                    border.color: search.activeFocus ? page.theme.accent : page.theme.line
+                }
             }
-        }
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.leftMargin: 16
-            Layout.rightMargin: 16
-            Layout.topMargin: 10
-            spacing: 8
-            visible: languageFilter.visible || statusFilter.visible
-            Filter {
-                id: languageFilter
-                objectName: "pickLanguage"
+            RowLayout {
                 Layout.maximumWidth: implicitWidth
                 Layout.fillWidth: true
-                title: qsTr("Language")
-                every: qsTr("All Languages")
-                choices: page.filters.languages || []
-                chosen: page.language
-                onPicked: (key) => { page.language = key; page.look() }
+                spacing: 8
+                visible: languageFilter.visible || statusFilter.visible
+                Filter {
+                    id: languageFilter
+                    objectName: "pickLanguage"
+                    Layout.maximumWidth: implicitWidth
+                    Layout.fillWidth: true
+                    title: qsTr("Language")
+                    every: qsTr("All Languages")
+                    choices: page.filters.languages || []
+                    chosen: page.language
+                    onPicked: (key) => { page.language = key; page.look() }
+                }
+                Filter {
+                    id: statusFilter
+                    objectName: "pickStatus"
+                    Layout.maximumWidth: implicitWidth
+                    Layout.fillWidth: true
+                    title: qsTr("Status")
+                    every: qsTr("Any Status")
+                    choices: page.filters.statuses || []
+                    chosen: page.status
+                    onPicked: (key) => { page.status = key; page.look() }
+                }
             }
-            Filter {
-                id: statusFilter
-                objectName: "pickStatus"
-                Layout.maximumWidth: implicitWidth
-                Layout.fillWidth: true
-                title: qsTr("Status")
-                every: qsTr("Any Status")
-                choices: page.filters.statuses || []
-                chosen: page.status
-                onPicked: (key) => { page.status = key; page.look() }
-            }
-            Item { Layout.fillWidth: true; Layout.preferredWidth: 1 }
         }
         ItemDelegate {
             id: all
