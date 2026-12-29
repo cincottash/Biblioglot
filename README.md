@@ -49,6 +49,13 @@ It speaks **English and Spanish**: read Spanish books with English meanings, or 
 
 <p>
   <picture>
+    <source media="(max-width: 600px)" srcset=".github/readme/phone-library.png">
+    <img src=".github/readme/row-library.png" alt="Room for every book. Add a folder with thousands of books and just scroll. Audiobooks play on while you read." width="100%">
+  </picture>
+</p>
+
+<p>
+  <picture>
     <source media="(max-width: 600px)" srcset=".github/readme/phone-place.png">
     <img src=".github/readme/row-place.png" alt="Your place comes along. Pages, highlights and words follow you to your Android phone, through your own Google Drive." width="100%">
   </picture>
