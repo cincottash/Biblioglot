@@ -29,7 +29,10 @@ For a folder of thousands of books, such as all of Project Gutenberg. **Add Fold
   more than 500 books starts on this choice.
 - **Sync With Other Devices:** as every book added by hand. For more than 500 books it asks once more.
 
-When Project Gutenberg's own list (`pg_catalog.csv`) is in the folder, titles, authors and languages come from it.
+**Project Gutenberg's books** show the covers inside their files, read as you scroll; no copies of them are kept. When its own
+list (`pg_catalog.csv`) is in the folder, titles, authors, languages and topics come from it. **Get Full List (127 MB)**, in a
+book's [details](#a-books-details), fetches its longer list once: descriptions, reading levels, periods and how often each book is
+downloaded. About 37 MB of it stay on this computer.
 
 Once there is such a folder:
 
@@ -40,6 +43,14 @@ Once there is such a folder:
   it ▸ **Sync This Book** to have it on your other devices too.
 - Settings ▸ General lists every folder with what is in it, and can change one from **This Computer Only** to **Synced** or back, or
   remove it. No file is ever deleted.
+
+## A book's details
+
+![Abel Sánchez by Miguel de Unamuno: its cover, the language, reading level, popularity, topics and a description, with Add to Collection and Open](../../.github/readme/book-details.png)
+
+Point at a cover and click the round **i** on it, or right-click the book ▸ **Details**: the cover, author, language and how far
+you've read. A Project Gutenberg book also shows its topics and when it was published online and, with the full list, its reading
+level, popularity and a description. **Add to Collection** and **Open** are there too.
 
 ## Audiobooks
 
@@ -68,15 +79,26 @@ On the phone they are under **Audiobooks**, at the top of the library: see [the 
 - **Continue Reading** at the bottom reopens the last book where you left off.
 - **Filter** by **Reading**, **Finished**, **Not Started**, by **language**, or by your **collections**.
 - **Collections:** make one with **+ New Collection**, then right-click it ▸ **Add Books From Library…** (also under **Add Books**
-  while it shows): search, tick one, a range with <kbd>Shift</kbd>, or all of them, and they are added at once, however many they
-  are. Or drag books onto it. Books of [a folder that stays on this computer](#folders-that-stay-on-this-computer) can be in a
-  collection too. On the phone: the ⋮ menu while the collection shows, or press and hold it in the filter.
+  while it shows): [filter](#only-some-of-thousands) or search, tick one, a range with <kbd>Shift</kbd>, or all of them, and they
+  are added at once, however many they are. Or drag books onto it. Books of
+  [a folder that stays on this computer](#folders-that-stay-on-this-computer) can be in a collection too. On the phone: the ⋮ menu
+  while the collection shows, or press and hold it in the filter.
 - **Search** by title or author, sort, and switch between covers and a list. <kbd>Ctrl</kbd>+wheel over the covers (or
   <kbd>Ctrl</kbd>+<kbd>=</kbd> and <kbd>Ctrl</kbd>+<kbd>-</kbd>) makes them bigger or smaller; they re-flow to fit the window.
 - **Your own order:** drag a book (or several) to another place, in the covers or the list. The books move as you drag, the others
   making room, and stay where you let go (drag away or press <kbd>Esc</kbd> to give up); the sort becomes **Custom** with every
   other book where it was. Books added later come first. **Reset Order**, beside the sort, puts them back in the default order
   (Recently Read). On the phone: hold a book ▸ **Move Book**, then tap the book it goes in front of.
+
+### Only some of thousands
+
+![Add Books to "Novelas": Spanish and Novels are ticked and the library's own books left out, which leaves 299 books, all selected](../../.github/readme/add-books-filters.png)
+
+**Add Books From Library…** has filters at its left: where a book comes from, language, topic, period, reading level, popularity
+and status. Click one to see only those; click again to leave those out (a red cross); a third click turns it off. The numbers
+show how many books each would leave. **Select All** then ticks what is shown, and **Clear Filters** starts over. Topics come with
+Project Gutenberg's own list; period, reading level and popularity with its [full list](#folders-that-stay-on-this-computer). On
+the phone: **Language** and **Status**, under the search.
 
 Right-click a book for:
 
