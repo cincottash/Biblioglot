@@ -149,6 +149,10 @@ public:
     bool markUnread(const QList<int>& ids);
     // Edit Details… (the book's menu): a dialog for its title and author (returned for tests; it deletes itself).
     class QDialog* editDetails(int id);
+    // Details (the book's menu, or the button on a cover under the mouse; the owner's request, 2026-12-29): its cover, topics,
+    // description and more, a folder's books too. Null for a book that is gone, and for audiobooks. It deletes itself.
+    class BookInfoDialog* showDetails(int id);
+    class QToolButton* detailsButton() const { return m_details; }   // the one on the cover
     // Cover size, in % (50..250): Ctrl+wheel over the covers, or Ctrl+= and Ctrl+-. The covers re-flow to fit.
     void zoomTo(int pct);
     int zoom() const;
@@ -198,6 +202,9 @@ private:
     void updateContinue();
     void showBookMenu(const QPoint& globalPos, const QModelIndex& index);
     void showCollectionMenu(const QPoint& globalPos, QListWidgetItem* item);
+    void fillCollections(class QMenu* menu, const QList<int>& ids, class BookInfoDialog* details = nullptr);   // Add to Collection
+    struct BookInfo infoOf(int id) const;
+    void placeDetailsButton(const QModelIndex& index);   // on that cover; invalid: away
     int bookIdAt(const QModelIndex& index) const;
     const core::LibraryBook* bookById(int id) const;
     void activate(const QModelIndex& index);
@@ -289,6 +296,8 @@ private:
     QStandardItemModel* m_model;
     BookFilter* m_proxy;
     class QStyledItemDelegate* m_coverDelegate = nullptr;
+    class QToolButton* m_details = nullptr;
+    int m_detailsFor = 0;
     int m_zoomWheel = 0;
     bool m_quietImport = false;   // the folder check at start
     QString driveLabel(const core::LibraryBook& b) const;

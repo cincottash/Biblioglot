@@ -334,9 +334,19 @@ QPainterPath svgPath(const QString& data)
     return path;
 }
 
-QPainterPath iconPath(const QString& name)
+QString iconData(const QString& name)
 {
     static const QHash<QString, const char*> shapes{
+        // The ways to show a card.
+        {QStringLiteral("bars"), "M5.5 19.5V12M12 19.5V4.5M18.5 19.5V9"},
+        {QStringLiteral("hbars"), "M4.5 6h15M4.5 12h9M4.5 18h5.5"},
+        {QStringLiteral("line"), "M4 17l5-6 4 3.500 7-8.500"},
+        {QStringLiteral("area"), "M4 14.500l5-5.500 4 3.500 7-7.500V19.500H4z"},
+        {QStringLiteral("donut"), "M4 12a8 8 0 1 0 16 0a8 8 0 1 0 -16 0M8.800 12a3.200 3.200 0 1 0 6.400 0a3.200 3.200 0 1 0 -6.400 0M12 4v4.800M18.900 16l-4.100-2.400"},
+        {QStringLiteral("rings"), "M12 4a8 8 0 1 1 -7.600 5.500M12 8.700a3.300 3.300 0 1 1 -3.300 3.300"},
+        {QStringLiteral("flame"), "M12.700 3.500c.7 3.700 5.800 6.200 5.800 11.300a6.500 6.500 0 0 1 -13 0c0-2.700 1.300-4.400 2.600-6 .3 1.400.9 2.200 1.800 2.700-.2-3 .9-6.200 2.800-8z"},
+        {QStringLiteral("quote"), "M9.500 7C7 8 5 10 5 13.500V17h4.500v-4.500H7M18.500 7C16 8 14 10 14 13.500V17h4.500v-4.500H16"},
+        {QStringLiteral("list"), "M9 6h11M9 12h11M9 18h11M4.500 6h.01M4.500 12h.01M4.500 18h.01"},
         {QStringLiteral("clock"), "M4 12a8 8 0 1 0 16 0a8 8 0 1 0 -16 0M12 7.5V12l3 2"},
         {QStringLiteral("page"), "M7 3.5h7l4 4V20.5h-11zM10 11h5M10 15h5"},
         {QStringLiteral("speed"), "M4.5 17a8.5 8.5 0 1 1 15 0M12 14l4-4.5"},
@@ -355,10 +365,15 @@ QPainterPath iconPath(const QString& name)
         {QStringLiteral("person"), "M8.500 8.500a3.500 3.500 0 1 0 7 0a3.500 3.500 0 1 0 -7 0M5 19.500c.6-3.600 3.400-5.500 7-5.500s6.400 1.900 7 5.500"},
         {QStringLiteral("done"), "M4 12a8 8 0 1 0 16 0a8 8 0 1 0 -16 0M8.500 12.500l2.500 2.500 4.500-5.500"},
         {QStringLiteral("answer"), "M5 5.500h14a1.500 1.500 0 0 1 1.500 1.500v8a1.500 1.500 0 0 1 -1.500 1.500h-7L8 20v-3.500H5a1.500 1.500 0 0 1 -1.500 -1.500V7a1.500 1.500 0 0 1 1.500 -1.500zM8 9.500h8M8 12.500h5"}};
+    return QString::fromLatin1(shapes.value(name, ""));
+}
+
+QPainterPath iconPath(const QString& name)
+{
     static QHash<QString, QPainterPath> made;
     const auto it = made.constFind(name);
     if (it != made.cend()) return *it;
-    const QPainterPath p = svgPath(QString::fromLatin1(shapes.value(name, "")));
+    const QPainterPath p = svgPath(iconData(name));
     made.insert(name, p);
     return p;
 }
@@ -413,7 +428,7 @@ Size sizeOf(const Placed& c)
         {QStringLiteral("month"), {4, 5, 340}},  {QStringLiteral("clock"), {4, 6, 270}},  {QStringLiteral("practice"), {3, 6, 230}},
         {QStringLiteral("calendar"), {6, 8, 430}}, {QStringLiteral("quote"), {4, 6, 270}}, {QStringLiteral("number"), {3, 6, 190}}};
     if (const auto it = special.constFind(c.style); it != special.cend()) return *it;
-    if (c.style == QLatin1String("table") || c.style == QLatin1String("list")) return {4, 6, 300};
+    if (c.style == QLatin1String("list")) return {4, 6, 300};
     if (c.style == QLatin1String("donut")) return {3, 6, 270};
     if (c.style == QLatin1String("hbars")) return {3, 6, 250};
     return {4, 8, 250};
@@ -426,7 +441,7 @@ bool isNarrow(double width, bool phone) { return phone && width < 600; }
 bool fitsHalf(const QString& style)
 {
     static const QStringList whole{QStringLiteral("rings"), QStringLiteral("covers"), QStringLiteral("month"), QStringLiteral("calendar"), QStringLiteral("practice"),
-                                   QStringLiteral("table"), QStringLiteral("list"), QStringLiteral("week"), QStringLiteral("hbars")};
+                                   QStringLiteral("list"), QStringLiteral("week"), QStringLiteral("hbars")};
     return !whole.contains(style);
 }
 

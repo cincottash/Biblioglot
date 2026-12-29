@@ -58,6 +58,7 @@ QColor inkOn(const QColor& ground);
 
 // A line icon on a 24 by 24 grid ("clock", "book"...), to be stroked 2 wide.
 QPainterPath iconPath(const QString& name);
+QString iconData(const QString& name);   // as an SVG path's data
 QString iconOf(const Card& card);
 // An SVG path's data ("M4 8h8M18 8h2"), absolute and relative, with curves and arcs.
 QPainterPath svgPath(const QString& data);

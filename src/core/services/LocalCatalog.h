@@ -21,6 +21,8 @@
 
 namespace core {
 
+class GutenbergFacts;
+
 struct CatalogItem {
     enum Kind { Book = 0, Audiobook = 1 };
     qint64 id = 0;
@@ -72,7 +74,7 @@ struct CatalogScan {
     Outcome outcome = Done;
     int items = 0;             // in the folder now
     int added = 0, changed = 0, removed = 0;
-    bool gutenbergList = false;
+    QString gutenbergList;     // Project Gutenberg's own (pg_catalog.csv), when it is there
     QString error;
 };
 
@@ -113,8 +115,16 @@ public:
     QList<qint64> idsOf(const QStringList& paths) const;        // one for each, 0 for a path that isn't in the list
     QList<CatalogItem> items(const QList<qint64>& ids) const;   // in the order asked
     CatalogItem item(qint64 id) const;
+    struct Brief {
+        qint64 id = 0, folder = 0;
+        int number = 0;
+        QString language;
+    };
+    QList<Brief> briefs(int kind) const;                        // of every item, in no order: what filters go by
     QList<QPair<QString, int>> languages(int kind = -1, qint64 folder = 0) const;  // the most books first
     int count(int kind = -1) const;
+    // What Project Gutenberg says about its books, in a file of its own beside this one; read from its list by scan().
+    GutenbergFacts* gutenberg() const;
 
     // The library's collections with books of the folders in them (the owner's question, 2026-12-29, for all of Project
     // Gutenberg: "Why isn't that instantaneous?"; until then each file was opened and read into the library first). A book
@@ -164,6 +174,7 @@ private:
                             const std::function<void(int)>& progress);
 
     QString m_file, m_connection;
+    mutable GutenbergFacts* m_gutenberg = nullptr;
     bool m_open = false;
     Lister m_lister;
     QThreadPool m_pool;

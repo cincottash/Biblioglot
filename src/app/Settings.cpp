@@ -53,6 +53,7 @@ void fields(Settings& s, F&& f)
     f("stats_hidden", s.statsHidden);
     f("stats_styles", s.statsStyles);
     f("stats_wide", s.statsWide);
+    f("stats_charts", s.statsCharts);
     f("stats_range_days", s.statsRangeDays);
     f("stats_locked", s.statsLocked);
     f("stats_look", s.statsLook);

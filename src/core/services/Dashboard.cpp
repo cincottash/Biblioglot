@@ -19,6 +19,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numeric>
 
 namespace core::stats {
 
@@ -156,6 +157,15 @@ void fillOrdered(Card& c, const QStringList& labels, const QList<double>& values
     c.values = values;
 }
 
+// An amount beside the one before it: "12% more than then".
+QString beside(double now, double before)
+{
+    if (before <= 0) return now > 0 ? T("nothing then") : T("nothing then either");
+    const int percent = qRound(std::abs(now / before - 1) * 100);
+    if (percent < 3) return T("about as much as now");
+    return (now > before ? T("%1% more since") : T("%1% less since")).arg(percent);
+}
+
 }  // namespace
 
 QString duration(int seconds)
@@ -172,12 +182,36 @@ QString durationInFull(int seconds)
     return h == 0 ? rest : m == 0 ? hours : hours + QLatin1Char(' ') + rest;
 }
 
+QString figureText(double v, const QString& unit)
+{
+    if (unit == T("min")) return duration(int(std::floor(qMax(0.0, v) + 1e-6)) * 60);   // a minute counts once it is over
+    const QString n = std::abs(v - std::round(v)) < 0.05 ? QLocale().toString(qint64(std::llround(v))) : QLocale().toString(v, 'f', 1);
+    if (unit.isEmpty()) return n;
+    if (unit == QLatin1String("%")) return T("%1%").arg(n);
+    if (std::llround(v) == 1) {   // "1 page"
+        const QStringList many{T("pages"), T("words"), T("books"), T("cards"), T("highlights"), T("answers"), T("days"), T("lookups"), T("characters")},
+            one{T("page"), T("word"), T("book"), T("card"), T("highlight"), T("answer"), T("day"), T("lookup"), T("character")};
+        if (const int i = int(many.indexOf(unit)); i >= 0) return n + QLatin1Char(' ') + one[i];
+    }
+    return n + QLatin1Char(' ') + unit;
+}
+
+QString shortDay(const QDate& day) { return QLocale().toString(day, QStringLiteral("ddd d MMM")); }
+
+QString daySpan(const QDate& from, const QDate& to, const QDate& today)
+{
+    const QString last = QLocale().toString(to, to.year() == today.year() ? QStringLiteral("d MMM") : QStringLiteral("d MMM yyyy"));
+    if (from >= to) return last;
+    const bool month = from.month() == to.month() && from.year() == to.year();
+    return QLocale().toString(from, month ? QStringLiteral("d") : from.year() == to.year() ? QStringLiteral("d MMM") : QStringLiteral("d MMM yyyy")) + QStringLiteral(" – ") + last;
+}
+
 QStringList stylesFor(Kind kind)
 {
     switch (kind) {
     case Kind::Number: return {QStringLiteral("number")};
-    case Kind::Series: return {QStringLiteral("bars"), QStringLiteral("line"), QStringLiteral("area"), QStringLiteral("number"), QStringLiteral("table")};
-    case Kind::Breakdown: return {QStringLiteral("hbars"), QStringLiteral("donut"), QStringLiteral("bars"), QStringLiteral("table")};
+    case Kind::Series: return {QStringLiteral("bars"), QStringLiteral("line"), QStringLiteral("area"), QStringLiteral("number")};
+    case Kind::Breakdown: return {QStringLiteral("hbars"), QStringLiteral("donut"), QStringLiteral("bars")};
     case Kind::List: return {QStringLiteral("list")};
     case Kind::Calendar: return {QStringLiteral("calendar"), QStringLiteral("bars"), QStringLiteral("number")};
     }
@@ -188,7 +222,7 @@ QStringList stylesOf(const Card& card)
 {
     if (card.own.isEmpty()) return stylesFor(card.kind);
     QStringList styles{card.own};
-    if (card.own == QLatin1String("month")) return styles << QStringLiteral("bars") << QStringLiteral("number") << QStringLiteral("table");
+    if (card.own == QLatin1String("month")) return styles << QStringLiteral("bars") << QStringLiteral("number");
     return styles << stylesFor(card.kind);
 }
 
@@ -343,6 +377,20 @@ QList<Card> dashboard(Library* library, const Range& range, const QDate& today, 
 
     QList<Card> out;
     auto add = [&](Card c) { out << c; };
+    // More to draw when a card is opened: `of`'s colors and words with other figures (style: the chart they are for).
+    auto chart = [](const Card& of, Kind kind, const QString& unit, const QString& value, const QString& detail, const char* style = "") {
+        Card x;
+        x.id = of.id, x.group = of.group, x.title = of.title, x.about = of.about;
+        x.kind = kind, x.unit = unit, x.value = value, x.detail = detail;
+        x.style = QString::fromLatin1(style);
+        return x;
+    };
+    auto percent = [](double part, double whole) { return T("%1%").arg(whole > 0 ? qRound(100 * part / whole) : 0); };
+    auto lastDays = [&](const QHash<QDate, double>& byDay, int n) {   // the last n days, today last
+        double sum = 0;
+        for (int i = 0; i < n; ++i) sum += byDay.value(today.addDays(-i));
+        return sum;
+    };
 
     // ---------------------------------------------------------------- Reading
     QHash<QDate, double> minutesByDay, pagesByDay, charsByDay, secondsByDayAll;
@@ -407,7 +455,7 @@ QList<Card> dashboard(Library* library, const Range& range, const QDate& today, 
         Card c{QStringLiteral("reading.time"), T("Reading"), T("Time Read"), T("Minutes read each day, on every device.")};
         c.kind = Kind::Series;
         c.value = duration(rangeSeconds);
-        c.detail = T("%1 a reading day · %2").arg(duration(readingDays ? rangeSeconds / readingDays : 0), rangeText);
+        c.detail = readingDays ? T("%1 a reading day · %2").arg(duration(rangeSeconds / readingDays), rangeText) : rangeText;
         c.labels = days;
         c.values = series(minutesByDay);
         c.unit = T("min");
@@ -436,6 +484,28 @@ QList<Card> dashboard(Library* library, const Range& range, const QDate& today, 
             else if (w.added.isValid() && w.added < today && w.added >= today.addDays(-30) && secondsByDayAll.value(w.added) >= 60) ++added;
         }
         auto usual = [&](double sum) { return usualDays && sum > 0 ? qMax(1.0, std::round(sum / usualDays)) : 0.0; };
+        // Opened: the last 14 days' time; yesterday, the month's best day, and what a usual day still has.
+        Card d14 = chart(c, Kind::Series, T("min"), c.value, T("read today · the last 14 days"));
+        for (int i = 13; i >= 0; --i) {
+            d14.labels << today.addDays(-i).toString(Qt::ISODate);
+            d14.values << secondsByDayAll.value(today.addDays(-i)) / 60;
+        }
+        const double usualMinutes = usual(seconds / 60.0), usualPagesADay = usual(pages);
+        if (usualMinutes > 0) {
+            d14.level = usualMinutes;
+            d14.levelName = T("usual day");
+        }
+        c.charts << d14;
+        const int before = usualPages.value(today.addDays(-1));
+        c.facts << Fact{T("Yesterday"), duration(int(secondsByDayAll.value(today.addDays(-1)))), counted(before, "%1 page", "%1 pages").arg(number(before))};
+        QDate best;
+        for (QDate d(today.year(), today.month(), 1); d <= today; d = d.addDays(1))
+            if (secondsByDayAll.value(d) >= 60 && (!best.isValid() || secondsByDayAll.value(d) > secondsByDayAll.value(best))) best = d;
+        c.facts << Fact{T("Best Day This Month"), best.isValid() ? duration(int(secondsByDayAll.value(best))) : QString(), best.isValid() ? shortDay(best) : T("Nothing yet.")};
+        const double more = usualMinutes - std::floor(todaySeconds / 60.0), morePages = usualPagesADay - todayPages;
+        if (usualMinutes <= 0) c.facts << Fact{T("Usual Day"), QString(), T("Nothing yet.")};
+        else if (more > 0) c.facts << Fact{T("Still to a Usual Day"), duration(int(more * 60)), morePages >= 1 ? counted(morePages, "%1 page", "%1 pages").arg(number(morePages)) : T("the pages are done")};
+        else c.facts << Fact{T("Past a Usual Day"), duration(int(-more * 60)), T("more than %1").arg(duration(int(usualMinutes * 60)))};
         c.parts << Part{T("Time"), QString(), std::floor(todaySeconds / 60.0), usual(seconds / 60.0), T("min"), QColor(0xF3, 0xB5, 0x48), QImage()}
                 << Part{T("Pages"), QString(), double(todayPages), usual(pages), counted(usual(pages) > 0 ? usual(pages) : todayPages, "page", "pages"),
                         QColor(0x6F, 0xAE, 0xFF), QImage()}
@@ -456,8 +526,19 @@ QList<Card> dashboard(Library* library, const Range& range, const QDate& today, 
         }
         c.labels = lastWeek;
         c.value = duration(int(seconds));
-        c.detail = T("%1 a day").arg(duration(int(seconds / 7)));
+        if (seconds >= 7 * 60) c.detail = T("%1 a day").arg(duration(int(seconds / 7)));
         c.unit = T("min");
+        double before = 0;
+        int best = -1, active = 0;
+        for (int i = 0; i < 7; ++i) {
+            before += secondsByDayAll.value(today.addDays(-7 - i));
+            const double s = c.values[i];
+            if (s >= 1) ++active;
+            if (s >= 1 && (best < 0 || s > c.values[best])) best = i;
+        }
+        c.facts << Fact{T("Best Day"), best >= 0 ? duration(int(c.values[best] * 60)) : QString(), best >= 0 ? shortDay(today.addDays(best - 6)) : T("Nothing yet.")}
+                << Fact{T("Active Days"), T("%1 of %2").arg(active).arg(7), T("days with reading")}
+                << Fact{T("The 7 Days Before"), duration(int(before)), beside(seconds, before)};
         add(c);
     }
     {
@@ -470,10 +551,14 @@ QList<Card> dashboard(Library* library, const Range& range, const QDate& today, 
         QList<QDate> all(activeAll.cbegin(), activeAll.cend());
         std::sort(all.begin(), all.end());
         int run = 0;
+        QList<QPair<QDate, int>> runs;   // first day, days
         for (int i = 0; i < all.size(); ++i) {
             run = i > 0 && all[i - 1].addDays(1) == all[i] ? run + 1 : 1;
             best = qMax(best, run);
+            if (run == 1) runs << qMakePair(all[i], 1);
+            else runs.last().second = run;
         }
+        std::stable_sort(runs.begin(), runs.end(), [](const auto& a, const auto& b) { return a.second != b.second ? a.second > b.second : a.first > b.first; });
         Card c{QStringLiteral("reading.streak"), T("Reading"), T("Days in a Row"),
                T("Days in a row with a minute of reading or some practice; today counts once there is some.")};
         c.value = number(streak);
@@ -482,6 +567,28 @@ QList<Card> dashboard(Library* library, const Range& range, const QDate& today, 
         c.lead = counted(streak, "day in a row", "days in a row");
         c.labels = lastWeek;
         for (int i = 6; i >= 0; --i) c.values << (activeAll.contains(today.addDays(-i)) ? 1 : 0);
+        // Opened: the last year's days, and the longest runs.
+        int inYear = 0, inMonth = 0;
+        for (int i = 0; i < 365; ++i) inYear += activeAll.contains(today.addDays(-i));
+        for (int i = 0; i < today.day(); ++i) inMonth += activeAll.contains(today.addDays(-i));
+        Card year = chart(c, Kind::Calendar, T("min"), number(inYear), counted(inYear, "day with reading or practice in the last year", "days with reading or practice in the last year"), "calendar");
+        for (int i = 364; i >= 0; --i) {
+            const QDate day = today.addDays(-i);
+            const double minutes = std::floor(secondsByDayAll.value(day) / 60);
+            const bool on = activeAll.contains(day);
+            year.labels << day.toString(Qt::ISODate);
+            year.values << (on ? qMax(1.0, minutes) : 0);
+            year.tips << QStringLiteral("%1: %2").arg(QLocale().toString(day, QStringLiteral("ddd d MMM yyyy")), !on ? T("nothing") : minutes >= 1 ? duration(int(minutes * 60)) : T("practiced"));
+        }
+        Card longest = chart(c, Kind::Breakdown, T("days"), number(best), T("days in the longest run"), "hbars");
+        for (int i = 0; i < runs.size() && i < 8; ++i) {
+            longest.labels << daySpan(runs[i].first, runs[i].first.addDays(runs[i].second - 1), today);
+            longest.values << runs[i].second;
+        }
+        c.charts << year << longest;
+        c.facts << Fact{T("Longest Run"), counted(best, "%1 day", "%1 days").arg(number(best)), best ? longest.labels.value(0) : T("Nothing yet.")}
+                << Fact{T("This Month"), T("%1 of %2").arg(inMonth).arg(today.day()), T("days with reading or practice")}
+                << Fact{T("Last 12 Months"), counted(inYear, "%1 day", "%1 days").arg(number(inYear)), T("%1 of the year").arg(percent(inYear, 365))};
         add(c);
     }
     {
@@ -537,6 +644,11 @@ QList<Card> dashboard(Library* library, const Range& range, const QDate& today, 
         }
         c.value = duration(int(total));
         c.detail = counted(read, "%1 day with reading this month", "%1 days with reading this month").arg(number(read));
+        const int most = int(std::max_element(c.values.cbegin(), c.values.cend()) - c.values.cbegin());
+        const bool any = c.values.value(most) >= 1;
+        c.facts << Fact{T("Best Day"), any ? duration(int(c.values[most] * 60)) : QString(), any ? shortDay(start.addDays(most)) : T("Nothing yet.")}
+                << Fact{T("Active Days"), T("%1 of %2").arg(read).arg(today.day()), T("days with reading")}
+                << Fact{T("Most Read Book"), ids.isEmpty() ? QString() : duration(monthSeconds.value(ids.first())), ids.isEmpty() ? T("Nothing yet.") : title(ids.first())};
         add(c);
     }
     {
@@ -555,6 +667,12 @@ QList<Card> dashboard(Library* library, const Range& range, const QDate& today, 
         c.value = duration(readingDays ? rangeSeconds / readingDays : 0);
         c.detail = counted(readingDays, "%1 day with reading · %2", "%1 days with reading · %2").arg(number(readingDays), rangeText);
         c.half = true;
+        Card each = chart(c, Kind::Series, T("min"), c.value, c.detail);
+        each.labels = days;
+        each.values = series(minutesByDay);
+        each.level = readingDays ? rangeSeconds / 60.0 / readingDays : 0;
+        each.levelName = T("average");
+        c.charts << each;
         add(c);
     }
     {
@@ -585,6 +703,11 @@ QList<Card> dashboard(Library* library, const Range& range, const QDate& today, 
         c.detail = rangeSeconds > 0 ? T("the most reading · %1").arg(rangeText) : rangeText;
         c.unit = T("min");
         c.style = QStringLiteral("bars");
+        const int least = int(std::min_element(weekdays.begin(), weekdays.end()) - weekdays.begin());
+        const QString none = rangeSeconds > 0 ? QString() : T("Nothing yet.");
+        c.facts << Fact{T("Best Day"), rangeSeconds > 0 ? capital(QLocale().dayName(most + 1)) : QString(), none.isEmpty() ? figureText(weekdays[most], c.unit) : none}
+                << Fact{T("Weekend"), percent(weekdays[5] + weekdays[6], rangeSeconds / 60.0), T("of the time read")}
+                << Fact{T("Quietest Day"), rangeSeconds > 0 ? capital(QLocale().dayName(least + 1)) : QString(), none.isEmpty() ? figureText(weekdays[least], c.unit) : none};
         add(c);
     }
     {
@@ -614,6 +737,16 @@ QList<Card> dashboard(Library* library, const Range& range, const QDate& today, 
         } else {
             c.foot = most < 0 && hoursFrom.isValid() ? T("Nothing read %1").arg(rangeText) : T("Nothing yet.");
         }
+        // Opened: every hour as a bar; the parts of the day in a donut.
+        auto hoursOf = [&](int a, int b) { return std::accumulate(values.cbegin() + a, values.cbegin() + b, 0.0); };
+        const double all = hoursOf(0, 24);
+        Card parts = chart(c, Kind::Breakdown, c.unit, duration(int(all * 60)), T("read by part of the day · this device"), "donut");
+        fillOrdered(parts, {T("Night (0 to 6)"), T("Morning (6 to 12)"), T("Afternoon (12 to 18)"), T("Evening (18 to 24)")}, {hoursOf(0, 6), hoursOf(6, 12), hoursOf(12, 18), hoursOf(18, 24)});
+        c.charts << parts;
+        c.opens = QStringLiteral("bars");
+        c.facts << Fact{T("Busiest Hour"), c.value, most >= 0 ? duration(int(values[most] * 60)) : T("Nothing yet.")}
+                << Fact{T("Evening and Night"), percent(hoursOf(18, 24) + hoursOf(0, 6), all), T("of the time read")}
+                << Fact{T("Before Noon"), duration(int(hoursOf(6, 12) * 60)), T("6:00 to 12:00")};
         add(c);
     }
     {
@@ -625,7 +758,7 @@ QList<Card> dashboard(Library* library, const Range& range, const QDate& today, 
         c.half = true;
         QHash<QDate, double> speed;
         for (auto it = minutesByDay.cbegin(); it != minutesByDay.cend(); ++it)
-            if (it.value() >= 5 && charsByDay.value(it.key()) > 0) speed[it.key()] = charsByDay.value(it.key()) / it.value() / 6;
+            if (it.value() >= 5 && charsByDay.value(it.key()) > 0) speed[it.key()] = std::round(charsByDay.value(it.key()) / it.value() / 6);
         const double average = rangeSeconds >= 300 && rangeChars > 0 ? rangeChars / (rangeSeconds / 60.0) : 0;
         c.value = average > 0 ? number(average / 6) : QString();
         c.lead = average > 0 ? T("words a minute") : T("No reading yet");
@@ -633,6 +766,7 @@ QList<Card> dashboard(Library* library, const Range& range, const QDate& today, 
         c.labels = days;
         c.values = series(speed);
         c.unit = T("words a minute");
+        c.rate = true;
         add(c);
     }
     {
@@ -640,6 +774,10 @@ QList<Card> dashboard(Library* library, const Range& range, const QDate& today, 
         c.value = number(double(rangeChars));
         c.detail = T("characters · about %1 words · %2").arg(number(rangeChars / 6.0), rangeText);
         c.half = true;
+        Card each = chart(c, Kind::Series, T("characters"), c.value, c.detail);
+        each.labels = days;
+        each.values = series(charsByDay);
+        c.charts << each;
         add(c);
     }
     {
@@ -691,12 +829,14 @@ QList<Card> dashboard(Library* library, const Range& range, const QDate& today, 
         c.wide = true;
         c.columns = {T("Book"), T("Author"), T("Read")};
         QList<int> ids;
+        QHash<QString, double> timeIn;
         for (auto it = books.cbegin(); it != books.cend(); ++it)
             if (!it->finished && it->progress > 0 && it->progress < 0.995 && it->last.isValid() && bookOk(it.key())) ids << it.key();
         std::sort(ids.begin(), ids.end(), [&](int a, int b) { return books[a].last != books[b].last ? books[a].last > books[b].last : a < b; });
         for (int id : std::as_const(ids)) {
             const BookRow& b = books[id];
             c.rows << QStringList{title(id), b.author, QStringLiteral("%1%").arg(int(b.progress * 100 + 0.5))};
+            timeIn[title(id)] += bookSeconds.value(id) / 60.0;
             if (c.parts.size() < 3) {
                 Part part = bookPart(id);
                 part.value = b.progress;
@@ -711,7 +851,21 @@ QList<Card> dashboard(Library* library, const Range& range, const QDate& today, 
             const double read = books[ids.first()].progress, seconds = bookSeconds.value(ids.first());
             const double left = read > 0 ? seconds / read * (1 - read) : 0;
             if (read > 0.03 && seconds >= 600 && left >= 300 && left <= 60 * 3600) c.note = T("%1 left").arg(duration(int(left)));
+            c.facts << Fact{T("Read So Far"), T("%1%").arg(qRound(read * 100)), title(ids.first())}
+                    << Fact{T("Time So Far"), duration(int(seconds)), T("in this book")}
+                    << (c.note.isEmpty() ? Fact{T("Books Started"), number(ids.size()), T("and not finished")} : Fact{T("Still to Read"), duration(int(left)), T("at the pace so far")});
         }
+        // Opened: how far each is read, and the time spent in it.
+        Card far = chart(c, Kind::Breakdown, QStringLiteral("%"), number(ids.size()), counted(ids.size(), "book started · how far it is read", "books started · how far each is read"), "hbars");
+        for (int i = 0; i < ids.size() && i < 12; ++i) {
+            far.labels << title(ids[i]);
+            far.values << std::round(books[ids[i]].progress * 100);
+        }
+        double spent = 0;
+        for (double v : std::as_const(timeIn)) spent += v;
+        Card time = chart(c, Kind::Breakdown, T("min"), duration(int(spent * 60)), T("read in these books so far"), "donut");
+        fillBreakdown(time, timeIn, 7);
+        c.charts << far << time;
         add(c);
     }
     {
@@ -724,6 +878,12 @@ QList<Card> dashboard(Library* library, const Range& range, const QDate& today, 
         c.value = number(finished);
         c.detail = T("%1 being read").arg(number(reading));
         c.half = true;
+        const int untouched = int(books.size()) - finished - reading;
+        Card all = chart(c, Kind::Breakdown, T("books"), number(books.size()), counted(books.size(), "book in the library", "books in the library"));
+        fillOrdered(all, {T("Finished"), T("Being Read"), T("Not Started")}, {double(finished), double(reading), double(untouched)});
+        c.charts << all;
+        c.facts << Fact{T("Finished"), number(finished), T("%1 of the library").arg(percent(finished, books.size()))}
+                << Fact{T("Being Read"), number(reading), T("started, not finished")} << Fact{T("Not Started"), number(untouched), counted(untouched, "book still to open", "books still to open")};
         add(c);
     }
     {
@@ -738,6 +898,21 @@ QList<Card> dashboard(Library* library, const Range& range, const QDate& today, 
         c.value = number(ids.size());
         c.detail = counted(ids.size(), "book started", "books started");
         c.wide = true;
+        Card far = chart(c, Kind::Breakdown, QStringLiteral("%"), c.value, counted(ids.size(), "book started · how far it is read", "books started · how far each is read"), "hbars");
+        QHash<QString, double> timeIn;
+        double spent = 0;
+        for (int i = 0; i < ids.size(); ++i) {
+            timeIn[title(ids[i])] += bookSeconds.value(ids[i]) / 60.0;
+            spent += bookSeconds.value(ids[i]);
+            if (i >= 20) continue;
+            far.labels << title(ids[i]);
+            far.values << std::round(books[ids[i]].progress * 100);
+        }
+        Card time = chart(c, Kind::Breakdown, T("min"), duration(int(spent)), T("read in these books so far"), "donut");
+        fillBreakdown(time, timeIn, 7);
+        c.charts << far << time;
+        c.facts << Fact{T("Nearest the End"), far.values.isEmpty() ? QString() : figureText(far.values.first(), far.unit), far.values.isEmpty() ? T("Nothing yet.") : far.labels.first()}
+                << Fact{T("Time in Them"), duration(int(spent)), T("on every device")} << Fact{T("Books Started"), c.value, T("and not finished")};
         add(c);
     }
     {
@@ -788,9 +963,10 @@ QList<Card> dashboard(Library* library, const Range& range, const QDate& today, 
     }
 
     // ---------------------------------------------------------------- Words
-    QHash<QDate, double> newWordsByDay;
-    QHash<QString, double> wordsByBook, wordsByLanguage, wordsByPos;
-    int wordTotal = 0, newWords = 0, lookups = 0, starred = 0, noMeaning = 0;
+    QHash<QDate, double> newWordsByDay, allWordsByDay;
+    QHash<QString, double> wordsByBook, wordsByLanguage, wordsByPos, lookupsByBook, starredByBook;
+    int wordTotal = 0, newWords = 0, lookups = 0, starred = 0, noMeaning = 0, again = 0;
+    const WordRow* topWord = nullptr;
     QList<const WordRow*> mine;
     for (const WordRow& w : words) {
         if (!bookOk(w.book)) continue;
@@ -799,6 +975,12 @@ QList<Card> dashboard(Library* library, const Range& range, const QDate& today, 
         lookups += w.lookups;
         if (w.starred) ++starred;
         if (w.translation.trimmed().isEmpty()) ++noMeaning;
+        if (w.lookups > 1) ++again;
+        if (w.lookups > 0 && (!topWord || w.lookups > topWord->lookups)) topWord = &w;
+        const QString met = w.book > 0 ? title(w.book) : T("No Book");
+        if (w.lookups > 0) lookupsByBook[met] += w.lookups;
+        if (w.starred) starredByBook[met] += 1;
+        if (w.added.isValid()) allWordsByDay[w.added] += 1;
         if (inRange(w.added)) {
             ++newWords;
             newWordsByDay[w.added] += 1;
@@ -814,6 +996,23 @@ QList<Card> dashboard(Library* library, const Range& range, const QDate& today, 
         c.value = number(wordTotal);
         c.detail = T("%1 new · %2").arg(number(newWords), rangeText);
         c.half = true;
+        // Opened: how the list grew, the new ones each day, its languages.
+        Card grown = chart(c, Kind::Series, T("words"), c.value, c.detail, "area");
+        double sum = wordTotal - newWords;
+        grown.labels = days;
+        for (QDate d = from; d <= today; d = d.addDays(1)) {
+            sum += newWordsByDay.value(d);
+            grown.values << sum;
+        }
+        grown.rate = true;   // (its days aren't added up)
+        Card fresh = chart(c, Kind::Series, T("words"), number(newWords), T("new · %1").arg(rangeText), "bars");
+        fresh.labels = days;
+        fresh.values = series(newWordsByDay);
+        Card languages = chart(c, Kind::Breakdown, T("words"), c.value, T("in the Word List, by language"), "donut");
+        fillBreakdown(languages, wordsByLanguage, 7);
+        c.charts << grown << fresh << languages;
+        c.facts << Fact{T("New Words"), number(newWords), rangeText} << Fact{T("Last 7 Days"), number(lastDays(allWordsByDay, 7)), T("words added")}
+                << Fact{T("Books"), number(wordsByBook.size()), T("the words were met in")};
         add(c);
     }
     {
@@ -826,11 +1025,19 @@ QList<Card> dashboard(Library* library, const Range& range, const QDate& today, 
         c.unit = T("words");
         add(c);
     }
+    const QList<Fact> lookupFacts{Fact{T("Most Looked Up"), !topWord ? QString() : topWord->lookups == 1 ? T("once") : T("%1 times").arg(number(topWord->lookups)),
+                                       topWord ? (topWord->lemma.isEmpty() ? topWord->text : topWord->lemma) : T("No lookups yet")},
+                                  Fact{T("More Than Once"), number(again), counted(again, "word looked up again", "words looked up again")},
+                                  Fact{T("Lookups in All"), number(lookups), T("%1 a word").arg(QLocale().toString(wordTotal ? double(lookups) / wordTotal : 0.0, 'f', 1))}};
     {
         Card c{QStringLiteral("words.lookups"), T("Words"), T("Lookups"), T("How many times the Word List's words were looked up.")};
         c.value = number(lookups);
         c.detail = T("%1 a word").arg(QLocale().toString(wordTotal ? double(lookups) / wordTotal : 0.0, 'f', 1));
         c.half = true;
+        Card books = chart(c, Kind::Breakdown, T("lookups"), c.value, T("by the book the word was met in"));
+        fillBreakdown(books, lookupsByBook);
+        c.charts << books;
+        c.facts = lookupFacts;
         add(c);
     }
     {
@@ -838,6 +1045,14 @@ QList<Card> dashboard(Library* library, const Range& range, const QDate& today, 
         c.value = number(starred);
         c.detail = T("%1 without a meaning").arg(number(noMeaning));
         c.half = true;
+        Card share = chart(c, Kind::Breakdown, T("words"), c.value, T("starred, of all the words in the Word List"), "donut");
+        fillOrdered(share, {T("Starred"), T("Not Starred")}, {double(starred), double(wordTotal - starred)});
+        share.parts << Part{T("Starred"), QString(), 0, 0, QString(), QColor(0xE8, 0xB5, 0x3A), QImage()} << Part{T("Not Starred"), QString(), 0, 0, QString(), QColor(0x6D, 0x71, 0x7B), QImage()};
+        Card books = chart(c, Kind::Breakdown, T("words"), c.value, T("starred, by the book the word was met in"), "hbars");
+        fillBreakdown(books, starredByBook);
+        c.charts << share << books;
+        c.facts << Fact{T("Starred"), percent(starred, wordTotal), T("of the Word List")} << Fact{T("Without a Meaning"), number(noMeaning), counted(noMeaning, "word", "words")}
+                << Fact{T("Word List"), number(wordTotal), counted(wordTotal, "word in all", "words in all")};
         add(c);
     }
     {
@@ -848,8 +1063,18 @@ QList<Card> dashboard(Library* library, const Range& range, const QDate& today, 
         std::stable_sort(top.begin(), top.end(), [](const WordRow* a, const WordRow* b) { return a->lookups > b->lookups; });
         for (int i = 0; i < top.size() && i < 15 && top[i]->lookups > 0; ++i) {
             c.rows << QStringList{top[i]->lemma.isEmpty() ? top[i]->text : top[i]->lemma, top[i]->translation, number(top[i]->lookups)};
-            if (i > 0 && i < 9) c.chips << c.rows.last().value(0) + QLatin1Char('|') + c.rows.last().value(2);
+            if (i > 0 && i < 9) c.chips << c.rows.last().value(0) + QLatin1Char('|') + c.rows.last().value(2) + QLatin1Char('|') + c.rows.last().value(1).simplified();
         }
+        // Opened: the lookups of each, as bars or shares.
+        Card each = chart(c, Kind::Breakdown, T("lookups"), number(lookups), counted(lookups, "lookup in all", "lookups in all"));
+        for (int i = 0; i < top.size() && i < 15 && top[i]->lookups > 0; ++i) {
+            const QString word = c.rows[i].value(0), meaning = c.rows[i].value(1).simplified();
+            each.labels << word;
+            each.values << top[i]->lookups;
+            each.tips << QStringLiteral("%1: %2").arg(meaning.isEmpty() ? word : word + QStringLiteral(" (") + meaning + QLatin1Char(')'), figureText(top[i]->lookups, each.unit));
+        }
+        c.charts << each;
+        c.facts = lookupFacts;
         c.own = QStringLiteral("word");
         c.value = c.rows.isEmpty() ? QString() : c.rows.first().value(0);
         c.detail = c.rows.isEmpty() ? T("No lookups yet") : T("looked up most");
@@ -874,6 +1099,32 @@ QList<Card> dashboard(Library* library, const Range& range, const QDate& today, 
         c.value = c.rows.isEmpty() ? QString() : c.rows.first().value(0);
         c.detail = T("added last");
         c.wide = true;
+        // Opened: the newest one with its meaning and the ones before it; the new words each day; the books they are from.
+        Card words = chart(c, Kind::List, QString(), c.value, c.rows.isEmpty() ? T("Nothing yet.") : c.detail, "word");
+        words.own = QStringLiteral("word");
+        for (int i = 0; i < recent.size() && i < 40; ++i) {
+            const WordRow* w = recent[i];
+            const QString word = w->lemma.isEmpty() ? w->text : w->lemma, meaning = w->translation.simplified();
+            if (i == 0) {
+                words.lead = word;
+                words.note = meaning;
+                const QString when = w->added.isValid() ? T("Added %1").arg(shortDay(w->added)) : QString();
+                words.foot = w->book > 0 && !when.isEmpty() ? T("%1, in %2").arg(when, title(w->book)) : when;
+            } else if (word.size() <= 28 && !word.contains(QLatin1Char('|'))) {
+                words.chips << word + QStringLiteral("||") + meaning;
+            }
+        }
+        Card fresh = chart(c, Kind::Series, T("words"), number(newWords), T("new · %1").arg(rangeText));
+        fresh.labels = days;
+        fresh.values = series(newWordsByDay);
+        QHash<QString, double> from7;
+        for (const WordRow* w : std::as_const(mine))
+            if (inRange(w->added)) from7[w->book > 0 ? title(w->book) : T("No Book")] += 1;
+        Card where = chart(c, Kind::Breakdown, T("words"), number(newWords), T("new, by book · %1").arg(rangeText), "donut");
+        fillBreakdown(where, from7, 7);
+        c.charts << words << fresh << where;
+        c.facts << Fact{T("Today"), number(allWordsByDay.value(today)), T("words added")} << Fact{T("Last 7 Days"), number(lastDays(allWordsByDay, 7)), T("words added")}
+                << Fact{T("Word List"), number(wordTotal), counted(wordTotal, "word in all", "words in all")};
         add(c);
     }
     {
@@ -982,6 +1233,7 @@ QList<Card> dashboard(Library* library, const Range& range, const QDate& today, 
     QHash<QDate, double> highlightsByDay;
     QHash<QString, double> colors, notesByBook;
     QHash<QString, int> newColors;            // key -> made in the range
+    QHash<QString, QColor> toneOf;            // a color's name -> the color
     QList<const NoteRow*> marks;
     int highlights = 0, withNotes = 0, bookmarks = 0, rangeHighlights = 0;
     for (const NoteRow& n : notes) {
@@ -992,7 +1244,9 @@ QList<Card> dashboard(Library* library, const Range& range, const QDate& today, 
         }
         ++highlights;
         if (n.hasNote) ++withNotes;
-        colors[n.color.isEmpty() ? T("Other") : T(capital(n.color).toUtf8().constData())] += 1;
+        const QString tone = n.color.isEmpty() ? T("Other") : T(capital(n.color).toUtf8().constData());
+        colors[tone] += 1;
+        if (!n.color.isEmpty()) toneOf.insert(tone, Annotations::colorValue(n.color));
         notesByBook[title(n.book)] += 1;
         marks << &n;
         if (inRange(n.created)) {
@@ -1001,11 +1255,21 @@ QList<Card> dashboard(Library* library, const Range& range, const QDate& today, 
             ++newColors[n.color];
         }
     }
+    // A breakdown by highlight color, each part drawn in it.
+    auto tonesOf = [&](const Card& of) {
+        QList<Part> parts;
+        for (const QString& name : of.labels) parts << Part{name, QString(), 0, 0, QString(), toneOf.value(name, QColor(0x8A, 0x8F, 0x9A)), QImage()};
+        return parts;
+    };
     {
         Card c{QStringLiteral("notes.highlights"), T("Highlights and Notes"), T("Highlights Made"), T("Highlights made each day.")};
         c.kind = Kind::Series;
         c.value = number(rangeHighlights);
-        c.detail = highlights ? T("%1 in all").arg(number(highlights)) : T("A sentence highlighted in a book shows here.");
+        c.detail = !highlights ? T("A sentence highlighted in a book shows here.") : range.days > 0 ? rangeText + QStringLiteral(" · ") + T("%1 in all").arg(number(highlights)) : rangeText;
+        Card tones = chart(c, Kind::Breakdown, T("highlights"), number(highlights), T("in all, by color"), "donut");
+        fillBreakdown(tones, colors, 7);
+        tones.parts = tonesOf(tones);
+        c.charts << tones;
         c.labels = days;
         c.values = series(highlightsByDay);
         c.unit = T("highlights");
@@ -1049,6 +1313,7 @@ QList<Card> dashboard(Library* library, const Range& range, const QDate& today, 
         Card c{QStringLiteral("notes.colors"), T("Highlights and Notes"), T("Highlight Colors"), T("The highlights by color.")};
         c.kind = Kind::Breakdown;
         fillBreakdown(c, colors);
+        c.parts = tonesOf(c);
         c.value = number(colors.size());
         c.detail = counted(colors.size(), "color used", "colors used");
         c.unit = T("highlights");
@@ -1100,14 +1365,31 @@ QList<Card> dashboard(Library* library, const Range& range, const QDate& today, 
         QHash<QString, int> seconds;
         for (const ReadRow& r : reads) seconds[r.device] += r.seconds;
         c.rows << QStringList{thisDevice, T("This device"), duration(seconds.value(QString()))};
+        QHash<QString, double> timeOn{{thisDevice, seconds.value(QString()) / 60.0}};
+        int others = 0;
+        QDateTime sent;
+        QString sender;
         for (const DeviceRow& d : devices) {
             const QDateTime written = QDateTime::fromString(d.written, Qt::ISODateWithMs);
+            const QString name = d.name.isEmpty() ? d.id.left(8) : d.name;
+            timeOn[name] += seconds.value(d.id) / 60.0;
+            others += seconds.value(d.id);
+            if (written.isValid() && (!sent.isValid() || written > sent)) {
+                sent = written;
+                sender = name;
+            }
             c.rows << QStringList{d.name.isEmpty() ? d.id.left(8) : d.name,
                                   written.isValid() ? QLocale().toString(written.toLocalTime(), QLocale::ShortFormat) : QString(),
                                   duration(seconds.value(d.id))};
         }
         c.value = number(c.rows.size());
         c.detail = counted(c.rows.size(), "device", "devices");
+        const int here = seconds.value(QString());
+        Card time = chart(c, Kind::Breakdown, T("min"), duration(here + others), T("read in all, by device"));
+        fillBreakdown(time, timeOn, 7);
+        c.charts << time;
+        c.facts << Fact{T("This Device"), duration(here), thisDevice} << Fact{T("Other Devices"), duration(others), devices.isEmpty() ? T("none yet") : counted(devices.size(), "%1 device", "%1 devices").arg(number(devices.size()))}
+                << Fact{T("Last Sent"), sent.isValid() ? shortDay(sent.toLocalTime().date()) : QString(), sent.isValid() ? sender : T("Sync hasn't seen another device yet.")};
         add(c);
     }
 

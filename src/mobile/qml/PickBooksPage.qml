@@ -1,5 +1,6 @@
 // Add Books From Library, as on the desktop: the books that aren't in the collection yet, ticked in one list and added in
-// one go (the owner's request, 2026-12-29). A search keeps what is ticked.
+// one go (the owner's request, 2026-12-29). A search keeps what is ticked, and so do the two filters under it, Language and
+// Status (the approved drawing of the same day).
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -16,9 +17,18 @@ Page {
 
     property var picked: ({})        // book id -> true
     property int pickedCount: 0
+    property string language: ""     // "es"; empty: all
+    property string status: ""       // "notstarted", "reading", "finished"
+    property var filters: app.pickFilters(collectionId)
     property var books: app.booksToPick(collectionId, "")
     readonly property int shownPicked: books.filter(function(b) { return picked[b.id] === true }).length
-    readonly property bool searchTyped: search.text.trim().length > 0
+    readonly property bool searchTyped: search.text.trim().length > 0 || language !== "" || status !== ""
+
+    function look() { books = app.booksToPick(collectionId, search.text, language, status) }
+    function nameOf(list, key) {
+        const found = (list || []).filter(function(f) { return f.key === key })
+        return found.length > 0 ? found[0].name : ""
+    }
 
     function pick(id, on) {
         const next = Object.assign({}, picked)
@@ -36,17 +46,25 @@ Page {
         picked = next
         pickedCount = Object.keys(next).length
     }
-    // Android's Back: a search typed is cleared first.
+    // Android's Back: a search typed is cleared first, then the filters.
     function backInside() {
-        if (search.text.length === 0) return false
-        search.clear()
+        if (search.text.length > 0) {
+            search.clear()
+            return true
+        }
+        if (language === "" && status === "") return false
+        language = ""
+        status = ""
+        look()
         return true
     }
     // A sync brought or removed books meanwhile: the list as it is now. Unchanged, it stays where it was scrolled to.
     Connections {
         target: page.app
         function onLibraryChanged() {
-            const now = page.app.booksToPick(page.collectionId, search.text)
+            const filters = page.app.pickFilters(page.collectionId)
+            if (JSON.stringify(filters) !== JSON.stringify(page.filters)) page.filters = filters
+            const now = page.app.booksToPick(page.collectionId, search.text, page.language, page.status)
             if (JSON.stringify(now) !== JSON.stringify(page.books)) page.books = now
         }
     }
@@ -93,25 +111,119 @@ Page {
         Rectangle { anchors.centerIn: parent; width: 10; height: 2; radius: 1; visible: parent.part === 1; color: page.theme.accentText }
     }
 
+    // A filter: its name, or what is chosen in it (then filled in the accent color), and the menu it opens.
+    component Filter: Button {
+        id: filter
+        property string title
+        property string every            // "All Languages"
+        property string chosen: ""      // a key
+        property var choices: []
+        signal picked(string key)
+        readonly property bool on: chosen !== ""
+        visible: choices.length > 1 || on
+        implicitHeight: 40
+        leftPadding: 16
+        rightPadding: 12
+        text: on ? page.nameOf(choices, chosen) : title
+        font.pixelSize: page.theme.body
+        Accessible.name: on ? title + ": " + text : title
+        contentItem: RowLayout {
+            spacing: 6
+            Label {
+                Layout.fillWidth: true
+                text: filter.text
+                font: filter.font
+                elide: Text.ElideRight
+                color: filter.on ? page.theme.accentText : page.theme.fg
+            }
+            Icon { Layout.preferredWidth: 16; Layout.preferredHeight: 16; name: "chevronDown"; color: filter.on ? page.theme.accentText : page.theme.muted }
+        }
+        background: Rectangle {
+            radius: height / 2
+            color: filter.on ? page.theme.accent : filter.pressed ? Qt.rgba(0.5, 0.5, 0.5, 0.15) : "transparent"
+            border.color: filter.on ? page.theme.accent : page.theme.line
+        }
+        onClicked: menu.popup(filter, 0, filter.height + 4)
+        Menu {
+            id: menu
+            objectName: filter.objectName + "Menu"
+            MenuItem {
+                objectName: filter.objectName + "-all"
+                text: filter.every
+                checkable: true
+                checked: !filter.on
+                onTriggered: filter.picked("")
+            }
+            Repeater {
+                model: filter.choices
+                delegate: MenuItem {
+                    required property var modelData
+                    objectName: filter.objectName + "-" + modelData.key
+                    text: modelData.name + " · " + modelData.count
+                    checkable: true
+                    checked: filter.chosen === modelData.key
+                    onTriggered: filter.picked(modelData.key)
+                }
+            }
+        }
+    }
+
     ColumnLayout {
         anchors.fill: parent
         spacing: 0
-        TextField {
-            id: search
-            objectName: "pickBooksSearch"
+        // The search and the filters: one under the other, or beside each other on a phone held sideways, where every line
+        // takes a book off the list.
+        GridLayout {
             Layout.fillWidth: true
             Layout.leftMargin: 16
             Layout.rightMargin: 16
             Layout.topMargin: 12
-            placeholderText: qsTr("Search Title or Author")
-            inputMethodHints: Qt.ImhNoPredictiveText
-            color: page.theme.fg
-            onTextChanged: page.books = page.app.booksToPick(page.collectionId, text)
-            background: Rectangle {
-                implicitHeight: 44
-                radius: 12
-                color: page.theme.surface
-                border.color: search.activeFocus ? page.theme.accent : page.theme.line
+            columns: page.width > page.height ? 2 : 1
+            columnSpacing: 12
+            rowSpacing: 10
+            TextField {
+                id: search
+                objectName: "pickBooksSearch"
+                Layout.fillWidth: true
+                Layout.minimumWidth: 160
+                placeholderText: qsTr("Search Title or Author")
+                inputMethodHints: Qt.ImhNoPredictiveText
+                color: page.theme.fg
+                onTextChanged: page.look()
+                background: Rectangle {
+                    implicitHeight: 44
+                    radius: 12
+                    color: page.theme.surface
+                    border.color: search.activeFocus ? page.theme.accent : page.theme.line
+                }
+            }
+            RowLayout {
+                Layout.maximumWidth: implicitWidth
+                Layout.fillWidth: true
+                spacing: 8
+                visible: languageFilter.visible || statusFilter.visible
+                Filter {
+                    id: languageFilter
+                    objectName: "pickLanguage"
+                    Layout.maximumWidth: implicitWidth
+                    Layout.fillWidth: true
+                    title: qsTr("Language")
+                    every: qsTr("All Languages")
+                    choices: page.filters.languages || []
+                    chosen: page.language
+                    onPicked: (key) => { page.language = key; page.look() }
+                }
+                Filter {
+                    id: statusFilter
+                    objectName: "pickStatus"
+                    Layout.maximumWidth: implicitWidth
+                    Layout.fillWidth: true
+                    title: qsTr("Status")
+                    every: qsTr("Any Status")
+                    choices: page.filters.statuses || []
+                    chosen: page.status
+                    onPicked: (key) => { page.status = key; page.look() }
+                }
             }
         }
         ItemDelegate {

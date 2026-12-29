@@ -40,6 +40,7 @@
 #include "core/layout/PageTurn.h"
 #include "core/services/Dashboard.h"
 #include "core/services/DashboardChart.h"
+#include "core/services/DashboardOpen.h"
 
 #include <QClipboard>
 #include <QCollator>
@@ -1360,7 +1361,46 @@ void MobileApp::setInCollection(int collectionId, int bookId, bool on)
     refreshLibrary();
 }
 
-QVariantList MobileApp::booksToPick(int collectionId, const QString& search) const
+static QString pickLanguage(const core::LibraryBook& b)
+{
+    const QString code = b.language.section(QLatin1Char('-'), 0, 0).toLower();
+    return code.isEmpty() ? QStringLiteral("none") : code;
+}
+
+static QString pickStatus(const core::LibraryBook& b)
+{
+    return b.finished() ? QStringLiteral("finished") : b.started() ? QStringLiteral("reading") : QStringLiteral("notstarted");
+}
+
+QVariantMap MobileApp::pickFilters(int collectionId) const
+{
+    if (!m_library) return {};
+    const QSet<int> in = m_library->collectionMembers().value(collectionId);
+    QMap<QString, int> languages, statuses;
+    const QList<core::LibraryBook> books = m_library->books(m_account && m_account->signedIn());
+    for (const core::LibraryBook& b : books) {
+        if (in.contains(b.id)) continue;
+        ++languages[pickLanguage(b)];
+        ++statuses[pickStatus(b)];
+    }
+    QVariantList named, states;
+    auto entry = [](const QString& key, const QString& name, int count) {
+        return QVariantMap{{QStringLiteral("key"), key}, {QStringLiteral("name"), name}, {QStringLiteral("count"), count}};
+    };
+    for (auto it = languages.cbegin(); it != languages.cend(); ++it)
+        named << entry(it.key(), it.key() == QLatin1String("none") ? tr("Unknown Language") : core::languages::displayTitle(it.key()), it.value());
+    std::sort(named.begin(), named.end(), [](const QVariant& a, const QVariant& b) {   // by name, those that name none last
+        const QVariantMap x = a.toMap(), y = b.toMap();
+        const bool nx = x.value(QStringLiteral("key")) == QLatin1String("none"), ny = y.value(QStringLiteral("key")) == QLatin1String("none");
+        return nx != ny ? ny : x.value(QStringLiteral("name")).toString().localeAwareCompare(y.value(QStringLiteral("name")).toString()) < 0;
+    });
+    const std::pair<QString, QString> all[] = {{QStringLiteral("notstarted"), tr("Not Started")}, {QStringLiteral("reading"), tr("Reading")}, {QStringLiteral("finished"), tr("Finished")}};
+    for (const auto& [key, name] : all)
+        if (const int n = statuses.value(key)) states << entry(key, name, n);
+    return {{QStringLiteral("languages"), named}, {QStringLiteral("statuses"), states}};
+}
+
+QVariantList MobileApp::booksToPick(int collectionId, const QString& search, const QString& language, const QString& status) const
 {
     QVariantList out;
     if (!m_library) return out;
@@ -1372,7 +1412,7 @@ QVariantList MobileApp::booksToPick(int collectionId, const QString& search) con
     collator.setNumericMode(true);
     std::stable_sort(books.begin(), books.end(), [&](const core::LibraryBook& a, const core::LibraryBook& b) { return collator.compare(a.title, b.title) < 0; });
     for (const core::LibraryBook& b : std::as_const(books)) {
-        if (in.contains(b.id)) continue;
+        if (in.contains(b.id) || (!language.isEmpty() && pickLanguage(b) != language) || (!status.isEmpty() && pickStatus(b) != status)) continue;
         const QString text = words.isEmpty() ? QString() : core::foldForSearch(b.title + QLatin1Char(' ') + b.author, false, false);
         if (!std::all_of(words.cbegin(), words.cend(), [&](const QString& w) { return text.contains(w); })) continue;
         out << QVariantMap{{QStringLiteral("id"), b.id}, {QStringLiteral("title"), b.title}, {QStringLiteral("author"), b.author}, {QStringLiteral("hasCover"), b.hasCover}};
@@ -1658,6 +1698,7 @@ void MobileApp::resetStatsLayout()
     m_settings.statsHidden = defaults.statsHidden;
     m_settings.statsStyles.clear();
     m_settings.statsWide.clear();
+    m_settings.statsCharts.clear();
     saveSettings();
     emit statsLayoutChanged();
 }
@@ -1672,12 +1713,26 @@ QVariantList MobileApp::statsBooks() const
     return out;
 }
 
-QVariantMap MobileApp::statsTable(const QVariantMap& card) const
+QVariantMap MobileApp::statsOpened(const QString& id, bool narrow) const
 {
-    const core::stats::Table t = core::stats::tableOf(core::stats::fromVariant(card));
-    QVariantList rows;
-    for (const QStringList& r : t.rows) rows << QVariant(r);
-    return {{QStringLiteral("columns"), t.columns}, {QStringLiteral("rows"), rows}, {QStringLiteral("numbers"), t.numbers}};
+    const auto it = m_statsCards.constFind(id);
+    if (it == m_statsCards.cend()) return {};
+    const QList<core::stats::OpenChart> charts = core::stats::chartsOf(*it, !narrow);
+    const QString chosen = core::stats::chosenChart(*it, charts, m_settings.statsCharts, core::stats::chosenStyle(*it, m_settings.statsStyles));
+    QVariantList buttons, facts;
+    QVariantMap card;
+    for (const core::stats::OpenChart& c : charts) {
+        buttons << QVariantMap{{QStringLiteral("key"), c.key}, {QStringLiteral("name"), c.name}, {QStringLiteral("icon"), core::stats::iconData(c.icon)}};
+        if (c.key == chosen) card = core::stats::toVariant(c.card);
+    }
+    for (const core::stats::Card& f : core::stats::factsOf(*it, narrow)) facts << core::stats::toVariant(f);
+    return {{QStringLiteral("charts"), buttons}, {QStringLiteral("chosen"), chosen}, {QStringLiteral("card"), card}, {QStringLiteral("facts"), facts}};
+}
+
+void MobileApp::setStatsChart(const QString& id, const QString& key)
+{
+    core::stats::setPair(m_settings.statsCharts, id, key);
+    saveSettings();
 }
 
 // ---------------------------------------------------------------- Import Highlights and Notebook export

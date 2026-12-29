@@ -57,6 +57,13 @@ QByteArray imagePage(const QString& title, const QString& imageHref, const QStri
 // A picture from its bytes, turned as its EXIF says; `maxHeight` > 0 reads it smaller. WebP pages (common in
 // manga) open even where Qt has no WebP plug-in, through libwebp (HAVE_WEBP).
 QImage decodeImage(const QByteArray& data, QSize* natural = nullptr, int maxHeight = 0);
+// The cover among a zipped book's files: a picture named cover ("images/cover.jpg", calibre's "cover.jpeg"), else one that
+// has it in its name (Project Gutenberg's own "44512-cover.png"). Empty when there is none.
+QString coverAmong(const QStringList& names);
+// The one a page names itself, from the beginning of its text: <link rel="icon" type="image/x-cover" href="images/title.jpg">,
+// rel="coverpage". As a path in the zip `page` is in; empty when it names none.
+QString coverOfPage(const QByteArray& head, const QString& page);
+constexpr int kPageHead = 60000;   // bytes of a page in which that stands
 // A PNG of an image, made smaller to at most `maxSide` pixels on its longer side (covers).
 QByteArray coverPng(const QImage& image, int maxSide = 600);
 

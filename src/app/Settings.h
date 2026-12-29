@@ -59,6 +59,7 @@ struct Settings {
     // card is learned any more), and the phone showed no cards learned, reviews or "remembered" before (the owner's
     // request, 2026-11-29). Customize shows them.
     QStringList statsOrder, statsHidden = {QStringLiteral("practice.reviews"), QStringLiteral("practice.cards")}, statsStyles, statsWide;
+    QStringList statsCharts;   // the chart chosen for each card when it is opened ("reading.hours=donut")
     int statsRangeDays = 30;
     bool statsLocked = false;
     int statsLook = 2;   // the look the layout was made for: 2 since 2026-12-29 (cards in colors, with pictures of their own)

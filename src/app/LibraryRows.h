@@ -13,6 +13,11 @@
 #include <QPointer>
 #include <QSet>
 
+#include <functional>
+
+class QPainter;
+struct Theme;
+
 enum LibraryRole {
     RoleId = Qt::UserRole + 1,
     RoleAuthor,
@@ -29,6 +34,7 @@ enum LibraryRole {
     RoleOnDrive,   // a book only on Google Drive (Sync): what its tile says instead of its progress
     RoleLocal,     // kept on this computer only
     RoleAudio,     // an audiobook
+    RoleFile,      // the book's file, for the cover inside it; empty when it isn't on this computer
 };
 
 namespace librarytext {
@@ -36,6 +42,9 @@ QString folded(const QString& s);              // lowercase without accents, for
 QString languageName(const QString& code);     // in the app's language
 QString primaryLanguage(const QString& code);
 }
+
+// A cover drawn from a book's title, in a color that stays the same for each book: for those without a picture.
+void drawnCover(QPainter* p, const QRectF& at, const QString& title, const QString& author, const Theme& theme, double scale);
 
 class LibraryRows : public QAbstractTableModel {
     Q_OBJECT
@@ -57,6 +66,7 @@ public:
         bool merged = false;                 // the library's books among the folders', by the query's order (`books` in
                                              // that order too: sorted here); false: before them
         QSet<qint64> without;                // items left out: books the library has a row for
+        std::function<bool(int id)> accept;  // asked for each of the others, with its negated number: false leaves it out
         QList<qint64> first;                 // items in front of the others, in this order (audiobooks listened to)
         bool only = false;                   // nothing but `first`
         bool behind = false;                 // `books` (not merged) and `first` behind the others instead

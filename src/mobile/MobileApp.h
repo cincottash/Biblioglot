@@ -389,7 +389,10 @@ public:
     Q_INVOKABLE void setInCollection(int collectionId, int bookId, bool on);
     // Add Books From Library (as on the desktop; the owner's request, 2026-12-29): the books that aren't in the collection
     // yet, from A to Z {id, title, author, hasCover}, and those picked added in one go; the library shows it then.
-    Q_INVOKABLE QVariantList booksToPick(int collectionId, const QString& search) const;
+    Q_INVOKABLE QVariantList booksToPick(int collectionId, const QString& search, const QString& language = {}, const QString& status = {}) const;
+    // Its filters: "languages" ({key: "es", name, count}) and "statuses" ("notstarted", "reading", "finished"), of the books
+    // that aren't in the collection; "none" is the language of a book that names none.
+    Q_INVOKABLE QVariantMap pickFilters(int collectionId) const;
     Q_INVOKABLE void addBooksToCollection(int collectionId, const QVariantList& bookIds);
     Q_INVOKABLE void setFinished(int bookId, bool finished);
     // Edit Details…: a book's title and author (title, author), and new ones (false for an empty title).
@@ -471,8 +474,10 @@ public:
     Q_INVOKABLE void showAllStatsCards(bool shown);
     Q_INVOKABLE void resetStatsLayout();
     Q_INVOKABLE QVariantList statsBooks() const;   // [{id, title}], by title: the books to choose from
-    // An opened card's figures as a table: {columns, rows, numbers} (core::stats::tableOf, as on the desktop).
-    Q_INVOKABLE QVariantMap statsTable(const QVariantMap& card) const;
+    // A card opened (as on the desktop): {charts: [{key, name, icon (an SVG path's data)}], chosen, card (what the chosen
+    // chart draws), facts: [cards, drawn under it]}. `narrow`: the figures one above another.
+    Q_INVOKABLE QVariantMap statsOpened(const QString& id, bool narrow) const;
+    Q_INVOKABLE void setStatsChart(const QString& id, const QString& key);
     // The app went to the background (or came back): reading time stops counting meanwhile.
     void setAppActive(bool active);
     void setReadingClockForTests(std::function<qint64()> clock) { m_readingClock = std::move(clock); }

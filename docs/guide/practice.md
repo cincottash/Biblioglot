@@ -164,5 +164,12 @@ words, be renamed or deleted (its words stay). Decks sync between your devices, 
 - **Highlights**, with one of them to read again; books finished and added; answers by engine; your devices.
 
 They cover the last 7, 30 or 90 days, a year or all time, for every book or one. There are 42 cards: drag one to move it (on the
-phone, hold it), show it another way (bars, a line, an area, a number, a table or a donut), make it wide or hide it (its menu, or
-Customize), and click it for a larger picture and every figure. Lock the Cards keeps them in place.
+phone, hold it), show it another way (bars, a line, an area, a number or a donut), make it wide or hide it (its menu, or
+Customize). Lock the Cards keeps them in place.
+
+**Click a card to open it:** one large chart, with a button above it for each way to see it (bars, a line, an area, a donut, a
+calendar and more, by the card), and its three key figures below, such as the best day, a usual day and the last 7 days. Point at
+a bar or a piece of the ring (on the phone, tap it) for its day and amount. Over a longer time the bars stand for weeks or months.
+Each card opens with the chart you chose last; the arrows at the top go to the card before or after.
+
+![The Time Read card opened: a large bar chart of the last 30 days with buttons for bars, line, area and donut above it, and the best day, the usual day and the last 7 days below](../../.github/readme/statistics-open.png)

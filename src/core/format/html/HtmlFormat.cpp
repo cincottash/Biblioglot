@@ -474,14 +474,13 @@ std::shared_ptr<Book> ZipBookFormat::open(const QString& path, QString* error) c
             return nullptr;
         }
         book->zipOpen = true;
-        html::addPage(*book, book->zip.read(page), page);
+        const QByteArray text = book->zip.read(page);
+        html::addPage(*book, text, page);
         if (book->metadata.title.isEmpty()) book->metadata.title = QFileInfo(path).completeBaseName();
-        // A picture named cover, if there is one.
-        for (const QString& n : book->zip.names())
-            if (QFileInfo(n).completeBaseName().compare(QLatin1String("cover"), Qt::CaseInsensitive) == 0 && !convert::imageType(book->zip.read(n)).isEmpty()) {
-                book->metadata.coverPath = n;
-                break;
-            }
+        // A picture named cover, if there is one, or the one the page names.
+        QString cover = convert::coverAmong(book->zip.names());
+        if (cover.isEmpty()) cover = convert::coverOfPage(text.left(convert::kPageHead), page);
+        if (!cover.isEmpty() && !convert::imageType(book->zip.read(cover)).isEmpty()) book->metadata.coverPath = cover;
         return book;
     }
     if (!textFile.isEmpty()) {
