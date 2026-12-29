@@ -201,9 +201,12 @@ if(IOS)
         XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER org.cincottash.biblioglot
         XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY "1,2"   # iPhone and iPad
         XCODE_ATTRIBUTE_ASSETCATALOG_COMPILER_APPICON_NAME AppIcon)
-    if(TARGET Qt6::QTextToSpeechMockPlugin)
-        qt_import_plugins(freereader_mobile EXCLUDE Qt6::QTextToSpeechMockPlugin)
-    endif()
+    # Without FFmpeg, which would have to be added: Apple's own player does the sound.
+    foreach(plugin QTextToSpeechMockPlugin QFFmpegMediaPlugin)
+        if(TARGET Qt6::${plugin})
+            qt_import_plugins(freereader_mobile EXCLUDE Qt6::${plugin})
+        endif()
+    endforeach()
 endif()
 
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
