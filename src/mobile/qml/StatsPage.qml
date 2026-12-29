@@ -59,7 +59,7 @@ Page {
         byId = map
         headline = stats.app.statsHeadline()
         books = stats.app.statsBooks()
-        empty = stats.app.statistics().empty === true
+        empty = stats.app.statsEmpty()
         // The cards keep their items: one hidden is taken out, one shown is put in, the rest are moved into the order
         // (so the others slide into place, and nothing is made again).
         for (let i = cardModel.count - 1; i >= 0; --i)
@@ -425,7 +425,7 @@ Page {
                             onReleased: {
                                 const menu = (held || waiting) && !moved
                                 if (held) drop()
-                                if (menu) cardMenu.popup()
+                                if (menu) cardMenu.show(slot.cid, area.mapToItem(stats.contentItem, mouseX, mouseY))
                             }
                             onCanceled: { if (held) drop(); waiting = false }
                             function drop() {
@@ -468,39 +468,48 @@ Page {
                                 }
                             }
                         }
-                        Menu {
-                            id: cardMenu
-                            objectName: "statCardMenu:" + slot.cid
-                            MenuItem { text: qsTr("Open"); onTriggered: stats.open(slot.cid) }
-                            Menu {
-                                title: qsTr("Show As")
-                                enabled: (slot.card.styles || []).length > 1
-                                Repeater {
-                                    model: slot.card.styles || []
-                                    delegate: MenuItem {
-                                        required property var modelData
-                                        text: modelData.name
-                                        checkable: true
-                                        checked: slot.card.chosen === modelData.key
-                                        onTriggered: stats.app.setStatsCardStyle(slot.cid, modelData.key)
-                                    }
-                                }
-                            }
-                            MenuItem {
-                                text: qsTr("Wide")
-                                enabled: slot.card.halfFits === true
-                                checkable: true
-                                checked: slot.card.wideNow === true || slot.card.halfFits !== true
-                                onTriggered: stats.app.setStatsCardWide(slot.cid, checked)
-                            }
-                            MenuItem { text: qsTr("Move to the Start"); onTriggered: stats.app.moveStatsCard(slot.cid, true) }
-                            MenuItem { text: qsTr("Move to the End"); onTriggered: stats.app.moveStatsCard(slot.cid, false) }
-                            MenuItem { text: qsTr("Hide"); onTriggered: stats.app.setStatsCardShown(slot.cid, false) }
-                        }
                     }
                 }
             }
         }
+    }
+    // The menu of the card held (one for all of them: forty menus took longer to make than the page).
+    Menu {
+        id: cardMenu
+        property string cid: ""
+        readonly property var card: stats.byId[cid] || ({})
+        objectName: "statCardMenu:" + cid
+        function show(id, at) {
+            cid = ""   // (the marks are set anew: a tap on one ends its binding)
+            cid = id
+            wide.checked = card.wideNow === true || card.halfFits !== true
+            popup(stats.contentItem, at.x, at.y)
+        }
+        MenuItem { text: qsTr("Open"); onTriggered: stats.open(cardMenu.cid) }
+        Menu {
+            title: qsTr("Show As")
+            enabled: (cardMenu.card.styles || []).length > 1
+            Repeater {
+                model: cardMenu.card.styles || []
+                delegate: MenuItem {
+                    required property var modelData
+                    text: modelData.name
+                    checkable: true
+                    checked: cardMenu.card.chosen === modelData.key
+                    onTriggered: stats.app.setStatsCardStyle(cardMenu.cid, modelData.key)
+                }
+            }
+        }
+        MenuItem {
+            id: wide
+            text: qsTr("Wide")
+            enabled: cardMenu.card.halfFits === true
+            checkable: true
+            onTriggered: stats.app.setStatsCardWide(cardMenu.cid, checked)
+        }
+        MenuItem { text: qsTr("Move to the Start"); onTriggered: stats.app.moveStatsCard(cardMenu.cid, true) }
+        MenuItem { text: qsTr("Move to the End"); onTriggered: stats.app.moveStatsCard(cardMenu.cid, false) }
+        MenuItem { text: qsTr("Hide"); onTriggered: stats.app.setStatsCardShown(cardMenu.cid, false) }
     }
     // While a card is carried: the others make room, and near the top or bottom the page scrolls.
     Timer {
