@@ -772,6 +772,9 @@ public:
     int safeLeft() const { return m_insets.left(); }
     int safeRight() const { return m_insets.right(); }
     Q_INVOKABLE void updateInsets();   // after the window is shown and when it turns
+    void takeInsets(const QMargins& m, bool sideways);   // Android's answer: used, and kept for the next start
+    void recallInsets(bool sideways);                    // the ones kept, until Android has answered
+    static bool screenSideways();
     double fontScale() const { return m_fontScale; }
     void setFontScale(double scale);   // within what the screens have room for
 
