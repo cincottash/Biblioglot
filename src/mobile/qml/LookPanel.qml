@@ -15,9 +15,8 @@ import FreeReaderMobile
 WordSheet {
     id: panel
     signal settingsRequested()
-    property bool sliders: false   // PREVIEW ONLY: variant B
     readonly property var look: app ? app.look : ({})
-    readonly property real controlWidth: Math.min(sliders ? 220 : 190, Math.max(150, (width - 56) * (sliders ? 0.6 : 0.52)))
+    readonly property real controlWidth: Math.min(260, Math.max(150, (width - 56) * 0.6))
     // What fits on a line, in the size of the text: a page width or two pages only mean something on a wide screen.
     readonly property real ems: parent && app ? (parent.width - 2 * app.margins) / (20 * app.textSize / 100) : 0
 
@@ -53,52 +52,37 @@ WordSheet {
         font.letterSpacing: 1
         color: panel.theme.muted
     }
-    component End: AbstractButton {
-        id: end
-        property bool minus: false
-        width: 48
-        height: 40
-        autoRepeat: true
-        focusPolicy: Qt.NoFocus
-        contentItem: Label {
-            text: end.minus ? "−" : "+"
-            font.pixelSize: 22
-            color: panel.theme.fg
-            opacity: end.enabled ? 1 : 0.35
-            horizontalAlignment: Text.AlignHCenter
-            verticalAlignment: Text.AlignVCenter
-        }
-        background: Rectangle { radius: 20; color: end.pressed ? Qt.rgba(0.5, 0.5, 0.5, 0.22) : "transparent" }
-    }
-    // A number: − value +. A finger held on either end goes on.
-    component Number: Item {
+    // A number: a slider, and its value beside it (the owner's choice, 2026-12-28).
+    component Number: RowLayout {
         id: number
         property real value: 0
-        property real from: 0
-        property real to: 100
-        property real step: 10
+        property alias from: slider.from
+        property alias to: slider.to
+        property alias step: slider.stepSize
         property string unit: "%1 %"
         property string name
         signal chosen(int v)
+        Layout.fillWidth: false   // as wide as the other controls, not all that the words leave
         Layout.preferredWidth: panel.controlWidth
         Layout.preferredHeight: 40
-        readonly property real shown: panel.sliders && slider.pressed ? slider.value : value
-        Rectangle {
-            visible: !panel.sliders
-            anchors.fill: parent
-            radius: 20
-            color: panel.theme.surface
-            border.color: panel.theme.line
-            End { objectName: number.name + "Less"; minus: true; enabled: number.value > number.from; Accessible.name: "−"; onClicked: number.chosen(Math.max(number.from, Math.ceil(number.value / number.step - 1) * number.step)) }
-            Label { objectName: number.name + "Value"; anchors.centerIn: parent; text: number.unit.arg(Math.round(number.value)); font.pixelSize: panel.theme.body; color: panel.theme.fg }
-            End { objectName: number.name + "More"; anchors.right: parent.right; enabled: number.value < number.to; Accessible.name: "+"; onClicked: number.chosen(Math.min(number.to, Math.floor(number.value / number.step + 1) * number.step)) }
+        spacing: 4
+        Slider {
+            id: slider
+            objectName: number.name
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            snapMode: Slider.SnapAlways
+            value: number.value
+            onMoved: number.chosen(Math.round(value))
         }
-        RowLayout {
-            visible: panel.sliders
-            anchors.fill: parent
-            spacing: 4
-            Slider { id: slider; Layout.fillWidth: true; from: number.from; to: number.to; stepSize: number.step; value: number.value; onMoved: number.chosen(Math.round(value)) }
-            Label { Layout.preferredWidth: 48; horizontalAlignment: Text.AlignRight; text: number.unit.arg(Math.round(number.shown)); font.pixelSize: panel.theme.small; color: panel.theme.fg }
+        Label {
+            objectName: number.name + "Value"
+            Layout.preferredWidth: Math.max(widest.advanceWidth, 40)
+            horizontalAlignment: Text.AlignRight
+            text: number.unit.arg(Math.round(slider.pressed ? slider.value : number.value))
+            font.pixelSize: panel.theme.small
+            color: panel.theme.fg
+            TextMetrics { id: widest; font.pixelSize: panel.theme.small; text: number.unit.arg(number.to) }
         }
     }
     component Pick: ComboBox {
@@ -128,7 +112,7 @@ WordSheet {
     }
     Row { label: qsTr("Text Size"); Number { name: "lookSize"; from: 60; to: 250; step: 10; value: panel.app.textSize; onChosen: (v) => panel.app.textSize = v } }
     Row { label: qsTr("Line Spacing"); Number { name: "lookSpacing"; from: 100; to: 250; step: 10; value: panel.look.line_spacing_pct || 150; onChosen: (v) => panel.app.setLook("line_spacing_pct", v) } }
-    Row { label: qsTr("Margins"); Number { name: "lookMargins"; from: 0; to: 80; step: 4; unit: "%1"; value: panel.app.margins; onChosen: (v) => panel.app.margins = v } }
+    Row { label: qsTr("Margins"); Number { name: "lookMargins"; from: 0; to: 80; step: 2; unit: "%1"; value: panel.app.margins; onChosen: (v) => panel.app.margins = v } }
     Row {
         label: qsTr("Page Width")
         visible: panel.ems > 32
