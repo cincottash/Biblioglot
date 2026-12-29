@@ -8,6 +8,7 @@
 #include "app/Theme.h"
 #include "core/layout/PageRenderer.h"
 #include "core/services/BookSearch.h"
+#include "core/services/Dashboard.h"
 #include "core/services/WordLog.h"
 #include "core/practice/Session.h"
 #include "core/position/Position.h"
@@ -449,10 +450,20 @@ public:
     Q_INVOKABLE QVariantMap statistics() const;
     // The statistics dashboard (as on the desktop, the owner's request, 2026-12-07): the cards shown, in the order
     // chosen, over the days of Settings' statsRangeDays (options), for every book or one (bookId 0: all). Each is a
-    // card of core::stats::toVariant plus "chosen" (how it is shown), "styles" [{key, name}] and "wideNow".
-    Q_INVOKABLE QVariantList dashboard(int bookId = 0) const;
-    // Every card for Customize: {id, group, title, about, shown, chosen, styles, wideNow}.
-    Q_INVOKABLE QVariantList dashboardChoices() const;
+    // card of core::stats::toVariant plus "chosen" (how it is shown), "styles" [{key, name}], "wideNow" (`narrow`, a phone
+    // held upright: the whole row, not half of it) and "halfFits" (what it shows has room in half a row; none has: `halves`).
+    Q_INVOKABLE QVariantList dashboard(int bookId = 0, bool narrow = true, bool halves = true) const;
+    // The sentence over the cards, for the figures dashboard() gave last; its figures are in <b>.
+    Q_INVOKABLE QString statsHeadline() const { return m_statsHeadline; }
+    QList<core::stats::Part> statsParts(const QString& id) const { return m_statsCards.value(id).parts; }   // with their covers (StatChart)
+    void setStatsTodayForTests(std::function<QDate()> today) { m_statsToday = std::move(today); }
+    // Where those cards lie in a page this wide, in the order given: {places: {id: {x, y, width, height}}, height}.
+    Q_INVOKABLE bool statsHalves(double width, double textScale) const;   // a row this wide can hold two halves
+    Q_INVOKABLE QVariantMap statsPlaces(const QStringList& ids, double width, double textScale) const;
+    // The page's own colors in a theme: {ground, text, dim, chosen, ink} (the days to choose from).
+    Q_INVOKABLE QVariantMap statsColors(const QColor& page, const QColor& text, const QColor& muted, bool dark) const;
+    // Every card for Customize: {id, group, title, about, shown, chosen, styles, wideNow, halfFits}.
+    Q_INVOKABLE QVariantList dashboardChoices(bool narrow = true, bool halves = true) const;
     Q_INVOKABLE void setStatsCardShown(const QString& id, bool shown);
     Q_INVOKABLE void setStatsCardStyle(const QString& id, const QString& style);
     Q_INVOKABLE void setStatsCardWide(const QString& id, bool wide);
@@ -1081,6 +1092,9 @@ private:
     QString m_imageShown;
     int m_imageSerial = 0;
     QString m_lastSpoken, m_lastOpened;
+    mutable QHash<QString, core::stats::Card> m_statsCards;   // the dashboard's cards, by id, as given last
+    mutable QString m_statsHeadline;
+    std::function<QDate()> m_statsToday;      // tests and pictures: another day
     mutable QString m_practiceLanguageName;   // the words' commonest language, by name (practice().languageName)
     mutable int m_practiceLanguageFor = -1;   // the word count it was worked out for
     mutable int m_practiceCards = -1;         // how many cards the start screen says (not counted during a session)

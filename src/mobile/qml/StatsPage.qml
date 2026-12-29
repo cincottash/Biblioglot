@@ -1,7 +1,9 @@
-// Statistics (as on the desktop, the owner's request, 2026-12-07): the dashboard's cards, two or more to a row (a wide
-// one across two), over the days chosen and every book or one. A tap opens a card: a large chart (a tap on it says
-// what is there), the other ways to show it, every figure. A long press picks a card up: it follows the finger and
-// the others slide out of its way. Customize chooses the cards, how each is shown and its width, and locks them.
+// Statistics (as on the desktop, the owner's request, 2026-12-07; its look: the one chosen on 2026-12-29): a sentence
+// that sums the days up, and under it the dashboard's cards, each in its topic's color, a whole row wide or half of one
+// (on a tablet as on the desktop), over the days chosen and every book or one. A tap opens a card: its picture larger
+// (a tap on it says what is there), the other ways to show it, every figure. A long press picks a card up: it follows
+// the finger and the others slide out of its way; let go where it was, its menu opens. Customize chooses the cards, how
+// each is shown and its width, and locks them.
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -21,14 +23,29 @@ Page {
     property bool empty: false
     property bool customizing: false
     property var choices: []
-    property double movedAt: 0       // when a carried card last took another's place (ms)
-    readonly property int columns: Math.max(2, Math.floor((width - 24) / 190))
+    property string headline: ""
+    property var places: ({})        // the cards' places, by id: {x, y, width, height}
+    property real cardsHeight: 0
+    property bool sliding: false     // a card moved: the others slide (not when the page turns or a range is chosen)
+    property var carried: null       // the card carried (its slot)
+    property double movedAt: 0       // when it last took another's place (ms), where the finger was then, and whose it was
+    property point movedFrom
+    property string under: ""
+    readonly property real side: width < 600 ? 16 : 28
+    readonly property real cardsWidth: Math.max(1, Math.min(1180, width - 2 * side))
+    readonly property bool narrow: cardsWidth < 600
+    readonly property bool halves: stats.app && stats.theme ? stats.app.statsHalves(cardsWidth, stats.theme.fontScale) : true
     readonly property int rangeDays: stats.app ? (stats.app.options.statsRangeDays !== undefined ? stats.app.options.statsRangeDays : 30) : 30
     readonly property bool locked: stats.app ? stats.app.options.statsLocked === true : false
+    readonly property var colors: stats.app && stats.theme ? stats.app.statsColors(stats.theme.bg, stats.theme.fg, stats.theme.muted, stats.theme.dark)
+                                                           : ({ "ground": "gray", "text": "white", "dim": "white", "chosen": "white", "ink": "black", "quiet": "gray" })
 
     function rangeName(days) {
         return days === 7 ? qsTr("Last 7 Days") : days === 30 ? qsTr("Last 30 Days") : days === 90 ? qsTr("Last 90 Days")
              : days === 365 ? qsTr("Last Year") : qsTr("All Time")
+    }
+    function rangeShort(days) {
+        return days === 365 ? qsTr("Year") : days === 0 ? qsTr("All") : stats.width < 480 ? qsTr("%1 D").arg(days) : qsTr("%1 Days").arg(days)
     }
     function bookName() {
         for (let i = 0; i < books.length; ++i)
@@ -36,10 +53,11 @@ Page {
         return qsTr("All Books")
     }
     function refresh() {
-        const list = stats.app.dashboard(stats.bookId)
+        const list = stats.app.dashboard(stats.bookId, stats.narrow, stats.halves)
         const map = {}
         for (let i = 0; i < list.length; ++i) map[list[i].id] = list[i]
         byId = map
+        headline = stats.app.statsHeadline()
         books = stats.app.statsBooks()
         empty = stats.app.statistics().empty === true
         // The cards keep their items: one hidden is taken out, one shown is put in, the rest are moved into the order
@@ -53,8 +71,38 @@ Page {
             if (j < 0) cardModel.insert(i, { "cid": list[i].id })
             else if (j !== i) cardModel.move(j, i, 1)
         }
+        place()
         if (opened !== "" && !map[opened]) opened = ""
         if (opened !== "") table = stats.app.statsTable(map[opened])
+    }
+    // Where each card lies, in the order they are in now.
+    function place() {
+        const ids = []
+        for (let i = 0; i < cardModel.count; ++i) ids.push(cardModel.get(i).cid)
+        const at = stats.app.statsPlaces(ids, stats.cardsWidth, stats.theme.fontScale)
+        places = at.places
+        cardsHeight = at.height
+    }
+    // The card carried is over `p` (in the cards' coordinates): it takes the place of the card that lies there. Not twice in
+    // a moment, nor without the finger moving on, nor back from the card just passed: cards of different sizes would flip
+    // back and forth under it.
+    function carryTo(p) {
+        if (Date.now() - movedAt < 200 || Math.abs(p.x - movedFrom.x) + Math.abs(p.y - movedFrom.y) < 6) return
+        let from = -1, to = -1
+        for (let i = 0; i < cardModel.count; ++i) {
+            const id = cardModel.get(i).cid, r = places[id]
+            if (id === carried.cid) from = i
+            if (r && p.x >= r.x && p.x < r.x + r.width && p.y >= r.y && p.y < r.y + r.height) to = i
+        }
+        if (to < 0 || from < 0) return
+        if (to === from) { under = ""; return }
+        const over = cardModel.get(to).cid
+        if (over === under) return
+        cardModel.move(from, to, 1)
+        under = over
+        movedAt = Date.now()
+        movedFrom = p
+        place()
     }
     function open(id) {
         opened = id
@@ -83,30 +131,42 @@ Page {
         return false
     }
     Component.onCompleted: refresh()
+    onNarrowChanged: if (cardModel.count) refresh()
+    onHalvesChanged: if (cardModel.count) refresh()
+    onCardsWidthChanged: if (cardModel.count) place()
     Connections {
         target: stats.app
-        function onStatsLayoutChanged() { stats.refresh() }
+        function onStatsLayoutChanged() {
+            stats.sliding = true
+            stats.refresh()
+            slid.restart()
+        }
     }
+    Timer { id: slid; interval: 260; onTriggered: stats.sliding = carrying }
+    property bool carrying: false
 
     ListModel { id: cardModel }
 
     background: Rectangle { color: stats.theme.bg }
     header: Rectangle {
         height: 56
-        color: stats.theme.surface
+        color: stats.theme.bg
         RowLayout {
             anchors.fill: parent
             anchors.leftMargin: 4
             anchors.rightMargin: 4
-            BarButton {
+            spacing: 0
+            IconButton {
                 objectName: "statsBack"
-                text: stats.opened !== "" ? qsTr("‹ Cards") : qsTr("‹ Back")
                 theme: stats.theme
+                iconName: "back"
+                text: stats.opened !== "" ? qsTr("Back to the Cards") : qsTr("Back")
                 onClicked: stats.opened !== "" ? stats.opened = "" : stats.closeRequested()
             }
             Label {
+                Layout.leftMargin: 4
                 text: stats.openedCard ? stats.openedCard.title : qsTr("Statistics")
-                font.pixelSize: stats.theme.title
+                font.pixelSize: stats.theme.px(17)
                 font.weight: Font.DemiBold
                 color: stats.theme.fg
                 elide: Text.ElideRight
@@ -129,44 +189,45 @@ Page {
                 onClicked: stats.step(1)
             }
             IconButton {
+                objectName: "statsBook"
+                visible: stats.opened === "" && stats.books.length > 0
+                theme: stats.theme
+                iconName: "dictionary"
+                iconColor: stats.bookId > 0 ? stats.theme.accent : stats.theme.fg
+                text: qsTr("Every book, or one")
+                onClicked: bookMenu.popup()
+                Menu {
+                    id: bookMenu
+                    MenuItem {
+                        text: qsTr("All Books")
+                        checkable: true
+                        checked: stats.bookId === 0
+                        onTriggered: { stats.bookId = 0; stats.refresh() }
+                    }
+                    Repeater {
+                        model: stats.books
+                        delegate: MenuItem {
+                            required property var modelData
+                            text: modelData.title
+                            checkable: true
+                            checked: stats.bookId === modelData.id
+                            onTriggered: { stats.bookId = modelData.id; stats.refresh() }
+                        }
+                    }
+                }
+            }
+            IconButton {
                 objectName: "statsCustomize"
                 visible: stats.opened === ""
                 theme: stats.theme
                 iconName: "tune"
                 text: qsTr("Choose the Cards")
                 onClicked: {
-                    stats.choices = stats.app.dashboardChoices()
+                    stats.choices = stats.app.dashboardChoices(stats.narrow, stats.halves)
                     stats.customizing = true
                 }
             }
         }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: stats.theme.line }
-    }
-
-    // A chip that opens a menu (the days counted, the book).
-    component Chip: Button {
-        id: chip
-        flat: true
-        font.pixelSize: stats.theme.px(14)
-        implicitHeight: 40
-        Layout.fillWidth: true   // narrower when the two have no room side by side
-        Layout.maximumWidth: implicitWidth
-        contentItem: RowLayout {
-            spacing: 4
-            Label {
-                text: chip.text
-                font: chip.font
-                fontSizeMode: Text.HorizontalFit
-                minimumPixelSize: 12
-                verticalAlignment: Text.AlignVCenter
-                color: stats.theme.fg
-                elide: Text.ElideRight
-                Layout.fillWidth: true
-                Layout.maximumWidth: Math.min(220, implicitWidth)
-            }
-            Icon { name: "chevronDown"; color: stats.theme.muted; width: 16; height: 16 }
-        }
-        background: Rectangle { radius: 20; color: stats.theme.pop; border.color: stats.theme.line }
     }
 
     // ---------------------------------------------------------------- the cards
@@ -177,77 +238,127 @@ Page {
         // Left shown under an opened card (which covers it): hiding it left bits of its line icons drawn over the
         // header in the off-screen test pictures.
         enabled: stats.opened === ""
-        contentHeight: body.implicitHeight + 32
+        contentHeight: body.height + 40
         clip: true
-        ColumnLayout {
+        Column {
             id: body
-            x: 12
-            y: 10
-            width: parent.width - 24
-            spacing: 10
+            x: (parent.width - width) / 2
+            y: 8
+            width: stats.cardsWidth
 
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 8
-                Chip {
-                    objectName: "statsRange"
-                    text: stats.rangeName(stats.rangeDays)
-                    onClicked: rangeMenu.popup()
-                    Menu {
-                        id: rangeMenu
-                        Repeater {
-                            model: [7, 30, 90, 365, 0]
-                            delegate: MenuItem {
-                                required property int modelData
-                                text: stats.rangeName(modelData)
-                                checkable: true
-                                checked: stats.rangeDays === modelData
-                                onTriggered: {
-                                    stats.app.setOption("statsRangeDays", modelData)
-                                    stats.refresh()
-                                }
+            // The days counted.
+            Rectangle {
+                id: ranges
+                objectName: "statsRange"
+                width: Math.min(parent.width, 520)
+                height: 44
+                radius: 22
+                color: stats.colors.ground
+                Row {
+                    x: 4
+                    y: 4
+                    Repeater {
+                        model: [7, 30, 90, 365, 0]
+                        delegate: AbstractButton {
+                            id: range
+                            required property int modelData
+                            readonly property bool chosen: stats.rangeDays === modelData
+                            objectName: "statsRange:" + modelData
+                            width: (ranges.width - 8) / 5
+                            height: 36
+                            Accessible.name: stats.rangeName(modelData)
+                            background: Rectangle { radius: 18; color: range.chosen ? stats.colors.chosen : "transparent" }
+                            contentItem: Label {
+                                text: stats.rangeShort(range.modelData)
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
+                                fontSizeMode: Text.HorizontalFit
+                                minimumPixelSize: 11
+                                font.pixelSize: stats.theme.px(14)
+                                font.weight: Font.DemiBold
+                                color: range.chosen ? stats.colors.ink : stats.colors.dim
+                            }
+                            onClicked: {
+                                if (range.chosen) return
+                                stats.app.setOption("statsRangeDays", modelData)
+                                stats.refresh()
                             }
                         }
                     }
                 }
-                Chip {
-                    objectName: "statsBook"
-                    text: stats.bookName()
-                    onClicked: bookMenu.popup()
-                    Menu {
-                        id: bookMenu
-                        MenuItem {
-                            text: qsTr("All Books")
-                            onTriggered: { stats.bookId = 0; stats.refresh() }
-                        }
-                        Repeater {
-                            model: stats.books
-                            delegate: MenuItem {
-                                required property var modelData
-                                text: modelData.title
-                                onTriggered: { stats.bookId = modelData.id; stats.refresh() }
-                            }
-                        }
+            }
+
+            // One book chosen: its name, and a way back to all of them.
+            Item {
+                width: parent.width
+                height: 52
+                visible: stats.bookId > 0
+                Rectangle {
+                    y: 10
+                    width: Math.min(parent.width, oneBook.implicitWidth + 60)
+                    height: 40
+                    radius: 20
+                    color: stats.colors.ground
+                    Label {
+                        id: oneBook
+                        x: 16
+                        width: parent.width - 58
+                        height: parent.height
+                        verticalAlignment: Text.AlignVCenter
+                        text: stats.bookName()
+                        elide: Text.ElideRight
+                        color: stats.colors.text
+                        font.pixelSize: stats.theme.px(14)
+                        font.weight: Font.DemiBold
+                    }
+                    IconButton {
+                        objectName: "statsAllBooks"
+                        anchors.right: parent.right
+                        width: 40
+                        height: 40
+                        theme: stats.theme
+                        iconName: "close"
+                        iconColor: stats.colors.dim
+                        text: qsTr("All Books")
+                        onClicked: { stats.bookId = 0; stats.refresh() }
                     }
                 }
+            }
+
+            // The sentence over the cards: its words quiet, its figures strong.
+            Text {
+                objectName: "statsHeadline"
+                width: Math.min(parent.width, 860)
+                topPadding: 18
+                bottomPadding: 20
+                text: stats.headline.replace(/<b>/g, "<font color=\"" + stats.theme.fg + "\">").replace(/<\/b>/g, "</font>")
+                textFormat: Text.StyledText
+                wrapMode: Text.Wrap
+                color: stats.colors.quiet
+                font.family: "Inter Stats Heavy"
+                readonly property int size: stats.theme.px(stats.narrow ? 28 : 34)
+                font.pixelSize: size
+                font.letterSpacing: -0.03 * size
+                lineHeight: 1.02
             }
 
             Label {
                 objectName: "statsEmpty"
-                Layout.fillWidth: true
+                width: parent.width
                 visible: stats.empty
+                bottomPadding: 18
                 wrapMode: Text.Wrap
                 color: stats.theme.muted
+                font.pixelSize: stats.theme.px(15)
                 text: qsTr("Nothing yet. Reading time is counted as you turn pages; words come from translating and highlighting.")
             }
 
-            Flow {
-                id: flow
-                Layout.fillWidth: true
-                spacing: 10
-                // The others slide out of the way of a card carried, and into the places of one hidden.
-                move: Transition { NumberAnimation { properties: "x,y"; duration: 180; easing.type: Easing.OutCubic } }
+            Item {
+                id: cards
+                width: parent.width
+                height: stats.cardsHeight
                 Repeater {
+                    id: slots
                     model: cardModel
                     delegate: Item {
                         id: slot
@@ -255,16 +366,25 @@ Page {
                         required property string cid
                         readonly property var card: stats.byId[cid] || ({})
                         readonly property string value: card.value || ""   // (tests)
-                        readonly property real unit: (flow.width - (stats.columns - 1) * flow.spacing) / stats.columns
+                        readonly property var place: stats.places[cid] || ({ "x": 0, "y": 0, "width": 1, "height": 1 })
+                        // Drawn when it is on the screen or about to be (a card's picture takes memory).
+                        readonly property Item face: face
+                        property point grabbed           // where on the card the finger is
+                        readonly property bool near: y + height > flick.contentY - cards.y - flick.height * 0.7 && y < flick.contentY - cards.y + flick.height * 1.7
                         objectName: "statCard:" + cid
-                        width: card.wideNow ? Math.min(flow.width, unit * 2 + flow.spacing) : unit
-                        height: Math.round(188 * (1 + (stats.theme.fontScale - 1) * 0.5))   // room for larger text
+                        x: place.x
+                        y: place.y
+                        width: place.width
+                        height: place.height
+                        // The others slide out of the way of a card carried, and into the places of one hidden.
+                        Behavior on x { enabled: stats.sliding; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                        Behavior on y { enabled: stats.sliding; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
 
                         // Where it will land while it is carried.
                         Rectangle {
                             anchors.fill: parent
                             visible: area.held
-                            radius: 14
+                            radius: 26
                             color: Qt.rgba(stats.theme.accent.r, stats.theme.accent.g, stats.theme.accent.b, 0.08)
                             border.color: stats.theme.accent
                             border.width: 2
@@ -272,40 +392,60 @@ Page {
                         MouseArea {
                             id: area
                             property bool held: false
+                            property bool waiting: false    // held with the cards locked: only its menu
+                            property point from
+                            property bool moved: false
                             anchors.fill: parent
                             pressAndHoldInterval: 400
+                            Accessible.role: Accessible.Button
+                            Accessible.name: (slot.card.title || "") + ", " + slot.value
+                            Accessible.onPressAction: stats.open(slot.cid)
                             // (No preventStealing: with it MouseArea never starts its own drag. The page doesn't scroll
                             // while a card is carried: flick.interactive is off then.)
                             drag.target: held ? face : undefined
-                            onClicked: if (!held) stats.open(slot.cid)
-                            onPressAndHold: {
-                                if (stats.locked) return
-                                held = true
-                                flick.interactive = false
-                                stats.app.haptic("tick")
+                            onPressed: { from = area.mapToItem(stats.contentItem, mouseX, mouseY); moved = false; waiting = false }
+                            onPositionChanged: {
+                                const at = area.mapToItem(stats.contentItem, mouseX, mouseY)
+                                if (Math.abs(at.x - from.x) + Math.abs(at.y - from.y) > 14) moved = true
                             }
-                            onReleased: if (held) drop()
-                            onCanceled: if (held) drop()
+                            onClicked: if (!held && !waiting) stats.open(slot.cid)
+                            onPressAndHold: {
+                                stats.app.haptic("tick")
+                                if (stats.locked) { waiting = true; return }
+                                held = true
+                                slot.grabbed = Qt.point(mouseX, mouseY)
+                                stats.under = ""
+                                stats.movedAt = 0
+                                stats.movedFrom = Qt.point(-100, -100)
+                                stats.carried = slot
+                                stats.carrying = true
+                                stats.sliding = true
+                                flick.interactive = false
+                            }
+                            onReleased: {
+                                const menu = (held || waiting) && !moved
+                                if (held) drop()
+                                if (menu) cardMenu.popup()
+                            }
+                            onCanceled: { if (held) drop(); waiting = false }
                             function drop() {
+                                stats.movedAt = 0   // (let go right after passing a card)
+                                if (moved) stats.carryTo(face.mapToItem(cards, slot.grabbed.x, slot.grabbed.y))
                                 held = false
+                                stats.carried = null
+                                stats.carrying = false
+                                slid.restart()
                                 flick.interactive = true
                                 stats.saveOrder()
                             }
 
-                            Rectangle {
+                            Item {
                                 id: face
                                 width: slot.width
                                 height: slot.height
-                                radius: 14
-                                color: stats.theme.pop
-                                border.color: stats.theme.line
-                                opacity: area.held ? 0.9 : 1
-                                scale: area.held ? 1.04 : 1
+                                opacity: area.held ? 0.92 : 1
+                                scale: area.held ? 1.03 : area.pressed ? 0.985 : 1
                                 Behavior on scale { NumberAnimation { duration: 120 } }
-                                Drag.active: area.held
-                                Drag.source: slot
-                                Drag.hotSpot.x: width / 2
-                                Drag.hotSpot.y: height / 2
                                 states: State {
                                     when: area.held
                                     ParentChange { target: face; parent: stats.contentItem }
@@ -314,63 +454,23 @@ Page {
                                 transitions: Transition {
                                     ParentAnimation { NumberAnimation { properties: "x,y"; duration: 180; easing.type: Easing.OutCubic } }
                                 }
-
-                                Label {
-                                    x: 14
-                                    y: 12
-                                    width: parent.width - 58
-                                    text: slot.card.title || ""
-                                    elide: Text.ElideRight
-                                    fontSizeMode: Text.HorizontalFit
-                                    minimumPixelSize: 11
-                                    font.pixelSize: stats.theme.px(14)
-                                    font.weight: Font.DemiBold
-                                    color: stats.theme.fg
-                                }
                                 StatChart {
-                                    x: 14
-                                    y: 42
-                                    width: parent.width - 28
-                                    height: parent.height - 54
+                                    anchors.fill: parent
+                                    visible: slot.near || area.held
+                                    app: stats.app
                                     card: slot.card
                                     style: slot.card.chosen || ""
+                                    page: stats.theme.bg
                                     fg: stats.theme.fg
                                     muted: stats.theme.muted
-                                    line: stats.theme.line
-                                    accent: stats.theme.accent
-                                    behind: stats.theme.pop
                                     dark: stats.theme.dark
                                     textScale: stats.theme.fontScale
                                 }
-                                IconButton {
-                                    objectName: "statCardMenu"
-                                    anchors.right: parent.right
-                                    anchors.top: parent.top
-                                    width: 44
-                                    height: 44
-                                    theme: stats.theme
-                                    iconName: "more"
-                                    iconColor: stats.theme.muted
-                                    text: qsTr("Card Options")
-                                    onClicked: cardMenu.popup()
-                                }
-                            }
-                        }
-                        // A card carried over this one: it takes this one's place.
-                        DropArea {
-                            anchors.fill: parent
-                            onEntered: (drag) => {
-                                // Not while the others are still sliding: the card just passed would slide under the
-                                // finger on its way and swap back.
-                                if (Date.now() - stats.movedAt < 260) return
-                                const from = drag.source.index
-                                if (from === undefined || from === slot.index) return
-                                cardModel.move(from, slot.index, 1)
-                                stats.movedAt = Date.now()
                             }
                         }
                         Menu {
                             id: cardMenu
+                            objectName: "statCardMenu:" + slot.cid
                             MenuItem { text: qsTr("Open"); onTriggered: stats.open(slot.cid) }
                             Menu {
                                 title: qsTr("Show As")
@@ -388,8 +488,9 @@ Page {
                             }
                             MenuItem {
                                 text: qsTr("Wide")
+                                enabled: slot.card.halfFits === true
                                 checkable: true
-                                checked: slot.card.wideNow === true
+                                checked: slot.card.wideNow === true || slot.card.halfFits !== true
                                 onTriggered: stats.app.setStatsCardWide(slot.cid, checked)
                             }
                             MenuItem { text: qsTr("Move to the Start"); onTriggered: stats.app.moveStatsCard(slot.cid, true) }
@@ -401,24 +502,17 @@ Page {
             }
         }
     }
-    // Near the top or bottom while carrying a card, the page scrolls.
+    // While a card is carried: the others make room, and near the top or bottom the page scrolls.
     Timer {
         interval: 16
         repeat: true
-        running: !flick.interactive && stats.opened === ""
+        running: stats.carried !== null && stats.opened === ""
         onTriggered: {
-            for (let i = 0; i < flow.children.length; ++i) {
-                const s = flow.children[i]
-                if (!s.cid) continue
-                for (let k = 0; k < s.children.length; ++k) {
-                    const a = s.children[k]
-                    if (a.held === true) {
-                        const p = a.mapToItem(flick, a.mouseX, a.mouseY)
-                        if (p.y < 60) flick.contentY = Math.max(0, flick.contentY - 8)
-                        else if (p.y > flick.height - 60) flick.contentY = Math.min(flick.contentHeight - flick.height, flick.contentY + 8)
-                    }
-                }
-            }
+            const slot = stats.carried
+            const p = slot.face.mapToItem(flick, slot.grabbed.x, slot.grabbed.y)
+            if (p.y < 60) flick.contentY = Math.max(0, flick.contentY - 8)
+            else if (p.y > flick.height - 60) flick.contentY = Math.max(0, Math.min(flick.contentHeight - flick.height, flick.contentY + 8))
+            stats.carryTo(slot.face.mapToItem(cards, slot.grabbed.x, slot.grabbed.y))
         }
     }
 
@@ -434,19 +528,19 @@ Page {
         anchors.fill: parent
         visible: stats.opened !== ""
         z: 2
-        contentHeight: detailBody.implicitHeight + 32
+        contentHeight: detailBody.implicitHeight + 40
         clip: true
         ColumnLayout {
             id: detailBody
-            x: 16
-            y: 12
-            width: parent.width - 32
-            spacing: 12
+            x: (parent.width - width) / 2
+            y: 4
+            width: stats.cardsWidth
+            spacing: 14
             Label {
                 Layout.fillWidth: true
                 text: stats.openedCard ? stats.openedCard.about : ""
                 wrapMode: Text.Wrap
-                color: stats.theme.muted
+                color: stats.colors.quiet
                 font.pixelSize: stats.theme.px(14)
             }
             Flow {
@@ -461,14 +555,19 @@ Page {
                         text: modelData.name
                         flat: true
                         font.pixelSize: stats.theme.px(14)
+                        font.weight: Font.DemiBold
                         implicitHeight: 40
+                        leftPadding: 16
+                        rightPadding: 16
                         readonly property bool chosen: stats.openedCard && stats.openedCard.chosen === modelData.key
-                        contentItem: Label { text: parent.text; font: parent.font; color: stats.theme.fg; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
-                        background: Rectangle {
-                            radius: 20
-                            color: parent.chosen ? Qt.rgba(stats.theme.accent.r, stats.theme.accent.g, stats.theme.accent.b, 0.22) : stats.theme.pop
-                            border.color: parent.chosen ? stats.theme.accent : stats.theme.line
+                        contentItem: Label {
+                            text: parent.text
+                            font: parent.font
+                            color: parent.chosen ? stats.colors.ink : stats.colors.dim
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
                         }
+                        background: Rectangle { radius: 20; color: parent.chosen ? stats.colors.chosen : stats.colors.ground }
                         onClicked: stats.app.setStatsCardStyle(stats.opened, modelData.key)
                     }
                 }
@@ -477,15 +576,14 @@ Page {
                 id: bigChart
                 objectName: "statsBigChart"
                 Layout.fillWidth: true
-                Layout.preferredHeight: Math.min(360, Math.max(260, stats.height * 0.42))
+                Layout.preferredHeight: Math.max(120, needed)
+                app: stats.app
                 card: stats.openedCard || ({})
                 style: stats.openedCard ? stats.openedCard.chosen : ""
                 large: true
+                page: stats.theme.bg
                 fg: stats.theme.fg
                 muted: stats.theme.muted
-                line: stats.theme.line
-                accent: stats.theme.accent
-                behind: stats.theme.bg
                 dark: stats.theme.dark
                 textScale: stats.theme.fontScale
                 // A tap says what is under the finger.
@@ -507,22 +605,29 @@ Page {
                 font.pixelSize: stats.theme.px(15)
                 font.weight: Font.DemiBold
             }
-            // Every figure.
-            Rectangle { Layout.fillWidth: true; height: 1; color: stats.theme.line }
+            // Every figure. Numbers lie at the right edge; a list's words share the width.
+            component Cell: Label {
+                required property int column
+                property int columns: (stats.table.columns || []).length
+                readonly property bool figure: column > 0 && (stats.table.numbers === true || (column === columns - 1 && columns > 2))
+                Layout.fillWidth: !figure
+                Layout.preferredWidth: figure ? 84 : 100
+                horizontalAlignment: figure ? Text.AlignRight : Text.AlignLeft
+                elide: Text.ElideRight
+            }
             RowLayout {
                 Layout.fillWidth: true
+                Layout.topMargin: 4
+                spacing: 10
                 Repeater {
                     model: stats.table.columns || []
-                    delegate: Label {
+                    delegate: Cell {
                         required property string modelData
                         required property int index
-                        Layout.fillWidth: index === 0
-                        Layout.preferredWidth: index === 0 ? -1 : 90
-                        horizontalAlignment: index > 0 && stats.table.numbers ? Text.AlignRight : Text.AlignLeft
+                        column: index
                         text: modelData
-                        color: stats.theme.muted
+                        color: stats.colors.quiet
                         font.pixelSize: stats.theme.px(13)
-                        elide: Text.ElideRight
                     }
                 }
             }
@@ -532,18 +637,16 @@ Page {
                 delegate: RowLayout {
                     required property var modelData
                     Layout.fillWidth: true
+                    spacing: 10
                     Repeater {
                         model: parent.modelData
-                        delegate: Label {
+                        delegate: Cell {
                             required property string modelData
                             required property int index
-                            Layout.fillWidth: index === 0
-                            Layout.preferredWidth: index === 0 ? -1 : 90
-                            horizontalAlignment: index > 0 && stats.table.numbers ? Text.AlignRight : Text.AlignLeft
+                            column: index
                             text: modelData
-                            color: index === 0 ? stats.theme.fg : stats.theme.muted
+                            color: index === 0 ? stats.theme.fg : stats.colors.quiet
                             font.pixelSize: stats.theme.px(14)
-                            elide: Text.ElideRight
                         }
                     }
                 }
@@ -566,7 +669,7 @@ Page {
         padding: 0
         leftPadding: stats.app ? stats.app.safeLeft : 0
         rightPadding: stats.app ? stats.app.safeRight : 0
-        background: Rectangle { color: stats.theme.surface; radius: 16 }
+        background: Rectangle { color: stats.theme.surface; radius: 26 }
         contentItem: Flickable {
             contentHeight: sheet.implicitHeight + 32
             clip: true
@@ -586,7 +689,7 @@ Page {
                     wrapMode: Text.Wrap
                     color: stats.theme.muted
                     font.pixelSize: stats.theme.px(13)
-                    text: qsTr("Hold a card to move it; tap it to open it. Each card's menu has these choices too.")
+                    text: qsTr("Tap a card to open it. Hold it to move it, or let it go for its menu, which has these choices too.")
                 }
                 Switch {
                     objectName: "statsLock"
@@ -602,19 +705,19 @@ Page {
                         objectName: "statsShowAll"
                         text: qsTr("Show All")
                         theme: stats.theme
-                        onClicked: { stats.app.showAllStatsCards(true); stats.choices = stats.app.dashboardChoices() }
+                        onClicked: { stats.app.showAllStatsCards(true); stats.choices = stats.app.dashboardChoices(stats.narrow, stats.halves) }
                     }
                     BarButton {
                         objectName: "statsHideAll"
                         text: qsTr("Hide All")
                         theme: stats.theme
-                        onClicked: { stats.app.showAllStatsCards(false); stats.choices = stats.app.dashboardChoices() }
+                        onClicked: { stats.app.showAllStatsCards(false); stats.choices = stats.app.dashboardChoices(stats.narrow, stats.halves) }
                     }
                     BarButton {
                         objectName: "statsReset"
                         text: qsTr("Reset Layout")
                         theme: stats.theme
-                        onClicked: { stats.app.resetStatsLayout(); stats.choices = stats.app.dashboardChoices() }
+                        onClicked: { stats.app.resetStatsLayout(); stats.choices = stats.app.dashboardChoices(stats.narrow, stats.halves) }
                     }
                 }
                 Repeater {
@@ -656,7 +759,8 @@ Page {
                             CheckBox {
                                 objectName: "statsWide:" + choice.modelData.id
                                 text: qsTr("Wide")
-                                checked: choice.modelData.wideNow
+                                enabled: choice.modelData.halfFits
+                                checked: choice.modelData.wideNow || !choice.modelData.halfFits
                                 onToggled: stats.app.setStatsCardWide(choice.modelData.id, checked)
                             }
                         }
