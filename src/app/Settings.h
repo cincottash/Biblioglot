@@ -166,6 +166,10 @@ struct Settings {
     // dragged down again, it takes the height it is let go at.
     bool practiceDockFull = false;
     bool narrowMargins = false;   // the phone's narrower default margins were set (once)
+    // The phone's status and navigation bars as last seen ("left,top,right,bottom"), upright and turned sideways: known
+    // before the first picture, or the library starts under the clock and jumps down (MobileApp::recallInsets).
+    QString barsUpright;
+    QString barsSideways;
     int lookSheetPct = 0;   // Text and Layout on the phone (0: half the screen)
     int cardSheetPct = 0;   // the Dictionary card (0: as tall as its entry, at most 70%; dragged since 2026-12-10)
 

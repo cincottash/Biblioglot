@@ -61,6 +61,15 @@
                 android:name="android.app.arguments"
                 android:value="-- %%INSERT_APP_ARGUMENTS%% --" />
 
+            <!-- Between Android's logo screen and the app's first picture the screen was black for a moment: a plain
+                 background stays until that picture is there (main.cpp hides it). -->
+            <meta-data
+                android:name="android.app.splash_screen_drawable"
+                android:resource="@drawable/start_background" />
+            <meta-data
+                android:name="android.app.splash_screen_sticky"
+                android:value="true" />
+
             <!-- Qt keeps the app's events going when it's in the background (by default it stops them at once): the
                  sync started when the app is left (the Home button, the screen off) can finish, and the place read
                  reaches the other devices (the owner's report, 2026-12-19: read to page 67 on the phone, the

@@ -199,6 +199,9 @@ int main(int argc, char** argv)
     if (cli.isSet(QStringLiteral("theme"))) mobile.setTheme(cli.value(QStringLiteral("theme")));
     if (screenshot) mobile.setQuietForTests(true);   // never the system's speech engine
     mobile.setFontScale(android_system::fontScale());
+#ifdef Q_OS_ANDROID
+    if (!screenshot) mobile.recallInsets(MobileApp::screenSideways());   // the first picture is at its place already
+#endif
     if (cli.isSet(QStringLiteral("text-size"))) mobile.setTextSize(cli.value(QStringLiteral("text-size")).toInt());
     if (screenshot) mobile.setAlongside(cli.isSet(QStringLiteral("alongside")));
     if (cli.isSet(QStringLiteral("language"))) mobile.setReaderLanguage(cli.value(QStringLiteral("language")));
@@ -219,13 +222,22 @@ int main(int argc, char** argv)
         QObject::connect(&app, &QGuiApplication::applicationStateChanged, &mobile,
                          [&mobile](Qt::ApplicationState s) { mobile.setAppActive(s == Qt::ApplicationActive); });
         // The system bars' size is known once the window is on screen; again when the phone turns.
-        for (int ms : {200, 800, 2000}) QTimer::singleShot(ms, &mobile, &MobileApp::updateInsets);
+        for (int ms : {0, 200, 800, 2000}) QTimer::singleShot(ms, &mobile, &MobileApp::updateInsets);
         // (More than once: a slow phone tells its new sizes later than it turns.)
         QObject::connect(window, &QWindow::widthChanged, &mobile, [&mobile] {
+#ifdef Q_OS_ANDROID
+            mobile.recallInsets(MobileApp::screenSideways());
+#endif
             for (int ms : {300, 1000, 2500}) QTimer::singleShot(ms, &mobile, &MobileApp::updateInsets);
         });
 #if QT_VERSION >= QT_VERSION_CHECK(6, 9, 0)
         QObject::connect(window, &QWindow::safeAreaMarginsChanged, &mobile, [&mobile](const QMargins&) { mobile.updateInsets(); });
+#endif
+#ifdef Q_OS_ANDROID
+        // The first picture is on screen: the plain background over it goes (after 3 seconds in any case).
+        QObject::connect(window, &QQuickWindow::frameSwapped, &mobile, [] { android_system::hideStartBackground(); },
+                         Qt::ConnectionType(Qt::QueuedConnection | Qt::SingleShotConnection));
+        QTimer::singleShot(3000, &mobile, [] { android_system::hideStartBackground(); });
 #endif
         // Android's Back button (13 and later): a sheet closes, else a screen back; the library closes on a second press.
         installAndroidBackHandler([&mobile] { mobile.handleBack(); });

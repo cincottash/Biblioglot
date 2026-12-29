@@ -50,6 +50,7 @@
 #include <QDesktopServices>
 #include <QUrlQuery>
 #include <QGuiApplication>
+#include <QScreen>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QEventLoop>
@@ -1012,11 +1013,38 @@ QString MobileApp::version() const { return QStringLiteral(APP_VERSION); }
 void MobileApp::updateInsets()
 {
     android_system::setLightSystemBars(!pageColors().dark);
-    android_system::requestSystemBarInsets(this, [this](QMargins m) {
-        if (m == m_insets) return;
-        m_insets = m;
-        emit insetsChanged();
-    });
+    android_system::requestSystemBarInsets(this, [this](QMargins m) { takeInsets(m, screenSideways()); });
+}
+
+bool MobileApp::screenSideways()
+{
+    const QScreen* s = QGuiApplication::primaryScreen();
+    return s && s->size().width() > s->size().height();
+}
+
+void MobileApp::takeInsets(const QMargins& m, bool sideways)
+{
+    QString& kept = sideways ? m_settings.barsSideways : m_settings.barsUpright;
+    const QString now = QStringLiteral("%1,%2,%3,%4").arg(m.left()).arg(m.top()).arg(m.right()).arg(m.bottom());
+    if (kept != now) {
+        kept = now;
+        m_settingsTimer.start();
+    }
+    if (m == m_insets) return;
+    m_insets = m;
+    emit insetsChanged();
+}
+
+void MobileApp::recallInsets(bool sideways)
+{
+    const QStringList kept = (sideways ? m_settings.barsSideways : m_settings.barsUpright).split(QLatin1Char(','));
+    if (kept.size() != 4) return;
+    // Within reason, whatever the file says: a bar is never a quarter of a screen.
+    auto side = [&kept](int i) { return qBound(0, kept[i].toInt(), 120); };
+    const QMargins m(side(0), side(1), side(2), side(3));
+    if (m == m_insets) return;
+    m_insets = m;
+    emit insetsChanged();
 }
 
 void MobileApp::setFontScale(double scale)
