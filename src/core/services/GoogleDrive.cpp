@@ -297,6 +297,13 @@ void DriveAppFolder::dropConnections()
     if (m_net) m_net->clearConnectionCache();
 }
 
+void DriveAppFolder::forgetIdleConnections()
+{
+    for (const QPointer<QNetworkReply>& r : m_replies)
+        if (r && !r->isFinished()) return;   // a book on its way: left alone
+    if (m_net) m_net->clearConnectionCache();
+}
+
 void DriveAppFolder::cancelTransfer()
 {
     m_cancelled = true;

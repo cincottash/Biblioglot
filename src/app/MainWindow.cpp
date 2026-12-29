@@ -156,23 +156,25 @@ MainWindow::MainWindow(Settings& settings, core::Library* library, bool interact
             m_words->mergeSameWords();
             m_practice->recountMissingHighlights();
             m_practiceSide->recountMissingHighlights();
-            // Words with no meaning yet that the dictionary knows now ("se enfurece": enfurecer; the owner's report,
-            // 2026-12-07).
-            QPointer<core::TranslationService> t(m_translator);
-            int changed = m_words->fillMissingMeanings([t](const QString& text, const QString& language) {
-                return t ? t->offlineMeaning(text, language) : core::TranslationResult();
-            });
             // Once: Looked Up at least as many times as each word is highlighted (the owner's request, 2026-12-07),
             // the counts before kept in the data folder.
-            changed += qMax(0, m_words->lookupsFromHighlights(
+            int changed = qMax(0, m_words->lookupsFromHighlights(
                                    QDir(appdata::folder()).filePath(QStringLiteral("word-list-lookups-before-%1.tsv")
                                                                         .arg(QDate::currentDate().toString(Qt::ISODate)))));
             // Once: the places of the words saved before every place was kept (their last place, their highlights).
             changed += qMax(0, m_words->fillPlacesOnce());
-            if (changed > 0) {
+            auto show = [this](int n) {
+                if (n <= 0) return;
                 m_practice->refresh();
                 m_practiceSide->refresh();
-            }
+            };
+            show(changed);
+            // Words with no meaning yet that the dictionary knows now ("se enfurece": enfurecer; the owner's report,
+            // 2026-12-07).
+            QPointer<core::TranslationService> t(m_translator);
+            m_words->fillMissingMeaningsSlowly(this, [t](const QString& text, const QString& language) {
+                return t ? t->offlineMeaning(text, language) : core::TranslationResult();
+            }, show);
         });
     }
     m_reader->setWordLog(m_words.get());
@@ -429,6 +431,7 @@ MainWindow::MainWindow(Settings& settings, core::Library* library, bool interact
     m_googleAccount = new core::google::DesktopSignIn(m_net, this);
     m_drive = new core::google::DriveAppFolder(m_net, m_googleAccount, this);
     m_sync = new core::SyncController(m_library, m_drive, this);
+    m_sync->setRetries(core::SyncController::usualRetries());
 #ifdef Q_OS_WIN
     m_sync->engine().setDevice(SyncPanel::deviceName(m_settings), QStringLiteral("windows"));
 #else
@@ -478,6 +481,7 @@ MainWindow::MainWindow(Settings& settings, core::Library* library, bool interact
             m_awaySince.invalidate();
             if (!wasAway) return;
             if (isReading()) m_reader->cameBack();
+            if (m_sync && m_settings.syncAuto) m_sync->cameBack();   // the laptop may have slept
             syncIfAutomatic();
             return;
         }

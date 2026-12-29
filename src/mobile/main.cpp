@@ -138,6 +138,9 @@ int main(int argc, char** argv)
         // Never the computer's real key store: a key saved for the real app isn't read, shown or changed.
         core::secrets::useMemoryStore(true);
     }
+    // Animations by the clock. Qt counts screen refreshes instead, at the rate the screen had when the app started, and a
+    // phone changes it all the time (24 to 120 a second): a slide took up to twice as long, or jumped.
+    if (!qEnvironmentVariableIsSet("QSG_USE_SIMPLE_ANIMATION_DRIVER")) qputenv("QSG_USE_SIMPLE_ANIMATION_DRIVER", "1");
     QGuiApplication app(argc, argv);
     QGuiApplication::setApplicationName(QStringLiteral(APP_NAME));
     QGuiApplication::setOrganizationName(QStringLiteral(APP_ORG));

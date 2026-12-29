@@ -164,6 +164,8 @@ struct Settings {
     // Practice under the book pulled (or flicked) all the way up: over the whole page (the owner's request, 2026-12-16);
     // dragged down again, it takes the height it is let go at.
     bool practiceDockFull = false;
+    bool narrowMargins = false;   // the phone's narrower default margins were set (once)
+    int lookSheetPct = 0;   // Text and Layout on the phone (0: half the screen)
     int cardSheetPct = 0;   // the Dictionary card (0: as tall as its entry, at most 70%; dragged since 2026-12-10)
 
     // Practice > Translate: the engine it asks ("Gemini", "LM Studio", an offline one's name); empty: Automatic, the

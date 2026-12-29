@@ -213,6 +213,15 @@ Page {
                             color: page.theme.fg
                         }
                     }
+                    Label {
+                        objectName: "speakTipsComing"
+                        visible: page.p.tipsComing === true
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        text: qsTr("Tips are on their way…")
+                        font.pixelSize: page.theme.small
+                        color: page.theme.muted
+                    }
                 }
 
                 // ---- Conversation: mine on the right, the other side's on the left (a tap shows what it means).

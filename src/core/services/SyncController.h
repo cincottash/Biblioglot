@@ -8,14 +8,15 @@
 // ones. Before, a request caught when the line to Google went dead for some minutes never came back, the sync stayed
 // "running", and every sync after it only queued behind it: nothing was uploaded for the rest of the session, the
 // close included (the owner's report, 2026-12-20: 37 minutes of highlights not on the phone; the Drive files showed
-// the computer's last upload at the minute the line dropped).
+// the computer's last upload at the minute the line dropped). The listing, a small question every sync starts with, has
+// 20 seconds: a phone back from sleep asks it on a connection that died meanwhile without saying so, and the place read
+// on the computer came minutes later, or only with Sync Now (the owner's report, 2026-12-28).
 #pragma once
 
 #include "GoogleDrive.h"
 #include "Sync.h"
 
 #include <QDateTime>
-#include <QElapsedTimer>
 #include <QHash>
 #include <QObject>
 #include <QTimer>
@@ -42,10 +43,18 @@ public:
     // How long one step of a sync may take before the sync is given up (3.5 minutes: longer than the 2.5 minutes after
     // which a request on which nothing moves is aborted by itself, GoogleDrive.h).
     static constexpr int kStepMs = 210000;
+    static constexpr int kListMs = 20000;   // the listing
     static void setStepMsForTests(int ms) { s_stepMs = ms; }
+    // A sync that failed is run again by itself after each of these waits in turn, until one goes well (a phone back
+    // from sleep has no network for its first seconds). Off (empty) unless the app sets it.
+    void setRetries(const QList<int>& waitsMs) { m_retries = waitsMs; }
+    static QList<int> usualRetries() { return {3000, 10000, 30000}; }
     // No time to wait for that (the app is closing, or the phone leaves it): a sync whose step has been under way for
     // longer than this is given up now, and runs once more on new connections.
     void hurry(int olderThanMs);
+    // The app is back after a while (the phone was asleep, the laptop closed): a sync frozen in the middle, or a
+    // connection kept from before, is no use any more. Called before the sync that asks for what is new.
+    void cameBack();
 
 signals:
     void runningChanged(bool running);
@@ -53,6 +62,7 @@ signals:
     void finished(const core::sync::MergeResult& r);
 
 private:
+    void start();
     void mergeNext();
     void uploadOwn();
     void done(const QString& error);
@@ -64,13 +74,18 @@ private:
     qint64 m_run = 0;            // this sync's number: an answer to a sync given up is dropped
     bool m_retried = false;      // the sync running is the one more after a sync given up (no second one by itself)
     QTimer m_step;               // the step under way: given up when it runs out
-    QElapsedTimer m_stepClock;   // since it began
-    void beginStep();
+    qint64 m_stepSince = 0;      // when it began, by the clock on the wall: one that stands still while a phone sleeps
+                                 // took a sync frozen for hours for a new one
+    void beginStep(int ms = 0);
+    QList<int> m_retries;
+    int m_failures = 0;          // in a row, since a sync was asked for
+    QTimer m_retry;
     QDateTime m_lastSynced;
     QString m_lastError;
     QHash<QString, QString> m_merged;   // a device file's Drive id -> the checksum merged last
     QString m_ownId;                    // this device's file on Drive
     QString m_uploaded;                 // what this device's file held when uploaded last (content fingerprint)
+    QString m_uploadedMark;             // and the library's changes then (SyncEngine::changesMark): the same, nothing to write
     QList<google::DriveFile> m_queue, m_listing;
     sync::MergeResult m_result;
     static inline int s_stepMs = kStepMs;

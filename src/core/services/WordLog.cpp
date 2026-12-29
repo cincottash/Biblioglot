@@ -13,11 +13,13 @@
 #include "core/layout/Sentence.h"
 #include "core/translate/Translation.h"
 
+#include <QElapsedTimer>
 #include <QFile>
 #include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QObject>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QSet>
@@ -26,6 +28,7 @@
 #include <QSqlQuery>
 #include <QSqlRecord>
 #include <QTextStream>
+#include <QTimer>
 #include <QVariant>
 
 #include <algorithm>
@@ -342,8 +345,7 @@ int WordLog::mergeSameWords()
 
     // Several words with one key: one word.
     QList<QPair<QString, QString>> groups;
-    if (q.exec(QStringLiteral("SELECT n.language, n.norm FROM word_norms n JOIN words w ON w.id=n.word_id WHERE w.passage=0 AND n.norm<>'' "
-                              "GROUP BY n.language, n.norm HAVING COUNT(*)>1")))
+    if (q.exec(QStringLiteral("SELECT language, norm FROM word_norms WHERE norm<>'' GROUP BY language, norm HAVING COUNT(*)>1")))
         while (q.next()) groups.append({q.value(0).toString(), q.value(1).toString()});
     int merged = 0;
     for (const auto& [language, norm] : groups) {
@@ -839,19 +841,35 @@ bool WordLog::copyLibrary(const QString& path) const
     return v.exec();
 }
 
-int WordLog::fillMissingMeanings(const std::function<TranslationResult(const QString& text, const QString& language)>& meaningOf)
+int WordLog::fillMissingMeanings(const std::function<TranslationResult(const QString& text, const QString& language)>& meaningOf,
+                                 int* after, int maxMs)
 {
     if (!isOpen() || !meaningOf) return 0;
+    QElapsedTimer clock;
+    clock.start();
     QList<QPair<int, QPair<QString, QString>>> empty;   // id, (text, language)
     QSqlQuery q(QSqlDatabase::database(m_connection));
-    if (q.exec(QStringLiteral("SELECT id, text, language FROM words WHERE passage=0 AND translation='' AND edited=0")))
+    if (q.exec(QStringLiteral("SELECT id, text, language FROM words WHERE passage=0 AND translation='' AND edited=0 AND id>%1 ORDER BY id").arg(after ? *after : 0)))
         while (q.next()) empty.append({q.value(0).toInt(), {q.value(1).toString(), q.value(2).toString()}});
     int filled = 0;
     for (const auto& [id, word] : empty) {
         const TranslationResult r = meaningOf(word.first, word.second);
         if (!r.translation.trimmed().isEmpty() && fillMeaning(id, r, false)) ++filled;
+        if (after) {
+            *after = id;
+            if (clock.elapsed() >= maxMs) return filled;
+        }
     }
+    if (after) *after = -1;   // all of them
     return filled;
+}
+
+void WordLog::fillMissingMeaningsSlowly(QObject* context, const std::function<TranslationResult(const QString& text, const QString& language)>& meaningOf,
+                                        const std::function<void(int)>& done, int after, int filled)
+{
+    filled += fillMissingMeanings(meaningOf, &after, 4);
+    if (after < 0) done(filled);
+    else QTimer::singleShot(30, context, [=, this] { fillMissingMeaningsSlowly(context, meaningOf, done, after, filled); });
 }
 
 bool WordLog::fillMeaning(int wordId, const TranslationResult& r, bool countsAsLookup)
@@ -935,25 +953,55 @@ QList<int> WordLog::wordsWithoutMeaning() const
 {
     QList<int> out;
     if (!isOpen()) return out;
-    QSqlQuery q(QSqlDatabase::database(m_connection));
-    if (q.exec(QStringLiteral("SELECT id FROM words WHERE passage=0 AND TRIM(translation)='' AND edited=0 ORDER BY added DESC, id DESC")))
-        while (q.next()) out << q.value(0).toInt();
+    QList<const WordEntry*> found;
+    for (const WordEntry& w : allWords())
+        if (!w.passage && !w.edited && w.translation.trimmed().isEmpty()) found << &w;
+    std::sort(found.begin(), found.end(), [](const WordEntry* a, const WordEntry* b) { return a->added != b->added ? a->added > b->added : a->id > b->id; });
+    for (const WordEntry* w : std::as_const(found)) out << w->id;
     return out;
+}
+
+const QList<WordEntry>& WordLog::allWords() const
+{
+    QSqlQuery q(QSqlDatabase::database(m_connection));
+    auto number = [&q](const QString& sql) { return q.exec(sql) && q.next() ? q.value(0).toLongLong() : qint64(-1); };
+    if (m_allSeen < 0) {
+        q.exec(QStringLiteral("CREATE TEMP TABLE IF NOT EXISTS words_changed (n INTEGER PRIMARY KEY, id INTEGER NOT NULL)"));
+        for (const char* what : {"INSERT", "UPDATE", "DELETE"})
+            q.exec(QStringLiteral("CREATE TEMP TRIGGER IF NOT EXISTS words_changed_%1 AFTER %1 ON main.words BEGIN "
+                                  "INSERT INTO words_changed (id) VALUES (%2.id); END")
+                       .arg(QLatin1String(what), what[0] == 'D' ? QStringLiteral("OLD") : QStringLiteral("NEW")));
+    }
+    const qint64 seen = qMax<qint64>(0, number(QStringLiteral("SELECT MAX(n) FROM temp.words_changed")));
+    const qint64 outside = number(QStringLiteral("PRAGMA data_version"));
+    if (m_allSeen == seen && m_allOutside == outside) return m_all;
+    auto before = [](const WordEntry& a, const WordEntry& b) { return a.lastSeen != b.lastSeen ? a.lastSeen > b.lastSeen : a.id > b.id; };
+    QSet<int> changed;
+    if (m_allSeen >= 0 && m_allOutside == outside &&
+        q.exec(QStringLiteral("SELECT DISTINCT id FROM temp.words_changed WHERE n>%1").arg(m_allSeen)))
+        while (q.next()) changed.insert(q.value(0).toInt());
+    if (changed.isEmpty() || changed.size() > 200) {   // the first time, or a sync's worth
+        m_all.clear();
+        if (q.exec(QString::fromLatin1(kWordColumns) + QStringLiteral("ORDER BY w.last_seen DESC, w.id DESC")))
+            while (q.next()) m_all << readWord(q);
+    } else {
+        m_all.removeIf([&](const WordEntry& w) { return changed.contains(w.id); });
+        for (const int id : std::as_const(changed))
+            if (const WordEntry w = word(id); w.id) m_all.insert(std::lower_bound(m_all.begin(), m_all.end(), w, before), w);
+    }
+    m_allSeen = seen;
+    m_allOutside = outside;
+    return m_all;
 }
 
 QList<WordEntry> WordLog::words(int bookId) const
 {
+    if (!isOpen()) return {};
+    const QList<WordEntry>& all = allWords();
+    if (bookId <= 0) return all;
     QList<WordEntry> out;
-    if (!isOpen()) return out;
-    QSqlQuery q(QSqlDatabase::database(m_connection));
-    if (bookId > 0) {
-        q.prepare(QString::fromLatin1(kWordColumns) + QStringLiteral("WHERE w.book_id=? ORDER BY w.last_seen DESC, w.id DESC"));
-        q.addBindValue(bindable(bookId));
-    } else {
-        q.prepare(QString::fromLatin1(kWordColumns) + QStringLiteral("ORDER BY w.last_seen DESC, w.id DESC"));
-    }
-    if (q.exec())
-        while (q.next()) out << readWord(q);
+    for (const WordEntry& w : all)
+        if (w.bookId == bookId) out << w;
     return out;
 }
 
@@ -1854,21 +1902,50 @@ PracticeCard WordLog::card(int id) const
     return q.exec() && q.next() ? readCard(q) : PracticeCard();
 }
 
-PracticeCard WordLog::ensureCard(int wordId, const QString& direction, const QDateTime& now)
-{
-    QSqlQuery q(QSqlDatabase::database(m_connection));
-    q.prepare(QStringLiteral("INSERT OR IGNORE INTO cards (word_id, direction, due) VALUES (?,?,?)"));
-    q.addBindValue(bindable(wordId));
-    q.addBindValue(bindable(direction));
-    q.addBindValue(bindable(iso(now)));
-    q.exec();
-    q.prepare(QString::fromLatin1(kCardColumns) + QStringLiteral("WHERE word_id=? AND direction=?"));
-    q.addBindValue(bindable(wordId));
-    q.addBindValue(bindable(direction));
-    return q.exec() && q.next() ? readCard(q) : PracticeCard();
-}
-
 namespace {
+
+// The cards of words practised for the first time, all in one go: one write each, thousands of them, kept the screen
+// frozen for 20 seconds at the first practice of 3,800 words (measured on 2026-12-28).
+class NewCards {
+public:
+    NewCards(const QString& connection, const QDateTime& now) : m_db(QSqlDatabase::database(connection)), m_now(iso(now)), m_add(m_db), m_read(m_db) {}
+    ~NewCards()
+    {
+        m_add.finish();
+        m_read.finish();
+        if (m_began) m_db.commit();
+    }
+    PracticeCard make(int wordId, const QString& direction)
+    {
+        if (!m_ready) {
+            m_ready = true;
+            m_began = m_db.transaction();   // false inside another one: that one's
+            m_add.prepare(QStringLiteral("INSERT OR IGNORE INTO cards (word_id, direction, due) VALUES (?,?,?)"));
+            m_read.prepare(QString::fromLatin1(kCardColumns) + QStringLiteral("WHERE word_id=? AND direction=?"));
+        }
+        m_add.bindValue(0, wordId);
+        m_add.bindValue(1, direction);
+        m_add.bindValue(2, m_now);
+        m_add.exec();
+        m_read.bindValue(0, wordId);
+        m_read.bindValue(1, direction);
+        return m_read.exec() && m_read.next() ? readCard(m_read) : PracticeCard();
+    }
+
+private:
+    QSqlDatabase m_db;
+    QString m_now;
+    QSqlQuery m_add, m_read;
+    bool m_ready = false, m_began = false;
+};
+
+bool chosen(const WordEntry& w, const WordLog::Filter& f)
+{
+    if (f.onlyWords && !f.words.contains(w.id)) return false;
+    if (f.bookId > 0 && w.bookId != f.bookId) return false;
+    if (w.passage && !f.passages && !f.onlyWords) return false;   // chosen: practised, passages too
+    return !f.starredOnly || w.starred;
+}
 
 struct Pool {
     QList<WordEntry> words;
@@ -1877,20 +1954,12 @@ struct Pool {
 
 }  // namespace
 
-static Pool loadPool(const QString& connection, const WordLog::Filter& f)
+static Pool loadPool(const QString& connection, const QList<WordEntry>& all, const WordLog::Filter& f)
 {
     Pool p;
-    QSqlQuery q(QSqlDatabase::database(connection));
-    q.prepare(QString::fromLatin1(kWordColumns) + QStringLiteral("ORDER BY w.added, w.id"));
-    if (q.exec())
-        while (q.next()) {
-            const WordEntry w = readWord(q);
-            if (f.onlyWords && !f.words.contains(w.id)) continue;
-            if (f.bookId > 0 && w.bookId != f.bookId) continue;
-            if (w.passage && !f.passages && !f.onlyWords) continue;   // chosen: practised, passages too
-            if (f.starredOnly && !w.starred) continue;
-            p.words << w;
-        }
+    for (const WordEntry& w : all)
+        if (chosen(w, f)) p.words << w;
+    std::sort(p.words.begin(), p.words.end(), [](const WordEntry& a, const WordEntry& b) { return a.added != b.added ? a.added < b.added : a.id < b.id; });
     QSqlQuery c(QSqlDatabase::database(connection));
     if (c.exec(QString::fromLatin1(kCardColumns)))
         while (c.next()) {
@@ -1904,7 +1973,7 @@ PracticeCounts WordLog::counts(const Filter& f, const QDateTime& now) const
 {
     PracticeCounts out;
     if (!isOpen()) return out;
-    const Pool p = loadPool(m_connection, f);
+    const Pool p = loadPool(m_connection, allWords(), f);
     const QDateTime dayStart = startOfLocalDay(now);
     QSet<int> startedToday;
     {
@@ -1939,7 +2008,7 @@ QList<PracticeCard> WordLog::session(const Filter& f, int newLimit, const QDateT
     QList<PracticeCard> out;
     if (!isOpen()) return out;
     const PracticeCounts c = counts(f, now);
-    const Pool p = loadPool(m_connection, f);
+    const Pool p = loadPool(m_connection, allWords(), f);
     QList<PracticeCard> learning, reviews;
     QList<QPair<int, QString>> fresh;   // new (word, direction), oldest word first
     for (const WordEntry& w : p.words)
@@ -1960,8 +2029,9 @@ QList<PracticeCard> WordLog::session(const Filter& f, int newLimit, const QDateT
     out << learning;
     const int allowedNew = std::max(0, newLimit - c.newToday);
     QList<PracticeCard> news;
+    NewCards newCards(m_connection, now);
     for (int i = 0; i < fresh.size() && news.size() < allowedNew; ++i) {
-        const PracticeCard card = ensureCard(fresh[i].first, fresh[i].second, now);
+        const PracticeCard card = newCards.make(fresh[i].first, fresh[i].second);
         if (card.id) news << card;
     }
     // Reviews and new cards mixed: a new card after every three reviews.
@@ -1978,7 +2048,7 @@ QList<PracticeCard> WordLog::allCards(const Filter& f, const QString& order, con
 {
     QList<PracticeCard> out;
     if (!isOpen()) return out;
-    const Pool p = loadPool(m_connection, f);
+    const Pool p = loadPool(m_connection, allWords(), f);
     QList<WordEntry> words = p.words;   // oldest added first
     // Newest First: the word highlighted or looked up last comes first, also when it joined the Word List long ago
     // (the owner's choice, 2026-12-18: a word highlighted again today came after every word added since it first
@@ -2005,12 +2075,13 @@ QList<PracticeCard> WordLog::allCards(const Filter& f, const QString& order, con
     } else if (order != QLatin1String("oldest")) {
         std::shuffle(words.begin(), words.end(), *QRandomGenerator::global());
     }
+    NewCards newCards(m_connection, now);
     for (const WordEntry& w : words)
         for (const QString& d : f.directions) {
             if (!fits(w, d)) continue;
             const auto it = p.cards.constFind(qMakePair(w.id, d));
             if (it != p.cards.constEnd() && it->suspended) continue;
-            const PracticeCard card = it != p.cards.constEnd() ? *it : ensureCard(w.id, d, now);
+            const PracticeCard card = it != p.cards.constEnd() ? *it : newCards.make(w.id, d);
             if (card.id) out << card;
         }
     return out;
@@ -2019,14 +2090,16 @@ QList<PracticeCard> WordLog::allCards(const Filter& f, const QString& order, con
 int WordLog::practisableCount(const Filter& f) const
 {
     if (!isOpen()) return 0;
-    const Pool p = loadPool(m_connection, f);
+    QSet<QPair<int, QString>> suspended;
+    QSqlQuery q(QSqlDatabase::database(m_connection));
+    if (q.exec(QStringLiteral("SELECT word_id, direction FROM cards WHERE suspended<>0")))
+        while (q.next()) suspended.insert(qMakePair(q.value(0).toInt(), q.value(1).toString()));
     int n = 0;
-    for (const WordEntry& w : p.words)
-        for (const QString& d : f.directions) {
-            if (!fits(w, d)) continue;
-            const auto it = p.cards.constFind(qMakePair(w.id, d));
-            if (it == p.cards.constEnd() || !it->suspended) ++n;
-        }
+    for (const WordEntry& w : allWords()) {
+        if (!chosen(w, f)) continue;
+        for (const QString& d : f.directions)
+            if (fits(w, d) && (suspended.isEmpty() || !suspended.contains(qMakePair(w.id, d)))) ++n;
+    }
     return n;
 }
 

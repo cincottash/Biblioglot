@@ -354,6 +354,7 @@ void SpeakTool::refresh()
         m_resultTitle->setText(s->checkTitle());
         QString html;
         for (const QString& n : notes) html += QStringLiteral("<p style=\"margin: 0 0 8px 0\">%1</p>").arg(n);
+        if (s->check()->tipsComing) html += QStringLiteral("<p style=\"margin: 0; color: %1\">%2</p>").arg(m_theme.muted.name(), tr("Tips are on their way…"));
         m_resultNotes->setText(html);
         m_resultNotes->setVisible(!notes.isEmpty());
         m_resultIcon->setVisible(notes.isEmpty() || s->check()->clearWords() > 0);

@@ -12,6 +12,7 @@
 
 #include <QByteArray>
 #include <QHash>
+#include <QJsonObject>
 #include <QList>
 #include <QObject>
 #include <QPointer>
@@ -20,6 +21,7 @@
 #include <QUrl>
 
 #include <functional>
+#include <memory>
 
 class QNetworkAccessManager;
 class QNetworkReply;
@@ -57,6 +59,7 @@ struct SpokenCheck {             // Repeat After Me
     bool speech = false;         // something was said
     QString heard;               // as it sounded
     QList<SpokenWord> words;
+    bool tipsComing = false;     // how to say the words that weren't clear is being asked for
     int clearWords() const;
 };
 // What was heard, against the sentence: a word heard as another one, or not at all, isn't clear. Words that sound the same
@@ -85,6 +88,8 @@ QByteArray wavFile(const QByteArray& pcm, int rate = kSpeechRate);
 // The loudest moment, 0 to 1 (a recording of nothing isn't sent).
 double loudest(const QByteArray& pcm);
 constexpr double kSilence = 0.02;
+// A quiet recording made louder (a phone's microphone keeps speech far below what it can hold).
+QByteArray louder(const QByteArray& pcm);
 
 // ---- asking ----
 
@@ -100,6 +105,8 @@ public:
     using Checked = std::function<void(const SpokenCheck& check, const QString& problem)>;
     using Answered = std::function<void(const SpokenTurn& mine, const SpokenTurn& reply, const QString& problem)>;
     // One question at a time: another one takes the place of the one on its way (whose answer is dropped).
+    // check() answers twice when a word wasn't clear: at once with the words marked (tipsComing), and again with the tips.
+    // Between the two isAsking() is false: the next try needn't wait for them.
     void check(const QString& sentence, const QString& language, const QByteArray& pcm, Checked done);
     void answer(const SpeakTopic& topic, const QList<SpokenTurn>& before, const QByteArray& pcm, Answered done);
     void cancel();
@@ -111,18 +118,44 @@ public:
     static QString talkSystemPrompt(const SpeakTopic& topic, const QString& to);
     static void addTips(SpokenCheck& check, const QJsonObject& answer);
 
+    static void setHedgeMsForTests(int ms) { s_hedgeMs = ms; }
+
+    // The conversation has models of its own, whatever translates words: the smallest one (fast, and all a word needs)
+    // misheard clear speech and answered like a phrase book (the owner's report, 2026-12-28).
+    static constexpr const char* kTalkModel = "gemini-flash-latest";
+    static constexpr const char* kTalkOther = "gemini-3.5-flash";
     static constexpr int kTimeoutMs = 45000;
+    // No answer after this long: asked once more alongside, on a connection of its own, and the first answer counts. A
+    // phone's connection dies without a word while it sleeps or changes from Wi-Fi to mobile data, and the question sat
+    // on it for 45 s (the owner's report, 2026-12-28: "it took forever to check").
+    static constexpr int kHedgeMs = 2500, kHedgeTalkMs = 5000;
+    static constexpr qint64 kIdleMs = 30000;   // connections unused for longer aren't used again
     static constexpr int kMaxTries = 3;
     static constexpr int kTurnsKept = 16;   // of the conversation, sent with each question
     static constexpr int kTips = 4;         // words a tip is asked for: the first ones
 
 private:
     using Reply = std::function<void(const QJsonObject& answer, const QString& problem)>;
-    void ask(const QJsonObject& body, const QJsonObject& schema, Reply done);
-    void send(const QJsonObject& body, const QJsonObject& schema, const QString& model, int tries, bool simple, int question, Reply done);
+    // One question, whatever number of times it is sent.
+    struct Question {
+        QJsonObject body, schema;
+        QString model, other;    // the one asked, and the one asked when it is busy or silent
+        QString thinking = QStringLiteral("minimal");
+        int hedgeMs = kHedgeMs;
+        int maxTokens = 1024;
+        bool quiet = false;      // isAsking() stays false
+        Reply done;
+        int number = 0, tries = 0, running = 0;
+        bool simple = false;     // without the answer's shape
+    };
+    void ask(Question q);
+    void send(const std::shared_ptr<Question>& q, const QString& model);
+    QString checkModel() const;
 
     QNetworkAccessManager* m_net;
-    QPointer<QNetworkReply> m_reply;
+    QList<QPointer<QNetworkReply>> m_replies;
+    qint64 m_lastUsed = 0;   // by the clock on the wall: others stand still while a phone sleeps
+    static inline int s_hedgeMs = 0;
     QString m_key, m_model;
     QUrl m_base;
     bool m_asking = false;

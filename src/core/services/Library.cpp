@@ -140,7 +140,11 @@ bool Library::open(const QString& databaseFile, QString* error)
     QSqlQuery q(db);
     q.exec(QStringLiteral("PRAGMA journal_mode=WAL"));
     q.exec(QStringLiteral("PRAGMA foreign_keys=ON"));
-    if (s_fastWrites) q.exec(QStringLiteral("PRAGMA synchronous=OFF"));
+    // With the write-ahead log each change is safe from a crash of the app without waiting for the disk, which took up to
+    // 0.1 s at every place, highlight and minute read (the owner's report of a laggy phone, 2026-12-28); the disk is
+    // waited for when the log is written into the file.
+    q.exec(s_fastWrites ? QStringLiteral("PRAGMA synchronous=OFF") : QStringLiteral("PRAGMA synchronous=NORMAL"));
+    q.exec(QStringLiteral("PRAGMA temp_store=MEMORY"));   // WordLog's list of changed words
     q.exec(QStringLiteral("PRAGMA user_version"));
     const int version = q.next() ? q.value(0).toInt() : 0;
     q.finish();

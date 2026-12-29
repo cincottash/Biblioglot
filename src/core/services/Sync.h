@@ -35,6 +35,7 @@
 
 #include <QByteArray>
 #include <QDateTime>
+#include <QFuture>
 #include <QJsonObject>
 #include <QJsonValue>
 #include <QList>
@@ -128,8 +129,25 @@ public:
     // Everything this device syncs, compressed (qCompress'd JSON). `contentHash`: a fingerprint of what is in it
     // (not when it was written), so an unchanged library needn't be uploaded again.
     QByteArray exportState(QString* contentHash = nullptr) const;
+    // The same on a worker thread, with a database connection of its own: with thousands of words and highlights it
+    // takes half a second on a fast PC, and the screen stood still that long at every sync (the owner's report of a
+    // laggy phone, 2026-12-28). It holds what the library held when it was called, or a little later.
+    struct StateFile {
+        QByteArray data;       // empty: it couldn't be read
+        QString contentHash;
+    };
+    QFuture<StateFile> exportInBackground() const;
+    // Different whenever anything in the library has changed since (this connection's changes and others').
+    QString changesMark() const;
     // Another device's file into this library. Never this device's own file.
-    MergeResult merge(const QByteArray& file);
+    MergeResult merge(const QByteArray& file) { return merge(read(file)); }
+    // Its first half, for a worker thread: unpacked and read.
+    struct DeviceFile {
+        QJsonObject root;
+        QString error;
+    };
+    static DeviceFile read(const QByteArray& file);
+    MergeResult merge(const DeviceFile& file);
     // Books added by opening them have no fingerprint yet, so they can't sync: read their files (at most `limit`
     // books; -1: all). Returns how many got one.
     int fillMissingHashes(int limit = -1);
@@ -158,6 +176,7 @@ public:
     // Once a day, before the first sync that merges anything: a copy of the library database in "Safety Copies" next
     // to it (the last `keep` kept). Returns the copy's path; empty when none was due or it failed.
     QString safetyCopy(int keep = 7);
+    QFuture<QString> safetyCopyInBackground(int keep = 7) const;
 
 private:
     QString m_connection;

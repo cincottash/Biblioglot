@@ -840,7 +840,8 @@ private:
     void onTranslated(int id, const core::TranslationResult& r, const QString& why);
     void savePosition();
     void updateLocation();   // chapter, page and progress of m_position
-    void saveSettings();
+    void saveSettings();      // half a second after the last change, or as the app is left: a slider moved writes once
+    void saveSettingsNow();
     QString chapterTitleAt(const core::Position& p) const;
     QString dictionaryFile(const QString& key = QStringLiteral("es")) const;
     core::OfflineDictionary* dictionaryFor(const QString& key) const;
@@ -952,7 +953,45 @@ private:
     QString m_alongsideStatus;
     QHash<QString, QString> m_alongsideOffline;   // the offline translator's English, this session only
     QSet<QString> m_alongsideGaveUp;              // paragraphs that came back without English (this session)
-    QTimer m_saveTimer;
+    QTimer m_saveTimer, m_settingsTimer;
+    // What a screen reads many times while it opens (Settings: 36 settings, each a read of all of them), made once: until
+    // something of it changes (announce, saveSettings), or until the event loop goes on.
+    template <typename T>
+    struct Once {
+        T value;
+        bool made = false;
+    };
+    template <typename T, typename Make>
+    T once(Once<T>& kept, Make make) const
+    {
+        if (kept.made) return kept.value;
+        const T value = make();
+        kept.value = value;
+        kept.made = true;
+        QMetaObject::invokeMethod(const_cast<MobileApp*>(this), [&kept] { kept.made = false; }, Qt::QueuedConnection);
+        return value;
+    }
+    void forgetMade() const
+    {
+        m_optionsOnce.made = m_syncInfoOnce.made = m_practiceOnce.made = m_continueReadingOnce.made = m_translatorModelsOnce.made = false;
+    }
+    // These signals are sent through here: QML hears a signal before any connected function, so one that forgot the old
+    // value came too late, and the screen showed it.
+    void announce(void (MobileApp::*changed)())
+    {
+        forgetMade();
+        emit (this->*changed)();
+    }
+    QVariantMap optionsNow() const;
+    QVariantMap syncInfoNow() const;
+    QVariantMap practiceNow() const;
+    QVariantMap continueReadingNow() const;
+    QVariantList translatorModelsNow() const;
+    mutable Once<QVariantMap> m_optionsOnce;
+    mutable Once<QVariantMap> m_syncInfoOnce;
+    mutable Once<QVariantMap> m_practiceOnce;
+    mutable Once<QVariantMap> m_continueReadingOnce;
+    mutable Once<QVariantList> m_translatorModelsOnce;
 
     int m_lookupId = -1;
     int m_failedLookupId = 0;    // the lookup that didn't come back (Retry and Go Back stop what's left of it)
