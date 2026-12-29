@@ -74,6 +74,7 @@ qt_add_qml_module(freereader_mobile
         qml/HighlightButton.qml
         qml/VoiceSettings.qml
         qml/RecentlyDeletedPage.qml
+        qml/PickBooksPage.qml
         qml/SpeakPage.qml
         qml/AudioBar.qml
         qml/AudioCover.qml

@@ -17,6 +17,7 @@
 
 #include <atomic>
 #include <functional>
+#include <memory>
 
 namespace core {
 
@@ -37,6 +38,8 @@ struct CatalogQuery {
     QString language;          // a language code, empty for all
     int kind = -1;             // CatalogItem::Kind, -1 for both
     qint64 folder = 0;         // one folder's, 0 for all
+    int collection = 0;        // only those in this collection of the library, 0 for all
+    int notIn = 0;             // only those not in this one, 0 for all
     Sort sort = Title;
     bool reversed = false;
 };
@@ -113,6 +116,19 @@ public:
     QList<QPair<QString, int>> languages(int kind = -1, qint64 folder = 0) const;  // the most books first
     int count(int kind = -1) const;
 
+    // The library's collections with books of the folders in them (the owner's question, 2026-12-29, for all of Project
+    // Gutenberg: "Why isn't that instantaneous?"; until then each file was opened and read into the library first). A book
+    // is in a collection by its number here, tens of thousands in one go. `made` is the collection's own mark
+    // (Collection::made): another collection under the number of one deleted doesn't get its books.
+    int addToCollection(int collection, const QString& made, const QList<qint64>& items);   // how many weren't in it yet
+    int addFolderToCollection(int collection, const QString& made, qint64 folder);          // all its books, not its audiobooks
+    void removeFromCollection(int collection, const QList<qint64>& items);
+    QHash<int, int> collectionCounts() const;                                               // collection -> its books here
+    // The collections the library has now (their marks); what the others held is forgotten.
+    void keepCollections(const QHash<int, QString>& made);
+    // Books that have a row in the library by now: which collections they are in, which they leave here for that row's own.
+    QList<QPair<int, qint64>> takeFromCollections(const QList<qint64>& items);
+
     // What a folder holds, before it is added: counted without opening a file. `soFar` is told as it goes; ends early when
     // `stop` is set.
     struct Contents {
@@ -151,7 +167,7 @@ private:
     bool m_open = false;
     Lister m_lister;
     QThreadPool m_pool;
-    std::atomic<bool> m_stop{false};
+    QMultiHash<qint64, std::shared_ptr<std::atomic<bool>>> m_looks;   // the looks running or waiting, by folder: true, it ends
     int m_running = 0;
 };
 

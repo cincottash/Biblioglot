@@ -1332,6 +1332,36 @@ void MobileApp::setInCollection(int collectionId, int bookId, bool on)
     refreshLibrary();
 }
 
+QVariantList MobileApp::booksToPick(int collectionId, const QString& search) const
+{
+    QVariantList out;
+    if (!m_library) return out;
+    const QSet<int> in = m_library->collectionMembers().value(collectionId);
+    const QStringList words = core::foldForSearch(search.simplified(), false, false).split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    QList<core::LibraryBook> books = m_library->books(m_account && m_account->signedIn());   // those on Google Drive only too, as the library shows them
+    QCollator collator;
+    collator.setCaseSensitivity(Qt::CaseInsensitive);
+    collator.setNumericMode(true);
+    std::stable_sort(books.begin(), books.end(), [&](const core::LibraryBook& a, const core::LibraryBook& b) { return collator.compare(a.title, b.title) < 0; });
+    for (const core::LibraryBook& b : std::as_const(books)) {
+        if (in.contains(b.id)) continue;
+        const QString text = words.isEmpty() ? QString() : core::foldForSearch(b.title + QLatin1Char(' ') + b.author, false, false);
+        if (!std::all_of(words.cbegin(), words.cend(), [&](const QString& w) { return text.contains(w); })) continue;
+        out << QVariantMap{{QStringLiteral("id"), b.id}, {QStringLiteral("title"), b.title}, {QStringLiteral("author"), b.author}, {QStringLiteral("hasCover"), b.hasCover}};
+    }
+    return out;
+}
+
+void MobileApp::addBooksToCollection(int collectionId, const QVariantList& bookIds)
+{
+    if (!m_library || bookIds.isEmpty()) return;
+    QList<int> ids;
+    for (const QVariant& id : bookIds) ids << id.toInt();
+    m_library->addToCollection(collectionId, ids);
+    refreshLibrary();
+    setLibraryFilter(QStringLiteral("collection:%1").arg(collectionId));
+}
+
 void MobileApp::setFinished(int bookId, bool finished)
 {
     if (!m_library) return;
