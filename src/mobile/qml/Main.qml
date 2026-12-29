@@ -96,6 +96,7 @@ ApplicationWindow {
             onStatisticsRequested: stack.push(statsScreen)
             onGuideRequested: stack.push(guideScreen)
             onAudioRequested: win.showAudio()
+            onPickBooksRequested: (id, name) => stack.push(pickBooksScreen, { collectionId: id, collectionName: name })
         }
     }
     // The audiobook that plays, or was paused, under every page but its own; not over the keyboard's.
@@ -172,6 +173,10 @@ ApplicationWindow {
             onCloseRequested: stack.pop()
             onRecentlyDeletedRequested: stack.push(deletedScreen)
         }
+    }
+    Component {
+        id: pickBooksScreen
+        PickBooksPage { app: win.app; theme: appTheme; onCloseRequested: stack.pop() }
     }
     Component {
         id: deletedScreen

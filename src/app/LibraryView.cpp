@@ -4,6 +4,7 @@
 #include "ElidedLabel.h"
 #include "Icons.h"
 #include "LibraryRows.h"
+#include "PickBooksDialog.h"
 #include "Settings.h"
 
 #include "core/format/FormatPlugin.h"
@@ -690,6 +691,8 @@ struct LibraryView::Folders {
     int books = 0, audiobooks = 0;                     // `books` without those the library has a row for
     QMap<QString, int> languages;                      // of `books`
     QSet<qint64> opened;                               // the items the library has a row for
+    QHash<qint64, int> rowOf;                          // that row's book
+    QHash<int, int> inCollections;                     // collection -> its books the library has no row for
     QList<qint64> listening, finishedAudio, lastHeard;  // audiobooks, the last heard first
     QHash<qint64, LibraryRows::Heard> heard;
 };
@@ -759,6 +762,10 @@ LibraryView::LibraryView(core::Library* library, Settings& settings, QWidget* pa
     addMenu->addAction(tr("Add Books…"), this, &LibraryView::chooseFilesToAdd);
     addMenu->addAction(tr("Add Folder…"), this, &LibraryView::chooseFolderToAdd);
     addMenu->addAction(tr("Add Audiobooks Folder…"), this, &LibraryView::chooseAudiobooksToAdd);
+    m_addFromLibrary = new QAction(tr("Add Books From Library…"), addMenu);   // while a collection shows
+    m_addFromLibrary->setVisible(false);
+    connect(m_addFromLibrary, &QAction::triggered, this, [this] { pickBooksFor(shownCollection()); });
+    addMenu->insertAction(addMenu->actions().first(), m_addFromLibrary);
     m_add->setMenu(addMenu);
     h->addWidget(m_add);
     lay->addWidget(bar);
@@ -849,13 +856,28 @@ LibraryView::LibraryView(core::Library* library, Settings& settings, QWidget* pa
     m_message->setProperty("testId", "message");
     m_message->setTextFormat(Qt::PlainText);
     m_message->hide();
-    main->addWidget(m_message);
+    // Cancel beside what is being added (the owner's request, 2026-12-29: "it's just stuck adding all the books. There
+    // needs to be a cancel option").
+    const auto withCancel = [this, main](QLabel* text, const char* id) {
+        auto* row = new QHBoxLayout;
+        row->setSpacing(12);
+        row->addWidget(text, 1);
+        auto* cancel = new QPushButton(tr("Cancel"));
+        cancel->setCursor(Qt::PointingHandCursor);
+        cancel->setProperty("testId", id);
+        cancel->hide();
+        row->addWidget(cancel, 0, Qt::AlignTop);
+        main->addLayout(row);
+        connect(cancel, &QPushButton::clicked, this, &LibraryView::cancelAdding);
+        return cancel;
+    };
+    m_cancelAdding = withCancel(m_message, "cancelAdding");
     m_scanLine = new QLabel;
     m_scanLine->setObjectName(QStringLiteral("Muted"));
     m_scanLine->setProperty("testId", "scanLine");
     m_scanLine->setTextFormat(Qt::PlainText);
     m_scanLine->hide();
-    main->addWidget(m_scanLine);
+    m_cancelScan = withCancel(m_scanLine, "cancelScan");
 
     m_model = new BookItemModel(this);
     m_model->setHorizontalHeaderLabels({tr("Title"), tr("Author"), tr("Language"), tr("Progress"), tr("Last Read"), tr("Added")});
@@ -949,6 +971,14 @@ LibraryView::LibraryView(core::Library* library, Settings& settings, QWidget* pa
     m_empty->setWordWrap(true);
     m_empty->setProperty("testId", "empty");
     main->addWidget(m_empty, 1);
+    m_emptyAdd = new QPushButton(tr("Add Books From Library…"));
+    m_emptyAdd->setObjectName(QStringLiteral("Primary"));
+    m_emptyAdd->setCursor(Qt::PointingHandCursor);
+    m_emptyAdd->setProperty("testId", "emptyAddFromLibrary");
+    m_emptyAdd->hide();
+    connect(m_emptyAdd, &QPushButton::clicked, this, [this] { pickBooksFor(shownCollection()); });
+    main->addWidget(m_emptyAdd, 0, Qt::AlignHCenter);
+    main->addStretch(0);
     m_pages = new QStackedWidget;
     auto* booksPage = new QWidget;
     main->setParent(nullptr);
@@ -1009,7 +1039,9 @@ LibraryView::LibraryView(core::Library* library, Settings& settings, QWidget* pa
         if (m_continueId) openBookById(m_continueId);
     });
     connect(m_importer, &core::Importer::progress, this, [this](int done, int total, const QString& name) {
-        if (!name.isEmpty()) setMessage(tr("Adding books… %1 of %2: %3").arg(QLocale().toString(done + 1), QLocale().toString(total), name));
+        if (name.isEmpty() || (m_cancelAdding->isVisibleTo(this) && !m_cancelAdding->isEnabled())) return;   // stopping: said already
+        setMessage(tr("Adding books… %1 of %2: %3").arg(QLocale().toString(done + 1), QLocale().toString(total), name));
+        updateAdding();
     });
     auto failures = std::make_shared<QStringList>();
     auto duplicates = std::make_shared<QStringList>();
@@ -1042,6 +1074,8 @@ LibraryView::LibraryView(core::Library* library, Settings& settings, QWidget* pa
         m_quietImport = false;
         const QList<int> named = *books;
         books->clear();
+        m_cancelAdding->setEnabled(true);
+        updateAdding();
         // The folder check at start says nothing when nothing changed.
         if (quiet && read == 0 && bad == 0) {
             refresh();
@@ -1056,16 +1090,17 @@ LibraryView::LibraryView(core::Library* library, Settings& settings, QWidget* pa
             for (int id : named) m_library->setLocalOnly(id, false);
             emit bookSynced();
         }
-        if (!quiet && m_library && (into || m_filter.startsWith(QLatin1String("collection:"))) && !named.isEmpty()) {
-            const int c = into ? into : m_filter.mid(11).toInt();
+        if (!quiet && m_library && into && !named.isEmpty()) {
             for (const core::Collection& col : m_library->collections())
-                if (col.id == c) intoCollection = col.name;
-            if (!intoCollection.isEmpty())
-                for (int id : named) m_library->addToCollection(c, id);
+                if (col.id == into) intoCollection = col.name;
+            if (!intoCollection.isEmpty()) m_library->addToCollection(into, named);
         }
         QString msg = read == 0 && bad == 0 ? tr("No EPUB books were found there.")
                       : quiet               ? count(added, tr("Added %1 new book from your folders."), tr("Added %1 new books from your folders."))
                                             : count(added, tr("Added %1 book."), tr("Added %1 books."));
+        if (m_importer->wasCancelled())
+            msg = added == 0 ? tr("Cancelled. No books were added.")
+                             : tr("Cancelled.") + QLatin1Char(' ') + count(added, tr("%1 book was added before that."), tr("%1 books were added before that."));
         if (dups)
             msg += QLatin1Char('\n') + count(dups, tr("%1 was already in the library, so it wasn't added again:"),
                                              tr("%1 were already in the library, so they weren't added again:")) +
@@ -1132,6 +1167,44 @@ QString LibraryView::message() const { return m_message->isVisible() ? m_message
 
 bool LibraryView::isImporting() const { return m_importer->isBusy(); }
 
+void LibraryView::updateAdding()
+{
+    m_cancelAdding->setVisible(isImporting() && m_message->isVisibleTo(this));
+    m_cancelScan->setVisible(m_scanLine->isVisibleTo(this));
+}
+
+void LibraryView::cancelAdding()
+{
+    if (isImporting()) {
+        // The book being read is finished; the message says so until then.
+        m_importer->cancel();
+        m_cancelAdding->setEnabled(false);
+        setMessage(tr("Stopping after this book…"));
+        return;
+    }
+    // A folder looked through for the first time: off the list again, as if it had not been added.
+    for (const core::CatalogFolder& f : std::as_const(m_folders->list)) {
+        if (!m_scanning.contains(f.id) || f.scanned.isValid()) continue;
+        const QString path = f.path;
+        m_folderInto.remove(f.id);
+        removeLocalFolder(path);
+        setMessage(tr("Cancelled. %1 wasn't added.").arg(QDir::toNativeSeparators(path)));
+        break;
+    }
+    m_scanLine->setText(scanMessage());
+    m_scanLine->setVisible(!m_scanLine->text().isEmpty());
+    updateAdding();
+}
+
+int LibraryView::shownCollection() const { return m_filter.startsWith(QLatin1String("collection:")) ? m_filter.mid(11).toInt() : 0; }
+
+QString LibraryView::collectionMark(int id) const
+{
+    for (const core::Collection& c : m_library ? m_library->collections() : QList<core::Collection>())
+        if (c.id == id) return c.made.isNull() ? QStringLiteral("") : c.made;
+    return {};
+}
+
 void LibraryView::refresh()
 {
     // Books only on Google Drive too, while signed in (Sync's book files).
@@ -1181,6 +1254,7 @@ void LibraryView::refresh()
     updateShow();
     updateRows();
     updateContinue();
+    if (m_picking) m_picking->leaveOut(m_members.value(m_pickingFor), m_pickingFor, m_folders->opened);   // its rows were made again too
     if (first && view->model() == m_rows)
         if (const int row = m_rows->rowOf(first); row >= 0) {
             view->scrollTo(m_rows->index(row, 0), QAbstractItemView::PositionAtTop);
@@ -1272,8 +1346,8 @@ void LibraryView::rebuildFilters()
     header(tr("COLLECTIONS"));
     if (m_library)
         for (const core::Collection& c : m_library->collections()) {
-            QListWidgetItem* it = entry(c.name, QStringLiteral("collection:%1").arg(c.id), c.count);
-            it->setToolTip(c.name + QLatin1Char('\n') + tr("Drag books here to add them. Right-click to rename or delete."));
+            QListWidgetItem* it = entry(c.name, QStringLiteral("collection:%1").arg(c.id), c.count + m_folders->inCollections.value(c.id));
+            it->setToolTip(c.name + QLatin1Char('\n') + tr("Drag books here to add them. Right-click to add books, rename or delete."));
         }
     QListWidgetItem* add = entry(tr("+ New Collection"), QStringLiteral("new-collection"), -1);
     add->setToolTip(tr("Make a collection, then drag books onto it."));
@@ -1302,9 +1376,16 @@ void LibraryView::updateHeading()
                         : audio ? count(n, tr("%1 audiobook"), tr("%1 audiobooks"))
                                 : count(n, tr("%1 book"), tr("%1 books"))));
     const bool emptyLibrary = m_books.isEmpty() && m_folders->books == 0;
-    m_empty->setText(emptyLibrary ? tr("No books yet.\nClick Add Books, or drop EPUB files or a folder anywhere in this window.\nThe files stay where they are.")
-                                  : audio && m_search->text().isEmpty() ? tr("None yet.") : audio ? tr("No audiobooks match.") : tr("No books match."));
+    const bool emptyCollection = !emptyLibrary && shownCollection() > 0 && m_search->text().trimmed().isEmpty();
+    m_empty->setText(emptyLibrary      ? tr("No books yet.\nClick Add Books, or drop EPUB files or a folder anywhere in this window.\nThe files stay where they are.")
+                     : emptyCollection ? tr("No books in this collection yet.")
+                     : audio && m_search->text().isEmpty() ? tr("None yet.") : audio ? tr("No audiobooks match.") : tr("No books match."));
     m_empty->setVisible(n == 0);
+    m_empty->setAlignment(emptyCollection ? Qt::AlignHCenter | Qt::AlignBottom : Qt::AlignCenter);
+    m_emptyAdd->setVisible(n == 0 && emptyCollection);
+    if (auto* page = qobject_cast<QVBoxLayout*>(m_empty->parentWidget()->layout()))
+        page->setStretch(page->count() - 1, n == 0 && emptyCollection ? 1 : 0);   // the words and the button in the middle together
+    m_addFromLibrary->setVisible(shownCollection() > 0 && !emptyLibrary);
     m_views->setVisible(n > 0);
     m_markNote->setVisible(n > 0 && !audio && !m_folders->list.isEmpty() && !m_filter.startsWith(QLatin1String("folder:")) &&
                            m_proxy->show != QLatin1String("synced"));
@@ -1648,14 +1729,55 @@ void LibraryView::removeBook(int id)
 
 void LibraryView::addToCollection(int collectionId, const QList<int>& bookIds)
 {
-    if (!m_library) return;
-    QList<int> fromFolders;
+    const QString mark = collectionMark(collectionId);
+    if (mark.isNull() || bookIds.isEmpty()) return;
+    QList<int> own;
+    QList<qint64> fromFolders;
     for (int id : bookIds) {
-        if (id > 0) m_library->addToCollection(collectionId, id);
-        else if (id < 0) fromFolders << id;
+        if (id > 0) own << id;
+        else if (id < 0) fromFolders << -qint64(id);
     }
+    m_library->addToCollection(collectionId, own);
+    if (m_catalog) m_catalog->addToCollection(collectionId, mark, fromFolders);   // no file is opened: all of them at once
     refresh();
-    if (!fromFolders.isEmpty()) importFolderItems(fromFolders, collectionId, false);   // read first: the library has no row for them yet
+    for (const core::Collection& c : m_library->collections())
+        if (c.id == collectionId)
+            setMessage(count(int(bookIds.size()), tr("%1 book is in \"%2\" now."), tr("%1 books are in \"%2\" now.")).arg(c.name));
+}
+
+void LibraryView::removeFromCollection(int collectionId, const QList<int>& bookIds)
+{
+    if (!m_library) return;
+    QList<int> own;
+    QList<qint64> fromFolders;
+    for (int id : bookIds) {
+        if (id > 0) own << id;
+        else if (id < 0) fromFolders << -qint64(id);
+    }
+    m_library->removeFromCollection(collectionId, own);
+    if (m_catalog) m_catalog->removeFromCollection(collectionId, fromFolders);
+    refresh();
+}
+
+PickBooksDialog* LibraryView::pickBooksFor(int collectionId)
+{
+    QString name;
+    for (const core::Collection& c : m_library ? m_library->collections() : QList<core::Collection>())
+        if (c.id == collectionId) name = c.name;
+    if (name.isEmpty()) return nullptr;
+    auto* dialog = new PickBooksDialog(name, m_model, m_catalog, m_theme, window());
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setCovers([this](int id) { return m_library ? m_library->cover(id) : QByteArray(); });
+    // What is in it already isn't offered again.
+    dialog->leaveOut(m_members.value(collectionId), collectionId, m_folders->opened);
+    connect(dialog, &QDialog::accepted, this, [this, dialog, collectionId] {
+        m_picking = nullptr;
+        addToCollection(collectionId, dialog->picked());
+    });
+    m_picking = dialog;
+    m_pickingFor = collectionId;
+    dialog->open();
+    return dialog;
 }
 
 void LibraryView::setFinished(int id, bool finished)
@@ -1684,9 +1806,29 @@ bool LibraryView::markUnread(const QList<int>& ids)
 void LibraryView::addBooks(const QStringList& filesOrFolders)
 {
     if (filesOrFolders.isEmpty()) return;
+    // Files of a folder kept on this computer are listed already: nothing to read, however many they are.
+    QStringList files = filesOrFolders;
+    if (m_catalog && !m_importSync) {
+        for (QString& f : files) f = QDir::cleanPath(QDir::fromNativeSeparators(f));
+        const QList<qint64> items = m_catalog->idsOf(files);
+        QStringList others;
+        QList<int> listed;
+        for (qsizetype i = 0; i < files.size(); ++i) {
+            if (!items.value(i)) others << filesOrFolders.at(i);
+            else listed << m_folders->rowOf.value(items.at(i), -int(items.at(i)));
+        }
+        if (!listed.isEmpty()) {
+            if (shownCollection()) addToCollection(shownCollection(), listed);
+            else setMessage(count(int(listed.size()), tr("%1 of these books is in the library already."), tr("%1 of these books are in the library already.")));
+        }
+        files = others;
+        if (files.isEmpty()) return;
+    }
+    if (!isImporting()) m_importInto = shownCollection();   // where they go, whatever is looked at meanwhile
     setMessage(tr("Adding books…"));
     if (m_library) m_importer->setFoldersLeftOut(m_library->localFolders());   // their books are listed already
-    m_importer->add(filesOrFolders);
+    m_importer->add(files);
+    updateAdding();
 }
 
 void LibraryView::chooseFilesToAdd()
@@ -1776,8 +1918,7 @@ void LibraryView::newCollection()
         if (!id) return tr("There is already a collection called \"%1\".").arg(name.trimmed());
         refresh();
         setFilter(QStringLiteral("collection:%1").arg(id));
-        setMessage(tr("Add books to \"%1\": drag them onto it in the side panel, right-click them and choose Add to "
-                      "Collection, or use Add Books… while it's showing.").arg(name.trimmed()));
+        setMessage(tr("Add books to \"%1\": right-click it in the side panel and choose Add Books From Library, or drag books onto it.").arg(name.trimmed()));
         return {};
     });
 }
@@ -1824,10 +1965,7 @@ void LibraryView::showBookMenu(const QPoint& globalPos, const QModelIndex& index
     });
     if (m_filter.startsWith(QLatin1String("collection:"))) {
         const int c = m_filter.mid(11).toInt();
-        menu.addAction(tr("Remove from This Collection"), this, [this, c, ids] {
-            for (int i : ids) m_library->removeFromCollection(c, i);
-            refresh();
-        });
+        menu.addAction(tr("Remove from This Collection"), this, [this, c, ids] { removeFromCollection(c, ids); });
     }
     menu.addSeparator();
     if (ids.size() == 1) menu.addAction(tr("Edit Details…"), this, [this, id] { editDetails(id); });
@@ -1895,6 +2033,9 @@ void LibraryView::showCollectionMenu(const QPoint& globalPos, QListWidgetItem* i
     const int id = key.mid(11).toInt();
     const QString name = item->text();
     QMenu menu(this);
+    menu.setProperty("testId", "collectionMenu");
+    menu.addAction(tr("Add Books From Library…"), this, [this, id] { pickBooksFor(id); });
+    menu.addSeparator();
     menu.addAction(tr("Rename…"), this, [this, id] {
         if (!m_prompt) return;
         m_prompt(tr("Rename Collection"), tr("New name"), [this, id](const QString& n) -> QString {
@@ -2162,8 +2303,9 @@ bool LibraryView::showsFolders() const
 {
     if (!m_catalog || m_folders->list.isEmpty()) return false;
     if (m_filter.startsWith(QLatin1String("audio:")) || m_filter.startsWith(QLatin1String("folder:"))) return true;
+    if (shownCollection()) return m_folders->inCollections.value(shownCollection()) > 0;
     if (m_proxy->show == QLatin1String("synced") || m_folders->books == 0) return false;
-    // Those being read, those finished and a collection's are books of the library.
+    // Those being read and those finished are books of the library.
     return m_filter == QLatin1String("all") || m_filter == QLatin1String("notstarted") || m_filter.startsWith(QLatin1String("lang:"));
 }
 
@@ -2193,6 +2335,7 @@ void LibraryView::takeCatalog(core::LocalCatalog* catalog)
         m_scanning[folder] = found;
         m_scanLine->setText(scanMessage());
         m_scanLine->setVisible(!m_scanLine->text().isEmpty());
+        updateAdding();
         if (!m_scanTimer->isActive() && !m_scanLine->text().isEmpty()) m_scanTimer->start();
     });
     connect(catalog, &core::LocalCatalog::scanned, this, &LibraryView::onFolderScanned);
@@ -2218,9 +2361,14 @@ void LibraryView::onFolderScanned(qint64 folder, const core::CatalogScan& r)
         }
     m_scanning.remove(folder);
     if (m_scanning.isEmpty()) m_scanTimer->stop();
-    if (first || r.added + r.changed + r.removed > 0) refresh();
+    // Added while a collection was showing: its books into that collection.
+    int into = 0;
+    if (const int c = m_folderInto.take(folder); c && r.outcome == core::CatalogScan::Done)
+        if (const QString mark = collectionMark(c); !mark.isNull()) into = m_catalog->addFolderToCollection(c, mark, folder);
+    if (first || into || r.added + r.changed + r.removed > 0) refresh();
     m_scanLine->setText(scanMessage());
     m_scanLine->setVisible(!m_scanLine->text().isEmpty());
+    updateAdding();
     if (r.outcome == core::CatalogScan::Failed) setMessage(tr("%1 couldn't be looked through: %2").arg(path, r.error));
     else if (first && r.outcome == core::CatalogScan::Missing) setMessage(tr("%1 can't be read now. It is looked for again at the next start.").arg(path));
     else if (first && r.outcome == core::CatalogScan::Done) {
@@ -2245,8 +2393,23 @@ void LibraryView::readFolders()
         QStringList paths;
         for (const core::LibraryBook& b : std::as_const(m_books)) paths << b.path;
         const QList<qint64> items = m_catalog->idsOf(paths);
-        for (const qint64 id : items)
-            if (id) f.opened.insert(id);
+        for (qsizetype k = 0; k < items.size(); ++k)
+            if (items.at(k)) {
+                f.opened.insert(items.at(k));
+                f.rowOf.insert(items.at(k), m_books.at(k).id);
+            }
+        // Which collections their books are in: the library keeps that for its own rows, the list for the others.
+        QHash<int, QString> made;
+        for (const core::Collection& c : m_library ? m_library->collections() : QList<core::Collection>()) made.insert(c.id, c.made);
+        m_catalog->keepCollections(made);
+        QHash<int, QList<int>> moved;
+        for (const auto& [collection, item] : m_catalog->takeFromCollections(QList<qint64>(f.opened.cbegin(), f.opened.cend())))
+            moved[collection] << f.rowOf.value(item);
+        for (auto it = moved.cbegin(); it != moved.cend(); ++it) {
+            m_library->addToCollection(it.key(), it.value());
+            for (int id : it.value()) m_members[it.key()].insert(id);
+        }
+        f.inCollections = m_catalog->collectionCounts();
         for (const core::CatalogFolder& c : std::as_const(f.list)) {
             f.books += c.books;
             f.audiobooks += c.audiobooks;
@@ -2291,6 +2454,7 @@ void LibraryView::updateRows()
         // Recently read, progress, a custom order: about the library's own books. The others follow them from A to Z.
         s.query.reversed = reversed && (s.merged || s.query.sort == Query::Newest);
         s.behind = reversed && !s.merged && sort != QLatin1String("custom");
+        s.query.collection = shownCollection();
         if (m_filter.startsWith(QLatin1String("lang:"))) s.query.language = m_filter.mid(5);
         if (m_filter.startsWith(QLatin1String("folder:"))) {
             s.query.folder = m_filter.mid(7).toLongLong();
@@ -2453,9 +2617,11 @@ bool LibraryView::addLocalFolder(const QString& dir, int only, bool watched)
     const qint64 id = m_catalog->addFolder(path, only, watched);
     if (!id) return false;
     m_scanning.insert(id, 0);
+    if (shownCollection() && only != core::CatalogItem::Audiobook) m_folderInto.insert(id, shownCollection());
     refresh();
     m_scanLine->setText(scanMessage());
     m_scanLine->setVisible(!m_scanLine->text().isEmpty());
+    updateAdding();
     m_scanTimer->start();
     m_catalog->scan(id);
     emit localFoldersChanged();
@@ -2600,6 +2766,7 @@ void LibraryView::showFolderItemMenu(const QPoint& globalPos, const QList<int>& 
                 return {};
             });
         });
+        if (const int c = shownCollection()) menu.addAction(tr("Remove from This Collection"), this, [this, c, ids] { removeFromCollection(c, ids); });
         menu.addSeparator();
         menu.addAction(ids.size() == 1 ? tr("Sync This Book") : tr("Sync These Books"), this, [this, ids] { syncBooks(ids); });
     }
@@ -2626,10 +2793,10 @@ void LibraryView::syncBooks(const QList<int>& ids)
         refresh();
         emit bookSynced();
     }
-    if (!fromFolders.isEmpty()) importFolderItems(fromFolders, 0, true);
+    if (!fromFolders.isEmpty()) importFolderItems(fromFolders);
 }
 
-void LibraryView::importFolderItems(const QList<int>& ids, int collection, bool sync)
+void LibraryView::importFolderItems(const QList<int>& ids)
 {
     if (!m_catalog || ids.isEmpty()) return;
     if (isImporting()) {
@@ -2644,9 +2811,10 @@ void LibraryView::importFolderItems(const QList<int>& ids, int collection, bool 
     QStringList paths;
     for (const core::CatalogItem& i : m_catalog->items(items))
         if (i.kind == core::CatalogItem::Book) paths << i.path;
-    m_importInto = collection;
-    m_importSync = sync;
+    if (paths.isEmpty()) return;
+    m_importSync = true;
     addBooks(paths);
+    m_importInto = 0;   // the collections they are in come with them (readFolders)
 }
 
 void LibraryView::setAudiobookPage(QWidget* page)

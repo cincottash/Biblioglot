@@ -42,6 +42,7 @@ struct Collection {
     int id = 0;
     QString name;
     int count = 0;
+    QString made;   // when: with its number, which collection it is (LocalCatalog's own lists of books in it)
 };
 
 struct SavedPosition {
@@ -143,8 +144,10 @@ public:
     int createCollection(const QString& name);          // 0 if the name is taken or empty
     bool renameCollection(int id, const QString& name);
     void deleteCollection(int id);                      // the books stay in the library
-    void addToCollection(int collectionId, int bookId);
-    void removeFromCollection(int collectionId, int bookId);
+    void addToCollection(int collectionId, int bookId) { addToCollection(collectionId, QList<int>{bookId}); }
+    void addToCollection(int collectionId, const QList<int>& bookIds);        // all in one go
+    void removeFromCollection(int collectionId, int bookId) { removeFromCollection(collectionId, QList<int>{bookId}); }
+    void removeFromCollection(int collectionId, const QList<int>& bookIds);
     QHash<int, QSet<int>> collectionMembers() const;    // collection id -> book ids
 
     // Appearance layers: "lang:<code>" or "book:<id>"; an empty layer removes the row.

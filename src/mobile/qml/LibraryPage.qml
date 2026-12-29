@@ -19,6 +19,7 @@ Page {
     signal statisticsRequested()
     signal guideRequested()
     signal audioRequested()   // the audiobook's page
+    signal pickBooksRequested(int collectionId, string name)   // Add Books From Library
 
     background: Rectangle { color: page.theme.bg }
     // The library's two parts, Books and Audiobooks (the owner's request, 2026-12-28: "I kind of want the audiobooks
@@ -84,6 +85,8 @@ Page {
         for (let i = 0; i < list.length; ++i) if (list[i].key === page.app.libraryFilter) return list[i].name
         return qsTr("All Books")
     }
+    // The collection that shows, 0 for another filter.
+    readonly property int shownCollection: page.app && page.app.libraryFilter.startsWith("collection:") ? parseInt(page.app.libraryFilter.substring(11)) : 0
 
     header: Rectangle {
         height: 56
@@ -145,6 +148,13 @@ Page {
             Menu {
                 id: moreMenu
                 objectName: "moreMenu"
+                MenuItem {
+                    objectName: "menuPickBooks"
+                    text: qsTr("Add Books From Library…")
+                    visible: page.shownCollection > 0 && !page.audioSide
+                    height: visible ? implicitHeight : 0
+                    onTriggered: page.pickBooksRequested(page.shownCollection, page.filterName)
+                }
                 MenuItem {
                     objectName: "searchAllButton"
                     text: qsTr("Search All Books")
@@ -793,18 +803,36 @@ Page {
             }
         }
 
-        Label {
-            objectName: "noBooksMatch"
-            anchors.fill: parent
+        Column {
+            id: nothingShown
+            // A new collection: the way to its books is right there.
+            readonly property bool newCollection: page.shownCollection > 0 && page.app.librarySearch.length === 0
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
             anchors.margins: 32
             anchors.topMargin: libraryTop.height + 32
             visible: page.app.shownBookCount === 0
-            horizontalAlignment: Text.AlignHCenter
-            verticalAlignment: Text.AlignTop
-            wrapMode: Text.Wrap
-            text: qsTr("No Books Match")
-            font.pixelSize: page.theme.body
-            color: page.theme.muted
+            spacing: 16
+            Label {
+                objectName: "noBooksMatch"
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.Wrap
+                text: nothingShown.newCollection ? qsTr("No books in this collection yet.") : qsTr("No Books Match")
+                font.pixelSize: page.theme.body
+                color: page.theme.muted
+            }
+            Button {
+                objectName: "emptyPickBooks"
+                anchors.horizontalCenter: parent.horizontalCenter
+                visible: nothingShown.newCollection
+                highlighted: true
+                leftPadding: 20
+                rightPadding: 20
+                text: qsTr("Add Books From Library…")
+                onClicked: page.pickBooksRequested(page.shownCollection, page.filterName)
+            }
         }
         }
     }
@@ -1022,7 +1050,7 @@ Page {
         standardButtons: Dialog.Close
     }
 
-    // The filters: Library, Languages, Collections (press and hold a collection to rename or delete it).
+    // The filters: Library, Languages, Collections (press and hold a collection to add books, rename or delete it).
     Drawer {
         id: filters
         objectName: "filterDrawer"
@@ -1099,7 +1127,7 @@ Page {
             }
         }
     }
-    // New Collection, or Rename / Delete one.
+    // New Collection; or one's menu: Add Books From Library, its name, Delete.
     Dialog {
         id: collectionEdit
         objectName: "collectionEdit"
@@ -1108,10 +1136,22 @@ Page {
         anchors.centerIn: parent
         width: page.width - 48
         modal: true
-        title: collectionId > 0 ? qsTr("Rename Collection") : qsTr("New Collection")
+        title: collectionId > 0 ? oldName : qsTr("New Collection")
         onAboutToShow: { editName.text = oldName; editError.text = "" }
         ColumnLayout {
             width: parent.width
+            Button {
+                objectName: "collectionPickBooks"
+                Layout.fillWidth: true
+                Layout.bottomMargin: 8
+                visible: collectionEdit.collectionId > 0
+                text: qsTr("Add Books From Library…")
+                onClicked: {
+                    collectionEdit.close()
+                    filters.close()
+                    page.pickBooksRequested(collectionEdit.collectionId, collectionEdit.oldName)
+                }
+            }
             TextField { id: editName; objectName: "collectionName"; Layout.fillWidth: true; placeholderText: qsTr("Collection Name"); color: page.theme.fg }
             Label { id: editError; Layout.fillWidth: true; visible: text.length > 0; wrapMode: Text.Wrap; color: page.theme.accent; font.pixelSize: page.theme.small }
         }

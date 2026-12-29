@@ -962,10 +962,10 @@ QList<Collection> Library::collections() const
     QList<Collection> out;
     if (!m_open) return out;
     QSqlQuery q(QSqlDatabase::database(m_connection));
-    if (!q.exec(QStringLiteral("SELECT c.id, c.name, COUNT(cb.book_id) FROM collections c LEFT JOIN collection_books cb ON cb.collection_id = c.id "
+    if (!q.exec(QStringLiteral("SELECT c.id, c.name, COUNT(cb.book_id), c.created FROM collections c LEFT JOIN collection_books cb ON cb.collection_id = c.id "
                                "GROUP BY c.id ORDER BY c.name COLLATE NOCASE")))
         return out;
-    while (q.next()) out << Collection{q.value(0).toInt(), q.value(1).toString(), q.value(2).toInt()};
+    while (q.next()) out << Collection{q.value(0).toInt(), q.value(1).toString(), q.value(2).toInt(), q.value(3).toString()};
     return out;
 }
 
@@ -1001,24 +1001,38 @@ void Library::deleteCollection(int id)
     q.exec();
 }
 
-void Library::addToCollection(int collectionId, int bookId)
+void Library::addToCollection(int collectionId, const QList<int>& bookIds)
 {
-    if (!m_open) return;
-    QSqlQuery q(QSqlDatabase::database(m_connection));
-    q.prepare(QStringLiteral("INSERT OR IGNORE INTO collection_books (collection_id, book_id) VALUES (?,?)"));
-    q.addBindValue(collectionId);
-    q.addBindValue(bookId);
-    q.exec();
+    if (!m_open || bookIds.isEmpty()) return;
+    QSqlDatabase db = QSqlDatabase::database(m_connection);
+    const bool own = bookIds.size() > 1 && db.transaction();   // inside another one: part of that
+    {
+        QSqlQuery q(db);
+        q.prepare(QStringLiteral("INSERT OR IGNORE INTO collection_books (collection_id, book_id) VALUES (?,?)"));
+        for (int id : bookIds) {
+            q.bindValue(0, collectionId);
+            q.bindValue(1, id);
+            q.exec();   // a book removed meanwhile is left out
+        }
+    }
+    if (own) db.commit();
 }
 
-void Library::removeFromCollection(int collectionId, int bookId)
+void Library::removeFromCollection(int collectionId, const QList<int>& bookIds)
 {
-    if (!m_open) return;
-    QSqlQuery q(QSqlDatabase::database(m_connection));
-    q.prepare(QStringLiteral("DELETE FROM collection_books WHERE collection_id=? AND book_id=?"));
-    q.addBindValue(collectionId);
-    q.addBindValue(bookId);
-    q.exec();
+    if (!m_open || bookIds.isEmpty()) return;
+    QSqlDatabase db = QSqlDatabase::database(m_connection);
+    const bool own = bookIds.size() > 1 && db.transaction();
+    {
+        QSqlQuery q(db);
+        q.prepare(QStringLiteral("DELETE FROM collection_books WHERE collection_id=? AND book_id=?"));
+        for (int id : bookIds) {
+            q.bindValue(0, collectionId);
+            q.bindValue(1, id);
+            q.exec();
+        }
+    }
+    if (own) db.commit();
 }
 
 QHash<int, QSet<int>> Library::collectionMembers() const

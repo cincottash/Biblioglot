@@ -385,6 +385,10 @@ public:
     Q_INVOKABLE void deleteCollection(int id);          // the books stay
     Q_INVOKABLE QVariantList collectionsFor(int bookId) const;   // {id, name, has}
     Q_INVOKABLE void setInCollection(int collectionId, int bookId, bool on);
+    // Add Books From Library (as on the desktop; the owner's request, 2026-12-29): the books that aren't in the collection
+    // yet, from A to Z {id, title, author, hasCover}, and those picked added in one go; the library shows it then.
+    Q_INVOKABLE QVariantList booksToPick(int collectionId, const QString& search) const;
+    Q_INVOKABLE void addBooksToCollection(int collectionId, const QVariantList& bookIds);
     Q_INVOKABLE void setFinished(int bookId, bool finished);
     // Edit Details…: a book's title and author (title, author), and new ones (false for an empty title).
     Q_INVOKABLE QVariantMap bookDetails(int bookId) const;

@@ -275,8 +275,9 @@ QString HelpPanel::html() const
           tr("<b>Statistics:</b> %1: time read, days in a row, words and reviews.").arg(link(QStringLiteral("statistics"), tr("Open Statistics")))});
 
     section("library");
-    list({tr("Filter by <b>Reading</b>, <b>Finished</b>, <b>Not Started</b>, by language, or by your collections "
-             "(<b>+ New Collection</b>, then drag books onto it)."),
+    list({tr("Filter by <b>Reading</b>, <b>Finished</b>, <b>Not Started</b>, by language, or by your collections."),
+          tr("<b>Collections:</b> <b>+ New Collection</b>, then <b>Add Books From Library…</b> (right-click the collection) to "
+             "choose any number of them in one list, or drag books onto it."),
           tr("Search by title or author; sort; switch between covers and a list. Ctrl+wheel makes covers bigger or smaller."),
           tr("<b>Continue Reading</b> at the bottom reopens the last book."),
           tr("<b>Thousands of books:</b> a folder can stay on <b>This Computer Only</b>: its books are listed at once, without "
