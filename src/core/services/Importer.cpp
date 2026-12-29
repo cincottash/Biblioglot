@@ -9,9 +9,11 @@
 #include <QBuffer>
 #include <QDir>
 #include <QDirIterator>
+#include <QElapsedTimer>
 #include <QFileInfo>
 #include <QImage>
 #include <QImageReader>
+#include <QTimer>
 
 namespace core {
 
@@ -23,7 +25,38 @@ Importer::Importer(QObject* parent) : QObject(parent)
 Importer::~Importer()
 {
     m_stop = true;
+    m_room.wakeAll();
     m_pool.waitForDone();
+}
+
+void Importer::tell(std::function<void()> step)
+{
+    QMutexLocker lock(&m_mutex);
+    while (m_steps.size() >= 12 && !m_stop) m_room.wait(&m_mutex, 100);
+    m_steps.enqueue(std::move(step));
+    if (std::exchange(m_delivering, true)) return;
+    QMetaObject::invokeMethod(this, &Importer::deliver, Qt::QueuedConnection);
+}
+
+void Importer::deliver()
+{
+    QElapsedTimer t;
+    t.start();
+    while (true) {
+        std::function<void()> step;
+        {
+            QMutexLocker lock(&m_mutex);
+            if (m_steps.isEmpty()) {
+                m_delivering = false;
+                return;
+            }
+            step = m_steps.dequeue();
+            m_room.wakeAll();
+        }
+        step();
+        if (t.elapsed() >= 20) break;
+    }
+    QTimer::singleShot(1, this, &Importer::deliver);   // the window's own events come first
 }
 
 QByteArray Importer::thumbnail(const Book& book, int height)
@@ -52,17 +85,36 @@ QByteArray fileHash(const QString& path)
 
 void Importer::add(const QStringList& filesOrFolders) { add(filesOrFolders, {}); }
 
+void Importer::cancel()
+{
+    for (const auto& job : std::as_const(m_jobs)) *job = true;
+}
+
 void Importer::add(const QStringList& filesOrFolders, const QSet<QString>& skip)
 {
     ++m_running;
-    m_stop = false;
-    m_pool.start([this, filesOrFolders, skip, leftOut = m_leftOut] {
+    const auto cancelled = std::make_shared<std::atomic<bool>>(false);
+    m_jobs << cancelled;
+    m_pool.start([this, filesOrFolders, skip, leftOut = m_leftOut, cancelled] {
+        const auto stopped = [this, &cancelled] { return m_stop || *cancelled; };
         // Expand folders into the book files inside them.
         const QStringList suffixes = FormatRegistry::instance().fileSuffixes();
         QStringList patterns;
         for (const QString& s : suffixes) patterns << QStringLiteral("*.") + s;
+        // Named as a book: a file, without asking the disk about it. (Asked about each of 78,000 files, a busy hard disk
+        // was silent for minutes before the first book was read: 2026-12-29.)
+        const QSet<QString> known(suffixes.cbegin(), suffixes.cend());
+        const auto namedAsBook = [&known](const QString& p) {
+            const qsizetype dot = p.lastIndexOf(QLatin1Char('.'));
+            return dot > 0 && known.contains(p.mid(dot + 1).toLower());
+        };
         QStringList files;
         for (const QString& p : filesOrFolders) {
+            if (stopped()) break;
+            if (namedAsBook(p)) {
+                files << p;
+                continue;
+            }
             const QFileInfo fi(p);
             if (fi.isDir()) {
                 const QString root = fi.canonicalFilePath() + QLatin1Char('/');
@@ -73,12 +125,12 @@ void Importer::add(const QStringList& filesOrFolders, const QSet<QString>& skip)
                 }
                 if (without.isEmpty()) {
                     QDirIterator it(p, patterns, QDir::Files | QDir::NoSymLinks, QDirIterator::Subdirectories);
-                    while (it.hasNext() && !m_stop) files << it.next();
+                    while (it.hasNext() && !stopped()) files << it.next();
                     continue;
                 }
                 // Folder by folder, never into one left out (tens of thousands of files on a slow disk).
                 QStringList folders{p};
-                while (!folders.isEmpty() && !m_stop) {
+                while (!folders.isEmpty() && !stopped()) {
                     const QDir dir(folders.takeLast());
                     for (const QFileInfo& f : dir.entryInfoList(patterns, QDir::Files | QDir::NoSymLinks)) files << f.filePath();
                     for (const QFileInfo& f : dir.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks)) {
@@ -96,25 +148,26 @@ void Importer::add(const QStringList& filesOrFolders, const QSet<QString>& skip)
         files.sort(Qt::CaseInsensitive);
         int done = 0, bad = 0;
         for (const QString& f : files) {
-            if (m_stop) break;
-            QMetaObject::invokeMethod(this, [this, done, n = int(files.size()), name = QFileInfo(f).fileName()] { emit progress(done, n, name); },
-                                      Qt::QueuedConnection);
+            if (stopped()) break;
+            tell([this, done, n = int(files.size()), name = QFileInfo(f).fileName()] { emit progress(done, n, name); });
             QString error;
             std::shared_ptr<Book> book = FormatRegistry::instance().openDetails(f, &error);
             if (!book) {
                 ++bad;
-                QMetaObject::invokeMethod(this, [this, f, error] { emit failed(f, error); }, Qt::QueuedConnection);
+                tell([this, f, error] { emit failed(f, error); });
             } else {
                 ImportedBook ib{f, book->metadata, thumbnail(*book), fileHash(f)};
-                QMetaObject::invokeMethod(this, [this, ib] { emit bookRead(ib); }, Qt::QueuedConnection);
+                tell([this, ib] { emit bookRead(ib); });
             }
             ++done;
         }
-        QMetaObject::invokeMethod(this, [this, done, bad, n = int(files.size())] {
+        tell([this, done, bad, n = int(files.size()), cancelled] {
             emit progress(n, n, QString());
             --m_running;
+            m_jobs.removeOne(cancelled);
+            m_cancelled = *cancelled;
             emit finished(done - bad, bad);
-        }, Qt::QueuedConnection);
+        });
     });
 }
 

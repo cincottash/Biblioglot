@@ -108,6 +108,7 @@ QSlider::handle:horizontal:disabled { background: @muted; }
 QCheckBox::indicator { width: 16px; height: 16px; border: 1px solid @muted; border-radius: 4px; background: @input; }
 QCheckBox::indicator:hover { border-color: @accent; }
 QCheckBox::indicator:checked { background: @accent; border-color: @accent; image: url(@check); }
+QCheckBox::indicator:indeterminate { background: @accent; border-color: @accent; image: url(@some); }
 QCheckBox::indicator:disabled { border-color: @line; background: transparent; }
 QFrame#Rule { background: @line; border: 0; }
 QFrame#ChoiceCard { background: @pop; border: 2px solid @line; border-radius: 10px; }
@@ -145,6 +146,8 @@ QMenu::indicator { width: 14px; height: 14px; left: 6px; }
         .replace(QLatin1String("@bg"), c(t.bg))
         // A check mark that shows on the accent color.
         .replace(QLatin1String("@check"), t.accentFg.lightnessF() > 0.5f ? QStringLiteral(":/check-light.svg") : QStringLiteral(":/check-dark.svg"))
+        // Some of them are on, not all (Select All, with a few ticked).
+        .replace(QLatin1String("@some"), t.accentFg.lightnessF() > 0.5f ? QStringLiteral(":/some-light.svg") : QStringLiteral(":/some-dark.svg"))
         // A drop-down list's arrow in the text's color, on the box itself: no square of its own (the owner's report,
         // 2026-11-25: the default one looked like a box squeezed into the rounded corner).
         .replace(QLatin1String("@chevron"), t.fg.lightnessF() > 0.5f ? QStringLiteral(":/chevron-light.svg") : QStringLiteral(":/chevron-dark.svg"));

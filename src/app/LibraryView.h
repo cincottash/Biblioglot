@@ -7,6 +7,7 @@
 
 #include "core/services/Library.h"
 
+#include <QPointer>
 #include <QWidget>
 
 #include <functional>
@@ -136,7 +137,13 @@ public:
     void refreshSoon();                              // a cover arrived: refreshed once the arrivals pause
     QString driveLabelShown(int bookId) const;       // what a book's tile says instead of its progress (tests)
     void removeBook(int id);
-    void addToCollection(int collectionId, const QList<int>& bookIds);
+    void addToCollection(int collectionId, const QList<int>& bookIds);        // a folder's books too, by their negated numbers
+    void removeFromCollection(int collectionId, const QList<int>& bookIds);
+    // Add Books From Library… (a collection's menu, Add Books while it shows, an empty collection's page; the owner's
+    // request, 2026-12-29): the books to tick, for tests; it deletes itself. Null when the collection is gone.
+    class PickBooksDialog* pickBooksFor(int collectionId);
+    void cancelAdding();                             // the books being added, or a folder's first look
+    QPushButton* cancelAddingButton() const { return m_cancelAdding; }
     void setFinished(int id, bool finished);
     // Mark as Unread (the book's menu, for a book started or finished): asks first; false when not done.
     bool markUnread(const QList<int>& ids);
@@ -181,7 +188,10 @@ private:
     void updateShow();
     void openFolderItem(int id);
     void showFolderItemMenu(const QPoint& globalPos, const QList<int>& ids, int id);
-    void importFolderItems(const QList<int>& ids, int collection, bool sync);
+    void importFolderItems(const QList<int>& ids);   // to sync them: read into the library first
+    int shownCollection() const;                     // the collection on the screen, 0 for none
+    QString collectionMark(int id) const;            // Collection::made, null when it is gone
+    void updateAdding();                             // the Cancel buttons
     void onFolderScanned(qint64 folder, const core::CatalogScan& r);
     QString scanMessage() const;
     void updateHeading();
@@ -234,6 +244,9 @@ private:
     bool m_allLanguages = false;                     // More Languages
     QString m_folderLanguage;                        // the language chosen in a folder's own section
     int m_importInto = 0;                            // the collection the books being added go to
+    QHash<qint64, int> m_folderInto;                 // a folder looked through for the first time -> the collection for its books
+    QPointer<class PickBooksDialog> m_picking;       // open now, over the books of this collection
+    int m_pickingFor = 0;
     bool m_importSync = false;                       // they are synced from now on
 
     core::Library* m_library;
@@ -263,8 +276,12 @@ private:
     QListView* m_grid;
     QTreeView* m_list;
     QLabel* m_empty;
+    QPushButton* m_emptyAdd = nullptr;               // Add Books From Library, in a collection with none
+    QAction* m_addFromLibrary = nullptr;             // the same in Add Books, while a collection shows
     QLabel* m_message;
+    QPushButton* m_cancelAdding = nullptr;           // beside the message while books are read
     QLabel* m_scanLine = nullptr;                    // "Looking through ...", while a folder is
+    QPushButton* m_cancelScan = nullptr;
     QWidget* m_continueBar;
     QLabel* m_continueText;
     QPushButton* m_continue;

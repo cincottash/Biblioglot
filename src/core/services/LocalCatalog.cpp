@@ -29,6 +29,12 @@ namespace {
 constexpr int kSchemaVersion = 1;
 constexpr int kBatch = 2000;   // items written at a time: the window's own reads and writes wait a few hundredths of a second at most
 
+constexpr const char* kMembers[] = {
+    "CREATE TABLE IF NOT EXISTS collections (id INTEGER PRIMARY KEY, made TEXT NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS members (collection_id INTEGER NOT NULL REFERENCES collections(id) ON DELETE CASCADE, "
+    "item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE, PRIMARY KEY (collection_id, item_id)) WITHOUT ROWID",
+    "CREATE INDEX IF NOT EXISTS members_item ON members(item_id)"};
+
 // A database connection of its own for each thread that uses the file.
 class Connection {
 public:
@@ -211,7 +217,7 @@ LocalCatalog::LocalCatalog(QObject* parent) : QObject(parent), m_lister(listFile
 
 LocalCatalog::~LocalCatalog()
 {
-    m_stop = true;
+    stop();
     m_pool.waitForDone();
     if (m_connection.isEmpty()) return;
     {
@@ -263,6 +269,12 @@ bool LocalCatalog::open(const QString& databaseFile, QString* error)
         q.finish();
         if (!db.commit()) return fail(db.lastError().text());
     }
+    // Beside the items, whatever version made them: an older Biblioglot opening the list again leaves these alone. (They
+    // are the reader's own choices, not found in the folders: a version that makes the items again has to carry them over,
+    // by folder and path.)
+    for (const char* sql : kMembers)
+        if (!q.exec(QString::fromLatin1(sql))) return fail(q.lastError().text());
+    q.finish();
     m_file = databaseFile;
     m_connection = c.release();
     m_open = true;
@@ -309,31 +321,56 @@ qint64 LocalCatalog::addFolder(const QString& path, int only, bool watched)
 void LocalCatalog::removeFolder(qint64 id)
 {
     if (!m_open) return;
-    // A look through this folder that is still running ends by itself: its next items have no folder to belong to.
+    // A look through this folder that is still running ends first: it writes batch after batch, and taking the folder off
+    // the list would wait its turn between them, seconds with a large folder.
+    for (const auto& look : m_looks.values(id)) *look = true;
     QSqlQuery q(QSqlDatabase::database(m_connection));
+    // Its items leave every index: with room for those in memory 78,000 of them take half a second, not five and a half.
+    // The file itself is brought up to date in the background: a busy hard disk takes its time over that.
+    q.exec(QStringLiteral("PRAGMA cache_size=-65536"));
+    q.finish();
+    q.exec(QStringLiteral("PRAGMA wal_autocheckpoint=0"));
+    q.finish();
     q.prepare(QStringLiteral("DELETE FROM folders WHERE id=?"));
     q.addBindValue(id);
     q.exec();
+    q.finish();
+    q.exec(QStringLiteral("PRAGMA cache_size=-2000"));
+    q.finish();
+    q.exec(QStringLiteral("PRAGMA shrink_memory"));
+    q.finish();
+    q.exec(QStringLiteral("PRAGMA wal_autocheckpoint=1000"));
+    m_pool.start([file = m_file] {
+        Connection c(file);
+        if (!c.isOpen()) return;
+        QSqlQuery w(c.db());
+        w.exec(QStringLiteral("PRAGMA wal_checkpoint"));
+    });
 }
 
 void LocalCatalog::scan(qint64 folderId)
 {
     if (!m_open || folderId <= 0) return;
-    if (m_running == 0) m_stop = false;
     ++m_running;
-    m_pool.start([this, folderId] {
-        const CatalogScan r = look(m_file, folderId, m_lister, m_stop, [this, folderId](int found) { emit progress(folderId, found); });
+    const auto stopped = std::make_shared<std::atomic<bool>>(false);
+    m_looks.insert(folderId, stopped);
+    m_pool.start([this, folderId, stopped] {
+        const CatalogScan r = look(m_file, folderId, m_lister, *stopped, [this, folderId](int found) { emit progress(folderId, found); });
         QMetaObject::invokeMethod(
             this,
-            [this, folderId, r] {
+            [this, folderId, r, stopped] {
                 --m_running;
+                m_looks.remove(folderId, stopped);
                 emit scanned(folderId, r);
             },
             Qt::QueuedConnection);
     });
 }
 
-void LocalCatalog::stop() { m_stop = true; }
+void LocalCatalog::stop()
+{
+    for (const auto& look : std::as_const(m_looks)) *look = true;
+}
 
 CatalogScan LocalCatalog::look(const QString& databaseFile, qint64 folderId, const Lister& lister, const std::atomic<bool>& stop,
                                const std::function<void(int)>& progress)
@@ -514,9 +551,9 @@ CatalogScan LocalCatalog::look(const QString& databaseFile, qint64 folderId, con
         return writing;
     });
     if (writing && !stop) {
-        for (auto it = audiobooks.cbegin(); writing && it != audiobooks.cend(); ++it) writing = take(it.value());
+        for (auto it = audiobooks.cbegin(); writing && !stop && it != audiobooks.cend(); ++it) writing = take(it.value());
         for (const Found& n : std::as_const(notes)) {
-            if (!writing) break;
+            if (!writing || stop) break;
             bool beside = audiobooks.contains(QString());
             for (QString f = parentOf(n.file.path); !beside && !f.isEmpty(); f = parentOf(f)) beside = audiobooks.contains(f);
             if (!beside) writing = take(n);
@@ -584,6 +621,23 @@ QList<qint64> LocalCatalog::find(const CatalogQuery& query, const QList<CatalogK
         where << QStringLiteral("folder_id=?");
         values << query.folder;
     }
+    QSqlQuery q(QSqlDatabase::database(m_connection));
+    q.setForwardOnly(true);
+    // A small collection's few books are looked up and sorted; a big one is a look along the index as any other.
+    bool few = false;
+    if (query.collection > 0) {
+        q.prepare(QStringLiteral("SELECT COUNT(*) FROM (SELECT 1 FROM members WHERE collection_id=? LIMIT 3000)"));
+        q.addBindValue(query.collection);
+        few = q.exec() && q.next() && q.value(0).toInt() < 3000;
+        q.finish();
+        where << (few ? QStringLiteral("id IN (SELECT item_id FROM members WHERE collection_id=?)")
+                      : QStringLiteral("EXISTS (SELECT 1 FROM members WHERE collection_id=? AND item_id=items.id)"));
+        values << query.collection;
+    }
+    if (query.notIn > 0) {
+        where << QStringLiteral("NOT EXISTS (SELECT 1 FROM members WHERE collection_id=? AND item_id=items.id)");
+        values << query.notIn;
+    }
     for (const QString& word : folded(query.text).split(QLatin1Char(' '), Qt::SkipEmptyParts)) {
         where << QStringLiteral("instr(search, ?)>0");
         values << word;
@@ -593,17 +647,16 @@ QList<qint64> LocalCatalog::find(const CatalogQuery& query, const QList<CatalogK
                           : query.sort == CatalogQuery::Newest ? QStringLiteral("number%1, modified%1").arg(up)
                                                                : QStringLiteral("title_key%1").arg(down);
     // Always along the index in the order asked for: nothing is sorted, and no item's own row is read.
-    const QString index = query.sort == CatalogQuery::Author   ? QStringLiteral("items_author")
-                          : query.sort == CatalogQuery::Newest ? QStringLiteral("items_newest")
-                                                               : QStringLiteral("items_title");
-    QSqlQuery q(QSqlDatabase::database(m_connection));
-    q.setForwardOnly(true);
+    const QString index = few                                  ? QStringLiteral("NOT INDEXED")
+                          : query.sort == CatalogQuery::Author ? QStringLiteral("INDEXED BY items_author")
+                          : query.sort == CatalogQuery::Newest ? QStringLiteral("INDEXED BY items_newest")
+                                                               : QStringLiteral("INDEXED BY items_title");
     const bool byLanguage = query.sort == CatalogQuery::Language, merging = places && !among.isEmpty() && query.sort != CatalogQuery::Newest;
     const QString keys = byLanguage                            ? QStringLiteral(", language, title_key")
                          : !merging                            ? QString()
                          : query.sort == CatalogQuery::Author ? QStringLiteral(", author_key, title_key")
                                                               : QStringLiteral(", title_key");
-    q.prepare(QStringLiteral("SELECT id%1 FROM items INDEXED BY %2 ").arg(keys, index) +
+    q.prepare(QStringLiteral("SELECT id%1 FROM items %2 ").arg(keys, index) +
               (where.isEmpty() ? QString() : QStringLiteral("WHERE ") + where.join(QStringLiteral(" AND "))) + QStringLiteral(" ORDER BY ") + order);
     for (const QVariant& v : std::as_const(values)) q.addBindValue(v);
     if (!q.exec()) return out;
@@ -712,6 +765,130 @@ int LocalCatalog::count(int kind) const
     return q.exec(QStringLiteral("SELECT COUNT(*) FROM items %1").arg(kind < 0 ? QString() : QStringLiteral("WHERE kind=%1").arg(kind))) && q.next()
                ? q.value(0).toInt()
                : 0;
+}
+
+namespace {
+
+// The collection's own line: made when its first book of a folder comes, what an older collection of that number held gone.
+bool holdCollection(QSqlQuery& q, int collection, const QString& made)
+{
+    q.prepare(QStringLiteral("DELETE FROM collections WHERE id=? AND made<>?"));
+    q.addBindValue(collection);
+    q.addBindValue(made);
+    if (!q.exec()) return false;
+    q.prepare(QStringLiteral("INSERT OR IGNORE INTO collections (id, made) VALUES (?,?)"));
+    q.addBindValue(collection);
+    q.addBindValue(made.isNull() ? QStringLiteral("") : made);
+    return q.exec();
+}
+
+}  // namespace
+
+int LocalCatalog::addToCollection(int collection, const QString& made, const QList<qint64>& items)
+{
+    if (!m_open || collection <= 0 || items.isEmpty()) return 0;
+    QSqlDatabase db = QSqlDatabase::database(m_connection);
+    db.transaction();
+    int added = 0;
+    bool ok;
+    {
+        QSqlQuery q(db);
+        ok = holdCollection(q, collection, made);
+        // Only what is still listed: a book gone since the list was drawn is left out, not an error.
+        q.prepare(QStringLiteral("INSERT OR IGNORE INTO members (collection_id, item_id) SELECT ?, id FROM items WHERE id=?"));
+        for (const qint64 id : items) {
+            if (!ok) break;
+            q.bindValue(0, collection);
+            q.bindValue(1, id);
+            ok = q.exec();
+            if (ok) added += qMax(0, q.numRowsAffected());
+        }
+    }
+    if (!ok || !db.commit()) {
+        db.rollback();
+        return 0;
+    }
+    return added;
+}
+
+int LocalCatalog::addFolderToCollection(int collection, const QString& made, qint64 folder)
+{
+    if (!m_open || collection <= 0 || folder <= 0) return 0;
+    QSqlDatabase db = QSqlDatabase::database(m_connection);
+    db.transaction();
+    int added = 0;
+    bool ok;
+    {
+        QSqlQuery q(db);
+        ok = holdCollection(q, collection, made);
+        q.prepare(QStringLiteral("INSERT OR IGNORE INTO members (collection_id, item_id) SELECT ?, id FROM items WHERE folder_id=? AND kind=0"));
+        q.addBindValue(collection);
+        q.addBindValue(folder);
+        ok = ok && q.exec();
+        if (ok) added = qMax(0, q.numRowsAffected());
+    }
+    if (!ok || !db.commit()) {
+        db.rollback();
+        return 0;
+    }
+    return added;
+}
+
+void LocalCatalog::removeFromCollection(int collection, const QList<qint64>& items)
+{
+    if (!m_open || items.isEmpty()) return;
+    QSqlDatabase db = QSqlDatabase::database(m_connection);
+    db.transaction();
+    {
+        QSqlQuery q(db);
+        q.prepare(QStringLiteral("DELETE FROM members WHERE collection_id=? AND item_id=?"));
+        for (const qint64 id : items) {
+            q.bindValue(0, collection);
+            q.bindValue(1, id);
+            q.exec();
+        }
+    }
+    db.commit();
+}
+
+QHash<int, int> LocalCatalog::collectionCounts() const
+{
+    QHash<int, int> out;
+    if (!m_open) return out;
+    QSqlQuery q(QSqlDatabase::database(m_connection));
+    if (q.exec(QStringLiteral("SELECT collection_id, COUNT(*) FROM members GROUP BY collection_id")))
+        while (q.next()) out.insert(q.value(0).toInt(), q.value(1).toInt());
+    return out;
+}
+
+void LocalCatalog::keepCollections(const QHash<int, QString>& made)
+{
+    if (!m_open) return;
+    QSqlQuery q(QSqlDatabase::database(m_connection));
+    QStringList gone;
+    if (q.exec(QStringLiteral("SELECT id, made FROM collections")))
+        while (q.next())
+            if (const auto it = made.constFind(q.value(0).toInt()); it == made.constEnd() || *it != q.value(1).toString()) gone << q.value(0).toString();
+    q.finish();
+    if (!gone.isEmpty()) q.exec(QStringLiteral("DELETE FROM collections WHERE id IN (%1)").arg(gone.join(QLatin1Char(','))));
+}
+
+QList<QPair<int, qint64>> LocalCatalog::takeFromCollections(const QList<qint64>& items)
+{
+    QList<QPair<int, qint64>> out;
+    if (!m_open || items.isEmpty()) return out;
+    QSqlQuery q(QSqlDatabase::database(m_connection));
+    for (qsizetype from = 0; from < items.size(); from += 500) {
+        QStringList part;
+        for (const qint64 id : items.mid(from, 500)) part << QString::number(id);
+        const QString in = part.join(QLatin1Char(','));
+        const qsizetype before = out.size();
+        if (q.exec(QStringLiteral("SELECT collection_id, item_id FROM members WHERE item_id IN (%1)").arg(in)))
+            while (q.next()) out << qMakePair(q.value(0).toInt(), q.value(1).toLongLong());
+        q.finish();
+        if (out.size() > before) q.exec(QStringLiteral("DELETE FROM members WHERE item_id IN (%1)").arg(in));
+    }
+    return out;
 }
 
 LocalCatalog::Contents LocalCatalog::contents(const QString& folder, const std::atomic<bool>& stop, const std::function<void(const Contents&)>& soFar)
