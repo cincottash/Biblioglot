@@ -352,7 +352,9 @@ TextLines layoutText(const Block& b, float width, const LayoutParams& p)
     const float left = blockLeft(b, width);
     const float contentW = qMax(40.f, width - left - blockRight(b, width));
     out.left = left;
-    const float spacing = qMax(p.lineSpacing, b.lineHeight);
+    // The reader's line spacing, whatever the book asks for: with the larger of the two, choosing a smaller one did nothing
+    // in a book that sets its own (the owner's report, 2026-12-28: "the line spacing doesn't seem to do anything").
+    const float spacing = p.lineSpacing;
     float y = 0;
     bool first = true;
     tl.beginLayout();

@@ -132,7 +132,7 @@ void spanHeight(const LineRef& r, int start, int end, qreal* top, qreal* height)
         descent = qMax(descent, run.rawFont().descent());
     }
     if (ascent <= 0) return;
-    const float spacing = qMax(r.lines->params.lineSpacing, r.block->lineHeight);
+    const float spacing = r.lines->params.lineSpacing;
     const qreal normal = std::ceil(qMax<qreal>(ascent + descent, r.block->fontPx * spacing));
     if (normal >= r.slotHeight) return;   // the line is no taller than these words need: its whole slot
     const qreal baseline = r.off.y() + line.y() + line.ascent();

@@ -61,7 +61,6 @@ struct Block {
     QString marker;                           // list marker, drawn left of the first line
     css::Align align = css::Align::Start;
     float indent = 0;                          // first line, px (negative = hanging)
-    float lineHeight = 0;                      // the book's multiplier (0 = normal)
     QFont font;                                // the paragraph's base font
     QString lang;                              // the text's language ("es"), for hyphenation
     bool hyphenate = true;                     // false where the book says hyphens: none/manual

@@ -76,6 +76,17 @@ ApplicationWindow {
         anchors.bottomMargin: win.app.safeBottom + (audioBar.visible ? audioBar.height : 0)
         anchors.leftMargin: win.app.safeLeft
         anchors.rightMargin: win.app.safeRight
+        // A screen slides in in 0.17 s (Qt's own 0.4 s felt slow: taps don't count until it is there).
+        component Slide: Transition {
+            id: slide
+            property real from
+            property real to
+            XAnimator { from: slide.from; to: slide.to; duration: 170; easing.type: Easing.OutCubic }
+        }
+        pushEnter: Slide { from: stack.width; to: 0 }
+        pushExit: Slide { from: 0; to: -stack.width }
+        popEnter: Slide { from: -stack.width; to: 0 }
+        popExit: Slide { from: 0; to: stack.width }
         initialItem: LibraryPage {
             app: win.app
             theme: appTheme

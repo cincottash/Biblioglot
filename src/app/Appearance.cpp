@@ -45,7 +45,7 @@ void Appearance::clamp()
 {
     textSizePct = qBound(60, textSizePct, 300);
     lineSpacingPct = qBound(100, lineSpacingPct, 250);
-    marginPx = qBound(8, marginPx, 240);
+    marginPx = qBound(0, marginPx, 240);
     pageWidthEm = qBound(16, pageWidthEm, 80);
     if (columns != QLatin1String("one") && columns != QLatin1String("two")) columns = QStringLiteral("auto");
 }

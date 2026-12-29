@@ -265,17 +265,23 @@ QList<int> BookListModel::allInOrder() const
 
 MobileApp::MobileApp(const QString& dataFolder, QObject* parent) : QObject(parent), m_folder(dataFolder)
 {
-    // A flashcard's word read aloud by itself as its side shows (readCardAloud).
-    connect(this, &MobileApp::practiceChanged, this, &MobileApp::readCardAloud);
     // The Word List changed: Add Missing Highlights' line read again (counted again only now and then).
     connect(this, &MobileApp::wordsChanged, this, &MobileApp::missingHighlightsChanged);
     QDir().mkpath(m_folder);
+    // A flashcard's word read aloud by itself as its side shows (readCardAloud).
+    connect(this, &MobileApp::practiceChanged, this, &MobileApp::readCardAloud);
+    m_settingsTimer.setSingleShot(true);
+    m_settingsTimer.setInterval(500);
+    connect(&m_settingsTimer, &QTimer::timeout, this, &MobileApp::saveSettingsNow);
     // Phone-sized defaults; a saved settings file replaces them.
     m_settings.look.textSizePct = 90;
-    m_settings.look.marginPx = 20;
+    m_settings.look.marginPx = 10;
     m_settings.look.lineSpacingPct = 150;
     m_settings.theme = QStringLiteral("paper");
     m_settings.load(QDir(m_folder).filePath(QStringLiteral("settings.json")));
+    // The margins were 20 at first, too wide on a phone (the owner's report, 2026-12-28): a saved 20 is that default.
+    if (!m_settings.narrowMargins && m_settings.look.marginPx == 20) m_settings.look.marginPx = 10;
+    m_settings.narrowMargins = true;
     if (!s_alongsideReady) m_settings.showBilingual = false;   // a work in progress for now: never left on from before
     // The first touch app had three themes of its own; "night" is Midnight now.
     if (m_settings.theme == QLatin1String("night")) m_settings.theme = QStringLiteral("midnight");
@@ -445,18 +451,18 @@ MobileApp::MobileApp(const QString& dataFolder, QObject* parent) : QObject(paren
             m_words->forgetHighlightForms();   // forms read before the dictionaries were open
             m_missingCount = -1;
             int changed = m_words->mergeSameWords();
-            // Words with no meaning yet that the dictionary knows now ("se enfurece": enfurecer), as on the desktop.
-            QPointer<core::TranslationService> t(m_translator);
-            changed += m_words->fillMissingMeanings([t](const QString& text, const QString& language) {
-                return t ? t->offlineMeaning(text, language) : core::TranslationResult();
-            });
             // Once: Looked Up at least as many times as each word is highlighted, as on the desktop (the counts
             // before kept in the data folder).
             changed += qMax(0, m_words->lookupsFromHighlights(QDir(m_folder).filePath(
                                    QStringLiteral("word-list-lookups-before-%1.tsv").arg(QDate::currentDate().toString(Qt::ISODate)))));
             // Once: the places of the words saved before every place was kept, as on the desktop.
             changed += qMax(0, m_words->fillPlacesOnce());
-            if (changed > 0) emit wordsChanged();
+            if (changed > 0) announce(&MobileApp::wordsChanged);
+            // Words with no meaning yet that the dictionary knows now ("se enfurece": enfurecer), as on the desktop.
+            QPointer<core::TranslationService> t(m_translator);
+            m_words->fillMissingMeaningsSlowly(this, [t](const QString& text, const QString& language) {
+                return t ? t->offlineMeaning(text, language) : core::TranslationResult();
+            }, [this](int filled) { if (filled > 0) announce(&MobileApp::wordsChanged); });
         });
     }
     m_translator->setCache(m_library.get());
@@ -473,12 +479,12 @@ MobileApp::MobileApp(const QString& dataFolder, QObject* parent) : QObject(paren
 #endif
     connect(m_offlineTranslator, &core::OfflineTranslator::modelProgress, this, [this](const QString&, qint64 got, qint64 total) {
         m_modelProgress = total > 0 ? double(got) / double(total) : 0;
-        emit downloadChanged();
+        announce(&MobileApp::downloadChanged);
     });
     connect(m_offlineTranslator, &core::OfflineTranslator::modelFinished, this, [this](const QString&, const QString& error) {
         setMessage(error.isEmpty() ? tr("The offline translator is ready.") : error);
-        emit downloadChanged();
-        emit optionsChanged();   // Translate's engines are listed again
+        announce(&MobileApp::downloadChanged);
+        announce(&MobileApp::optionsChanged);   // Translate's engines are listed again
     });
     // Speak (the owner's request, 2026-12-28): Gemini listens, the phone's own voice answers, quiet while the
     // microphone listens.
@@ -528,7 +534,7 @@ MobileApp::MobileApp(const QString& dataFolder, QObject* parent) : QObject(paren
     m_account = m_androidAccount;
     connect(m_androidAccount, &AndroidSignIn::signInFinished, this, [this](bool ok, const QString& error) {
         m_syncProblem = ok ? QString() : error;
-        emit syncChanged();
+        announce(&MobileApp::syncChanged);
         if (ok) syncNow();
     });
     const QString platform = QStringLiteral("android");
@@ -538,7 +544,7 @@ MobileApp::MobileApp(const QString& dataFolder, QObject* parent) : QObject(paren
     m_account = m_desktopAccount;
     connect(m_desktopAccount, &core::google::DesktopSignIn::signInFinished, this, [this](bool ok, const QString& error) {
         m_syncProblem = ok ? QString() : error;
-        emit syncChanged();
+        announce(&MobileApp::syncChanged);
         if (ok) syncNow();
     });
     const QString platform = QStringLiteral("phone-test");
@@ -552,9 +558,10 @@ MobileApp::MobileApp(const QString& dataFolder, QObject* parent) : QObject(paren
     m_drive = new core::google::DriveAppFolder(m_net, m_account, this);
     m_sync = new core::SyncController(m_library.get(), m_drive, this);
     m_sync->engine().setDevice(name, platform);
-    connect(m_account, &core::google::AccessTokens::signedInChanged, this, &MobileApp::syncChanged);
-    connect(m_sync, &core::SyncController::runningChanged, this, &MobileApp::syncChanged);
+    connect(m_account, &core::google::AccessTokens::signedInChanged, this, [this] { announce(&MobileApp::syncChanged); });
+    connect(m_sync, &core::SyncController::runningChanged, this, [this] { announce(&MobileApp::syncChanged); });
     connect(m_sync, &core::SyncController::finished, this, &MobileApp::onSynced);
+    m_sync->setRetries(core::SyncController::usualRetries());
     m_syncTimer = new QTimer(this);
     m_syncTimer->setInterval(5 * 60 * 1000);
     connect(m_syncTimer, &QTimer::timeout, this, &MobileApp::syncIfAutomatic);
@@ -594,7 +601,7 @@ MobileApp::MobileApp(const QString& dataFolder, QObject* parent) : QObject(paren
         if (const int id = m_bookFiles->downloadingBook())
             m_model->setDriveLabel(id, fraction >= 0 ? tr("Downloading… %1").arg(QString::number(int(fraction * 100)) + QStringLiteral(" %"))
                                                      : tr("Downloading…"));
-        emit syncChanged();
+        announce(&MobileApp::syncChanged);
     });
     auto* covers = new QTimer(this);
     covers->setSingleShot(true);
@@ -626,7 +633,9 @@ QString MobileApp::driveLabel(const core::LibraryBook& b) const
     return tr("On Another Device");
 }
 
-QVariantMap MobileApp::syncInfo() const
+QVariantMap MobileApp::syncInfo() const { return once(m_syncInfoOnce, [this] { return syncInfoNow(); }); }
+
+QVariantMap MobileApp::syncInfoNow() const
 {
     QVariantMap m;
 #ifdef Q_OS_ANDROID
@@ -696,7 +705,7 @@ void MobileApp::signInGoogle()
 #else
     m_desktopAccount->signIn(m_openBrowser);
 #endif
-    emit syncChanged();
+    announce(&MobileApp::syncChanged);
 }
 
 void MobileApp::signOutGoogle()
@@ -712,7 +721,7 @@ void MobileApp::signOutGoogle()
     m_settings.syncAccountEmail.clear();
     saveSettings();
     dismissSyncedPlace();
-    emit syncChanged();
+    announce(&MobileApp::syncChanged);
 }
 
 void MobileApp::syncNow()
@@ -726,7 +735,7 @@ void MobileApp::syncNow()
             self->m_settings.syncAccountName = name;
             self->m_settings.syncAccountEmail = email;
             self->saveSettings();
-            emit self->syncChanged();
+            self->announce(&MobileApp::syncChanged);
         });
     }
     savePosition();   // this phone's place goes with it
@@ -886,17 +895,17 @@ void MobileApp::notesCameBack()
     // Highlights restored, kept or deleted: the open book and the library show it, and the other devices get it.
     refreshLibrary();
     if (m_bookId) emit annotationsChanged();
-    emit syncChanged();
+    announce(&MobileApp::syncChanged);
     syncIfAutomatic();
 }
 
 void MobileApp::onSynced(const core::sync::MergeResult& r)
 {
-    emit syncChanged();
+    announce(&MobileApp::syncChanged);
     if (!r.changed() && !r.settingsChanged) return;
     if (m_words) m_words->mergeSameWords();   // another device's words read another way than here: one word
     refreshLibrary();
-    emit wordsChanged();
+    announce(&MobileApp::wordsChanged);
     if (!m_bookId || !r.booksChanged.contains(m_library->contentHash(m_bookId))) return;
     emit annotationsChanged();
     // A place further on, read on another device since this phone read: offered, not jumped to.
@@ -952,7 +961,7 @@ void MobileApp::dismissSyncedPlace()
 MobileApp::~MobileApp()
 {
     savePosition();
-    saveSettings();
+    saveSettingsNow();
     delete m_audio;   // keeps its place in the library, which goes before the children do
     m_audio = nullptr;
 }
@@ -1100,7 +1109,7 @@ void MobileApp::locateBook(int bookId, const QUrl& url)
 void MobileApp::refreshLibrary()
 {
     m_model->refresh();
-    emit libraryChanged();
+    announce(&MobileApp::libraryChanged);
 }
 
 QString MobileApp::libraryFilter() const { return m_model->filter(); }
@@ -1110,14 +1119,14 @@ void MobileApp::setLibraryFilter(const QString& key)
 {
     if (key == m_model->filter()) return;
     m_model->setView(key, m_model->search(), m_settings.librarySort);
-    emit libraryChanged();
+    announce(&MobileApp::libraryChanged);
 }
 
 void MobileApp::setLibrarySearch(const QString& text)
 {
     if (text == m_model->search()) return;
     m_model->setView(m_model->filter(), text, m_settings.librarySort);
-    emit libraryChanged();
+    announce(&MobileApp::libraryChanged);
 }
 
 void MobileApp::setLibrarySort(const QString& key)
@@ -1134,7 +1143,7 @@ void MobileApp::setLibrarySort(const QString& key)
     saveSettings();
     m_model->setReversed(false);
     m_model->setView(m_model->filter(), m_model->search(), key);
-    emit libraryChanged();
+    announce(&MobileApp::libraryChanged);
 }
 
 void MobileApp::moveBook(int id, int anchor, bool after)
@@ -1144,7 +1153,7 @@ void MobileApp::moveBook(int id, int anchor, bool after)
     m_model->setCustomRanks(m_settings.customRanks());
     if (m_settings.librarySort != QLatin1String("custom")) setLibrarySort(QStringLiteral("custom"));   // saves
     else saveSettings();
-    emit libraryChanged();
+    announce(&MobileApp::libraryChanged);
 }
 
 void MobileApp::resetLibraryOrder()
@@ -1153,7 +1162,7 @@ void MobileApp::resetLibraryOrder()
     m_model->setCustomRanks({});
     if (m_settings.librarySort == QLatin1String("custom")) setLibrarySort(QStringLiteral("recent"));   // saves
     else saveSettings();
-    emit libraryChanged();
+    announce(&MobileApp::libraryChanged);
 }
 
 int MobileApp::lastShownBook() const
@@ -1168,7 +1177,7 @@ void MobileApp::setLibrarySortReversed(bool on)
     m_settings.librarySortReversed = on;
     saveSettings();
     m_model->setReversed(on);
-    emit libraryChanged();
+    announce(&MobileApp::libraryChanged);
 }
 
 void MobileApp::setLibraryList(bool on)
@@ -1176,7 +1185,7 @@ void MobileApp::setLibraryList(bool on)
     if (on == m_settings.libraryList) return;
     m_settings.libraryList = on;
     saveSettings();
-    emit libraryChanged();
+    announce(&MobileApp::libraryChanged);
 }
 
 QVariantList MobileApp::librarySorts() const
@@ -1225,7 +1234,9 @@ QVariantList MobileApp::libraryFilters() const
     return out;
 }
 
-QVariantMap MobileApp::continueReading() const
+QVariantMap MobileApp::continueReading() const { return once(m_continueReadingOnce, [this] { return continueReadingNow(); }); }
+
+QVariantMap MobileApp::continueReadingNow() const
 {
     // The book read last that isn't finished and is still there (as the desktop's Continue Reading).
     if (!m_library) return {};
@@ -1372,13 +1383,13 @@ void MobileApp::setReaderLanguage(const QString& code)
     m_audio->retranslate();
     emit languageChanged();
     emit translationChanged();
-    emit downloadChanged();
-    emit optionsChanged();
-    emit libraryChanged();
+    announce(&MobileApp::downloadChanged);
+    announce(&MobileApp::optionsChanged);
+    announce(&MobileApp::libraryChanged);
     emit lookChanged();
     emit alongsideChanged();
-    emit wordsChanged();
-    emit practiceChanged();
+    announce(&MobileApp::wordsChanged);
+    announce(&MobileApp::practiceChanged);
     if (m_settings.showBilingual) refreshAlongside();
 }
 
@@ -1737,7 +1748,7 @@ void MobileApp::importHighlights(const QVariantMap& choices)
     emit highlightImportChanged();
     emit annotationsChanged();
     if (r.words || r.missingWords) {
-        emit wordsChanged();
+        announce(&MobileApp::wordsChanged);
         refreshPractice();
     }
 }
@@ -1928,7 +1939,7 @@ void MobileApp::onOpened()
     emit locationChanged();
     emit annotationsChanged();
     emit contentsChanged();
-    emit optionsChanged();   // Keep This Book Offline is the open book's
+    announce(&MobileApp::optionsChanged);   // Keep This Book Offline is the open book's
     emit lookChanged();      // the book's and its language's own text settings
     emit bookOpened();
     m_syncedOffered.clear();   // a newly opened book: its places may be offered again
@@ -1963,7 +1974,7 @@ void MobileApp::closeBook()
     emit searchChanged();
     emit annotationsChanged();
     emit contentsChanged();
-    emit optionsChanged();
+    announce(&MobileApp::optionsChanged);
     emit lookChanged();
     refreshLibrary();
     emit readingChanged();
@@ -2082,9 +2093,11 @@ void MobileApp::flushReading()
 void MobileApp::setAppActive(bool active)
 {
     if (active) setFontScale(android_system::fontScale());   // changed in Android's settings meanwhile
+    const qint64 awayFor = active && m_awaySince ? QDateTime::currentMSecsSinceEpoch() - m_awaySince : 0;
     m_speak->setAway(!active);   // the microphone doesn't go on listening, nor Speak go on talking, behind another app
     // The phone shows another app, or its screen goes off: the time so far counts, then nothing until it is back.
     if (!active) {
+        if (m_settingsTimer.isActive()) saveSettingsNow();
         creditReading(false, 0);
         flushReading();
         m_readingMark = 0;
@@ -2109,7 +2122,10 @@ void MobileApp::setAppActive(bool active)
     }
     // Sync: what was read elsewhere arrives when the app comes back; what was read here leaves when it goes. A sync
     // hanging on a dead line doesn't hold that one back: given up now, it runs again on new connections.
-    if (m_sync && m_settings.syncAuto) m_sync->hurry(20000);
+    if (m_sync && m_settings.syncAuto) {
+        if (awayFor >= 20000) m_sync->cameBack();
+        else m_sync->hurry(20000);
+    }
     syncIfAutomatic();
 }
 
@@ -2497,7 +2513,7 @@ void MobileApp::addTranslationToWordList()
         haptic(QStringLiteral("confirm"));
         m_translation[QStringLiteral("added")] = true;
         emit typedTranslationChanged();
-        emit wordsChanged();
+        announce(&MobileApp::wordsChanged);
         defineInContext(id);
     }
 }
@@ -2530,6 +2546,7 @@ QVariantMap MobileApp::speakPractice() const
             {QStringLiteral("title"), s.checkTitle()},
             {QStringLiteral("clear"), s.check() ? s.check()->clearWords() : 0},
             {QStringLiteral("notes"), s.checkNotes()},
+            {QStringLiteral("tipsComing"), s.check() && s.check()->tipsComing},
             {QStringLiteral("canHearMe"), s.canHearMe()},
             {QStringLiteral("playing"), s.isPlaying()},
             {QStringLiteral("turns"), turns}};
@@ -2675,17 +2692,17 @@ void MobileApp::onTranslated(int id, const core::TranslationResult& r, const QSt
         if (m_loggedWord > 0) {
             // Another engine's answer to the same lookup: the same entry gets it (an engine may name another dictionary
             // form, which made a second entry), and the lookup isn't counted again.
-            if (m_settings.practiceLookups && m_words && m_words->fillMeaning(m_loggedWord, r, false)) emit wordsChanged();
+            if (m_settings.practiceLookups && m_words && m_words->fillMeaning(m_loggedWord, r, false)) announce(&MobileApp::wordsChanged);
         } else if (m_words && m_bookId && m_settings.practiceLookups) {
             const int id = m_loggedWord = m_words->record(r, lookedUpAt());
-            emit wordsChanged();
+            announce(&MobileApp::wordsChanged);
             defineInContext(id);
         } else if (m_words && m_bookId && !explaining && !r.translation.isEmpty()) {
             // Not added to the Word List, but counted when the word is there (Looked Up), as on the desktop (the
             // owner's report, 2026-12-07), with its place.
             if (const int id = m_words->countLookup(r, languageCode(), QDateTime::currentDateTimeUtc(), lookedUpAt())) {
                 m_loggedWord = id;
-                emit wordsChanged();
+                announce(&MobileApp::wordsChanged);
                 defineInContext(id);
             }
         }
@@ -2794,7 +2811,7 @@ void MobileApp::startOverWord(int id)
     // Start Over (as on the desktop): the word's cards become new again.
     if (!m_words || id <= 0) return;
     m_words->resetCards(id);
-    emit wordsChanged();
+    announce(&MobileApp::wordsChanged);
     refreshPractice();
 }
 
@@ -2820,7 +2837,7 @@ bool MobileApp::chooseWordMeaning(int id, const QString& meaning)
     // One of the word's other meanings shown instead (the Word List's "+N ▾", as on the desktop).
     if (!m_words || !m_words->chooseMeaning(id, meaning)) return false;
     haptic(QStringLiteral("confirm"));
-    emit wordsChanged();
+    announce(&MobileApp::wordsChanged);
     refreshPractice();
     return true;
 }
@@ -2960,7 +2977,7 @@ void MobileApp::removeWord(int id)
     if (!m_words) return;
     m_words->remove(id);
     haptic(QStringLiteral("reject"));
-    emit wordsChanged();
+    announce(&MobileApp::wordsChanged);
     refreshPractice();
 }
 
@@ -2972,14 +2989,14 @@ void MobileApp::setWordStarred(int id, bool on)
     w.starred = on;
     m_words->update(w);
     haptic(QString::fromLatin1(on ? "confirm" : "light"));
-    emit wordsChanged();
+    announce(&MobileApp::wordsChanged);
 }
 
 void MobileApp::setWordMeaning(int id, const QString& meaning)
 {
     // Typed: shown from now on, the one before kept among the others (WordLog::setMeaning).
     if (!m_words || !m_words->setMeaning(id, meaning)) return;
-    emit wordsChanged();
+    announce(&MobileApp::wordsChanged);
     refreshPractice();
 }
 
@@ -3057,7 +3074,7 @@ bool MobileApp::chooseMeaningFrom(int id, const QString& meaning, const QString&
             }
     if (!m_words || !m_words->setMeaning(id, meaning, more)) return false;
     haptic(QStringLiteral("confirm"));
-    emit wordsChanged();
+    announce(&MobileApp::wordsChanged);
     refreshPractice();
     return true;
 }
@@ -3073,12 +3090,12 @@ void MobileApp::ensureContextPass()
     connect(m_context, &core::ContextMeanings::progress, this, [this] {
         m_contextNote.clear();
         emit contextPassChanged();
-        if (!m_context->isTrial()) emit wordsChanged();
+        if (!m_context->isTrial()) announce(&MobileApp::wordsChanged);
     });
     connect(m_context, &core::ContextMeanings::finished, this, [this] {
         m_contextLeft = -1;   // counted again when asked
         emit contextPassChanged();
-        emit wordsChanged();
+        announce(&MobileApp::wordsChanged);
         refreshPractice();
     });
 }
@@ -3145,7 +3162,7 @@ int MobileApp::removeUnusedMeanings()
                                           QDir(m_folder).filePath(QStringLiteral("library-before-cleanup-%1.sqlite").arg(stamp)));
     m_unused.clear();
     if (n > 0) {
-        emit wordsChanged();
+        announce(&MobileApp::wordsChanged);
         refreshPractice();
     }
     m_contextNote = n < 0   ? tr("Couldn't copy the library first, so nothing was changed.")
@@ -3164,7 +3181,7 @@ int MobileApp::undoContextRun()
     const int n = m_context->undo(file);
     QFile::rename(file, file + QStringLiteral(".undone"));
     m_contextLeft = -1;
-    emit wordsChanged();
+    announce(&MobileApp::wordsChanged);
     refreshPractice();
     m_contextNote = n == 1 ? tr("1 word put back as it was.") : tr("%1 words put back as they were.").arg(n);
     emit contextPassChanged();
@@ -3213,7 +3230,7 @@ void MobileApp::findMissingMeanings()
             m_foundText = left == 0 ? tr("Found a meaning for every word (%1).").arg(QLocale().toString(m_finder->filled()))
                                     : tr("Found %1 of %2 meanings. For the others: tap the word, then Change Meaning….")
                                           .arg(QLocale().toString(m_finder->filled()), QLocale().toString(m_finder->done()));
-            emit wordsChanged();
+            announce(&MobileApp::wordsChanged);
             refreshPractice();
         });
     }
@@ -3322,7 +3339,7 @@ int MobileApp::addMissingHighlights(const QVariantList& indexes)
     m_highlightsText = n == 1 ? tr("Added 1 word from highlights.") : tr("Added %1 words from highlights.").arg(QLocale().toString(n));
     m_missingCount = -1;
     emit missingHighlightsChanged();
-    emit wordsChanged();
+    announce(&MobileApp::wordsChanged);
     refreshPractice();
     return n;
 }
@@ -3336,7 +3353,7 @@ int MobileApp::undoAddedHighlights()
                               : tr("Took away %1 words added from highlights.").arg(QLocale().toString(n));
     m_missingCount = -1;
     emit missingHighlightsChanged();
-    emit wordsChanged();
+    announce(&MobileApp::wordsChanged);
     refreshPractice();
     return n;
 }
@@ -3383,7 +3400,9 @@ core::WordLog::Filter MobileApp::practiceFilterNow() const
     return f;
 }
 
-QVariantMap MobileApp::practice() const
+QVariantMap MobileApp::practice() const { return once(m_practiceOnce, [this] { return practiceNow(); }); }
+
+QVariantMap MobileApp::practiceNow() const
 {
     QVariantMap m;
     if (!m_words) return m;
@@ -3457,7 +3476,7 @@ QVariantMap MobileApp::practice() const
     return m;
 }
 
-void MobileApp::refreshPractice() { emit practiceChanged(); }
+void MobileApp::refreshPractice() { announce(&MobileApp::practiceChanged); }
 
 void MobileApp::readCardAloud()
 {
@@ -3482,7 +3501,7 @@ void MobileApp::setPracticeOrder(const QString& order)
     if (order == m_settings.practiceOrder || !core::WordLog::orders().contains(order)) return;
     m_settings.practiceOrder = order;
     saveSettings();
-    emit practiceChanged();
+    announce(&MobileApp::practiceChanged);
 }
 
 bool MobileApp::restartPractice(bool starredOnly)
@@ -3513,13 +3532,13 @@ bool MobileApp::startPractice(bool starredOnly)
     // A deck (or the words chosen) of one word isn't practised (the owner's rule, 2026-12-15, as on the desktop).
     if (f.onlyWords && f.words.size() < 2) {
         m_practiceSummary = tr("A deck needs two or more words to practice.");
-        emit practiceChanged();
+        announce(&MobileApp::practiceChanged);
         return false;
     }
     if (starredOnly) f.starredOnly = true;
     const bool ok = m_session->start(f, m_settings.practiceOrder, QDateTime::currentDateTimeUtc());
     if (!ok) m_practiceSummary = tr("Nothing to practice now. Highlight words while reading, then come back.");
-    emit practiceChanged();
+    announce(&MobileApp::practiceChanged);
     return ok;
 }
 
@@ -3527,7 +3546,7 @@ void MobileApp::revealCard()
 {
     if (!m_session || !m_session->isActive()) return;
     m_revealed = true;
-    emit practiceChanged();
+    announce(&MobileApp::practiceChanged);
 }
 
 void MobileApp::checkTyped(const QString& typed)
@@ -3549,7 +3568,7 @@ void MobileApp::checkTyped(const QString& typed)
         break;
     }
     m_revealed = true;
-    emit practiceChanged();
+    announce(&MobileApp::practiceChanged);
 }
 
 QVariantList MobileApp::wordBooks() const
@@ -3594,14 +3613,14 @@ static QList<int> idsFrom(const QVariantList& ids)
 int MobileApp::createDeck(const QString& name)
 {
     const int id = m_words ? m_words->createDeck(name) : 0;
-    if (id) emit wordsChanged();   // the book choices list it
+    if (id) announce(&MobileApp::wordsChanged);   // the book choices list it
     return id;
 }
 
 bool MobileApp::renameDeck(int deckId, const QString& name)
 {
     if (!m_words || !m_words->renameDeck(deckId, name)) return false;
-    emit wordsChanged();
+    announce(&MobileApp::wordsChanged);
     return true;
 }
 
@@ -3612,9 +3631,9 @@ void MobileApp::deleteDeck(int deckId)
     // Shown or chosen: All Books again.
     if (m_wordBook == kDeckBase - deckId) m_wordBook = 0;
     if (m_practiceBook == kDeckBase - deckId) m_practiceBook = 0;
-    emit optionsChanged();
-    emit wordsChanged();
-    emit practiceChanged();
+    announce(&MobileApp::optionsChanged);
+    announce(&MobileApp::wordsChanged);
+    announce(&MobileApp::practiceChanged);
 }
 
 int MobileApp::addToDeck(int deckId, const QVariantList& wordIds)
@@ -3622,8 +3641,8 @@ int MobileApp::addToDeck(int deckId, const QVariantList& wordIds)
     if (!m_words) return 0;
     const int added = m_words->addToDeck(deckId, idsFrom(wordIds));
     haptic(QStringLiteral("confirm"));
-    emit wordsChanged();
-    emit practiceChanged();
+    announce(&MobileApp::wordsChanged);
+    announce(&MobileApp::practiceChanged);
     return added;
 }
 
@@ -3631,8 +3650,8 @@ void MobileApp::removeFromDeck(int deckId, const QVariantList& wordIds)
 {
     if (!m_words) return;
     m_words->removeFromDeck(deckId, idsFrom(wordIds));
-    emit wordsChanged();
-    emit practiceChanged();
+    announce(&MobileApp::wordsChanged);
+    announce(&MobileApp::practiceChanged);
 }
 
 bool MobileApp::practiceWords(const QVariantList& wordIds)
@@ -3643,8 +3662,8 @@ bool MobileApp::practiceWords(const QVariantList& wordIds)
     if (ids.size() < 2) return false;
     m_chosenWords = ids;
     m_practiceBook = kChosenWords;
-    emit optionsChanged();
-    emit wordsChanged();
+    announce(&MobileApp::optionsChanged);
+    announce(&MobileApp::wordsChanged);
     return startPractice();
 }
 
@@ -3655,9 +3674,9 @@ int MobileApp::saveChosenAsDeck(const QString& name)
     if (!id) return 0;
     m_words->addToDeck(id, m_chosenWords);
     m_practiceBook = kDeckBase - id;
-    emit optionsChanged();
-    emit wordsChanged();
-    emit practiceChanged();
+    announce(&MobileApp::optionsChanged);
+    announce(&MobileApp::wordsChanged);
+    announce(&MobileApp::practiceChanged);
     return id;
 }
 
@@ -3667,7 +3686,7 @@ void MobileApp::turnCard()
     if (!m_session || !m_session->isActive()) return;
     m_revealed = !m_revealed;
     haptic(QStringLiteral("light"));
-    emit practiceChanged();
+    announce(&MobileApp::practiceChanged);
 }
 
 bool MobileApp::swipeCard(bool forward)
@@ -3690,14 +3709,14 @@ bool MobileApp::swipeCard(bool forward)
         m_suggested = 0;
         m_practiceSummary = tr("That was the last card. Start again to go through them once more.");
         haptic(QStringLiteral("confirm"));
-        emit practiceChanged();
+        announce(&MobileApp::practiceChanged);
         return true;
     }
     m_revealed = false;
     m_verdict.clear();
     m_suggested = 0;
     haptic(QStringLiteral("light"));
-    emit practiceChanged();
+    announce(&MobileApp::practiceChanged);
     return true;
 }
 
@@ -3708,7 +3727,7 @@ void MobileApp::starCard()
     const core::WordEntry& w = m_session->word();
     setWordStarred(w.id, !w.starred);
     m_session->reloadWord();
-    emit practiceChanged();
+    announce(&MobileApp::practiceChanged);
 }
 
 void MobileApp::rateCard(int rating)
@@ -3719,7 +3738,7 @@ void MobileApp::rateCard(int rating)
     m_verdict.clear();
     m_suggested = 0;
     if (!m_session->isActive()) endPractice();
-    else emit practiceChanged();
+    else announce(&MobileApp::practiceChanged);
 }
 
 void MobileApp::endPractice()
@@ -3738,26 +3757,36 @@ void MobileApp::endPractice()
     m_session->clear();
     m_revealed = false;
     m_practiceAtMenu = false;
-    emit practiceChanged();
+    announce(&MobileApp::practiceChanged);
 }
 
 void MobileApp::showPracticeMenu()
 {
     if (!m_session || !m_session->isActive() || m_practiceAtMenu) return;
     m_practiceAtMenu = true;
-    emit practiceChanged();
+    announce(&MobileApp::practiceChanged);
 }
 
 void MobileApp::continuePractice()
 {
     if (!m_practiceAtMenu) return;
     m_practiceAtMenu = false;
-    emit practiceChanged();
+    announce(&MobileApp::practiceChanged);
 }
 
 // ---------------------------------------------------------------- settings
 
-void MobileApp::saveSettings() { m_settings.save(QDir(m_folder).filePath(QStringLiteral("settings.json"))); }
+void MobileApp::saveSettings()
+{
+    forgetMade();
+    m_settingsTimer.start();
+}
+
+void MobileApp::saveSettingsNow()
+{
+    m_settingsTimer.stop();
+    m_settings.save(QDir(m_folder).filePath(QStringLiteral("settings.json")));
+}
 
 // ---------------------------------------------------------------- speech
 
@@ -3895,7 +3924,9 @@ bool MobileApp::isSpeaking() const
 
 bool MobileApp::bookOffline() const { return m_bookId && m_settings.offlineBooks.contains(QString::number(m_bookId)); }
 
-QVariantMap MobileApp::options() const
+QVariantMap MobileApp::options() const { return once(m_optionsOnce, [this] { return optionsNow(); }); }
+
+QVariantMap MobileApp::optionsNow() const
 {
     // The settings the screens show and change (the same ones, with the same meaning, as the desktop's).
     const Settings& s = m_settings;
@@ -3920,6 +3951,7 @@ QVariantMap MobileApp::options() const
             {QStringLiteral("lockPageWhilePracticing"), s.lockPageWhilePracticing},
             {QStringLiteral("lookupSheetPct"), s.lookupSheetPct},
             {QStringLiteral("cardSheetPct"), s.cardSheetPct},
+            {QStringLiteral("lookSheetPct"), s.lookSheetPct},
             {QStringLiteral("practiceDockPct"), s.practiceDockPct},
             {QStringLiteral("practiceDockFull"), s.practiceDockFull},
             {QStringLiteral("practiceOnLeft"), s.practiceOnLeft},
@@ -4040,7 +4072,7 @@ void MobileApp::setVoice(const QString& language, const QString& name)
         if (list[i].section(QLatin1Char('='), 0, 0) == language) list.removeAt(i);
     if (!name.isEmpty()) list << language + QLatin1Char('=') + name;
     saveSettings();
-    emit optionsChanged();
+    announce(&MobileApp::optionsChanged);
 }
 
 void MobileApp::testVoice(const QString& language)
@@ -4061,7 +4093,7 @@ void MobileApp::setOption(const QString& key, const QVariant& value)
     else if (key == QLatin1String("geminiExplainOnly")) s.geminiExplainOnly = value.toBool();
     else if (key == QLatin1String("syncAuto")) {
         s.syncAuto = value.toBool();
-        emit syncChanged();
+        announce(&MobileApp::syncChanged);
     } else if (key == QLatin1String("syncUploadBooks") || key == QLatin1String("syncDownloadAll") || key == QLatin1String("syncMobileData")) {
         const bool on = value.toBool();
         if (key == QLatin1String("syncUploadBooks")) s.syncUploadBooks = on;
@@ -4073,7 +4105,7 @@ void MobileApp::setOption(const QString& key, const QVariant& value)
             if (key == QLatin1String("syncUploadBooks") && !on) m_bookFiles->cancel();
             if (m_sync && m_account && m_account->signedIn()) m_bookFiles->update(m_sync->lastListing());
         }
-        emit syncChanged();
+        announce(&MobileApp::syncChanged);
     } else if (key == QLatin1String("syncDeviceName")) {
         s.syncDeviceName = value.toString().trimmed();
         if (m_sync && !s.syncDeviceName.isEmpty()) m_sync->engine().setDevice(s.syncDeviceName, m_sync->engine().device().platform);
@@ -4109,8 +4141,8 @@ void MobileApp::setOption(const QString& key, const QVariant& value)
         // The Word List's search and book: this session's only.
         if (key == QLatin1String("wordSearch")) m_wordSearch = value.toString();
         else m_wordBook = value.toInt();
-        emit optionsChanged();
-        emit wordsChanged();
+        announce(&MobileApp::optionsChanged);
+        announce(&MobileApp::wordsChanged);
         return;
     } else if (key == QLatin1String("wordListSort")) {
         static const QStringList keys{"recent", "newest", "oldest", "az", "za", "meaning", "meaning-za", "book", "book-reverse",
@@ -4118,15 +4150,15 @@ void MobileApp::setOption(const QString& key, const QVariant& value)
         if (!keys.contains(value.toString())) return;
         s.wordListSort = value.toString();
         saveSettings();
-        emit optionsChanged();
-        emit wordsChanged();
+        announce(&MobileApp::optionsChanged);
+        announce(&MobileApp::wordsChanged);
         return;
     } else if (key == QLatin1String("practiceBook") || key == QLatin1String("practiceStarredOnly")) {
         // This session's choice only, as on the desktop (not kept in the settings file).
         if (key == QLatin1String("practiceBook")) m_practiceBook = value.toInt();
         else m_practiceStarred = value.toBool();
-        emit optionsChanged();
-        emit practiceChanged();
+        announce(&MobileApp::optionsChanged);
+        announce(&MobileApp::practiceChanged);
         return;
     } else if (key == QLatin1String("practiceHighlights")) s.practiceHighlights = value.toBool();
     else if (key == QLatin1String("practiceLookups")) s.practiceLookups = value.toBool();
@@ -4150,6 +4182,7 @@ void MobileApp::setOption(const QString& key, const QVariant& value)
     else if (key == QLatin1String("askBookmarkOnClose")) s.askBookmarkOnClose = value.toBool();
     else if (key == QLatin1String("lockPageWhilePracticing")) s.lockPageWhilePracticing = value.toBool();
     else if (key == QLatin1String("lookupSheetPct")) s.lookupSheetPct = value.toInt() <= 0 ? 0 : qBound(20, value.toInt(), 92);
+    else if (key == QLatin1String("lookSheetPct")) s.lookSheetPct = value.toInt() <= 0 ? 0 : qBound(20, value.toInt(), 92);
     else if (key == QLatin1String("cardSheetPct")) s.cardSheetPct = value.toInt() <= 0 ? 0 : qBound(20, value.toInt(), 92);
     else if (key == QLatin1String("practiceDockPct")) s.practiceDockPct = qBound(20, value.toInt(), 85);
     else if (key == QLatin1String("practiceDockFull")) s.practiceDockFull = value.toBool();
@@ -4173,8 +4206,8 @@ void MobileApp::setOption(const QString& key, const QVariant& value)
     } else return;
     saveSettings();
     applyTranslationSettings();
-    emit optionsChanged();
-    emit practiceChanged();
+    announce(&MobileApp::optionsChanged);
+    announce(&MobileApp::practiceChanged);
 }
 
 void MobileApp::applyTranslationSettings()
@@ -4284,7 +4317,7 @@ void MobileApp::setTextSize(int pct)
 
 void MobileApp::setMargins(int px)
 {
-    px = qBound(8, px, 80);
+    px = qBound(0, px, 80);
     if (px == margins()) return;
     setLook(QStringLiteral("margin_px"), px);
 }
@@ -4523,12 +4556,12 @@ void MobileApp::downloadDictionary(const QString& key)
         connect(d, &core::DictionaryDownload::progress, this, [this, key](qint64 got, qint64 total) {
             m_progressByKey[key] = total > 0 ? double(got) / double(total) : 0;
             if (key == QLatin1String("es")) m_downloadProgress = m_progressByKey[key];
-            emit downloadChanged();
+            announce(&MobileApp::downloadChanged);
         });
         connect(d, &core::DictionaryDownload::finished, this, [this, key](const QString& file, const QString& error) {
             m_progressByKey.remove(key);
             if (key == QLatin1String("es")) m_downloadProgress = -1;
-            emit downloadChanged();
+            announce(&MobileApp::downloadChanged);
             if (!error.isEmpty()) {
                 QFile::remove(file);
                 setMessage(error);
@@ -4547,13 +4580,13 @@ void MobileApp::downloadDictionary(const QString& key)
             target->open(dictionaryFile(key));
             setMessage(tr("The dictionary is installed."));
             emit translationChanged();
-            emit downloadChanged();
+            announce(&MobileApp::downloadChanged);
         });
     }
     QDir().mkpath(QFileInfo(dictionaryFile(key)).absolutePath());
     m_progressByKey[key] = 0;
     if (key == QLatin1String("es")) m_downloadProgress = 0;
-    emit downloadChanged();
+    announce(&MobileApp::downloadChanged);
     d->start(sourceFor(key), dictionaryFile(key) + QStringLiteral(".download"));
 }
 
@@ -4570,7 +4603,7 @@ void MobileApp::removeDictionary(const QString& key)
     d->close();
     QFile::remove(dictionaryFile(key));   // the app's own copy
     emit translationChanged();
-    emit downloadChanged();
+    announce(&MobileApp::downloadChanged);
 }
 
 QVariantList MobileApp::dictionaries() const
@@ -4604,7 +4637,7 @@ void MobileApp::downloadTranslatorModel(const QString& pair)
     m_modelProgress = 0;
     setMessage({});
     m_offlineTranslator->downloadModel(pair);
-    emit downloadChanged();
+    announce(&MobileApp::downloadChanged);
 }
 
 void MobileApp::cancelTranslatorModel() { m_offlineTranslator->cancelModelDownload(); }
@@ -4612,11 +4645,13 @@ void MobileApp::cancelTranslatorModel() { m_offlineTranslator->cancelModelDownlo
 void MobileApp::removeTranslatorModel(const QString& pair)
 {
     m_offlineTranslator->removeModel(pair);
-    emit downloadChanged();
-    emit optionsChanged();
+    announce(&MobileApp::downloadChanged);
+    announce(&MobileApp::optionsChanged);
 }
 
-QVariantList MobileApp::translatorModels() const
+QVariantList MobileApp::translatorModels() const { return once(m_translatorModelsOnce, [this] { return translatorModelsNow(); }); }
+
+QVariantList MobileApp::translatorModelsNow() const
 {
     QVariantList out;
     if (!m_offlineTranslator->hasProgram()) return out;
@@ -4916,7 +4951,7 @@ int MobileApp::highlight(QObject* object, const QString& color)
             if (const auto ix = m_engine->index()) place.pageLabel = ix->pageLabel(at);
             place.chapter = chapterTitleAt(at);
             if (const int id = m_words->mark(meaning, place, QDateTime::currentDateTimeUtc(), fromLookup)) {
-                emit wordsChanged();
+                announce(&MobileApp::wordsChanged);
                 defineInContext(id);
             }
         }
@@ -4943,7 +4978,7 @@ void MobileApp::unhighlighted(const core::Annotation& highlight, const QString& 
     core::WordLog::Unhighlighted was = m_words->removeHighlighted(highlight);
     if (was.word.isEmpty()) return;
     was.highlight = uid;
-    emit wordsChanged();
+    announce(&MobileApp::wordsChanged);
     m_message = (was.wordRemoved ? tr("“%1” removed from the Word List.") : tr("This place of “%1” removed from the Word List.")).arg(was.word);
     m_unhighlighted = was;
     emit messageChanged();
@@ -4957,7 +4992,7 @@ bool MobileApp::undoHighlightRemoval()
     core::sync::restoreDeleted(m_library.get(), was.highlight);
     const bool ok = m_words->restoreHighlighted(was);
     emit annotationsChanged();
-    emit wordsChanged();
+    announce(&MobileApp::wordsChanged);
     haptic(QStringLiteral("confirm"));
     return ok;
 }

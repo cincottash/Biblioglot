@@ -33,10 +33,10 @@ Page {
             qsTr("Audiobooks, in the library: + (Add Audiobook) takes a folder on this phone with an audiobook, or with a folder for each. The sound goes on when you leave its page or turn the screen off; the bar at the bottom pauses it. Speed, Sleep Timer and the chapters are on its page.") ] },
         { title: qsTr("Reading"), lines: [
             qsTr("Swipe left or right to turn the page. A tap never turns it: a tap on a word selects it, and a tap beside the words or on the page line at the bottom opens the menu (a tap on a link follows it; on a picture, shows it full screen)."),
-            qsTr("The menu: Contents and Notebook, Search, Bookmark This Page, and Aa for the text and layout. At the bottom: the chapter, Go to Page or Percent, the previous and next chapter."),
+            qsTr("The menu: Contents and Notebook, Search, Bookmark This Page, and Aa for the text and layout. At the bottom: the chapter, the beginning of the book, the previous and next chapter, Go To (a page or a percent), My Place, and the other language beside the text."),
             qsTr("After a jump (contents, a search result, a link) the chip Back to Page… takes you back."),
-            qsTr("Set My Place Here (the menu's bottom bar) makes the page shown the place the book opens at, on your other devices too, also when you have read further; moving the place back is asked first."),
-            qsTr("Aa: the font, text size, line spacing, margins, page width, two pages side by side on a wide screen, the page-turn animation and the theme, for all books, the book's language or this book only.") ] },
+            qsTr("My Place (at the bottom of the menu) makes the page shown the place the book opens at, on your other devices too, also when you have read further; moving the place back is asked first."),
+            qsTr("Aa: the text size, line spacing, margins and font, the page width and two pages side by side on a wide screen, the page-turn animation and the theme, for all books, the book's language or this book only.") ] },
         { title: qsTr("Words and Sentences"), lines: [
             qsTr("Press and hold a word to select it; keep holding and drag to take in more words. Lift your finger to see what to do with them, right above the words."),
             qsTr("The translation sheet and the Dictionary card: drag the top strip to any height (it's kept), flick it down to close it, and double-tap it to fit the answer again. The arrow at its right, or a flick up, makes this sheet full height; at full height the arrow closes it."),

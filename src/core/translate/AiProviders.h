@@ -110,7 +110,7 @@ private:
     // that ends theirs.
     QNetworkAccessManager* m_net;
     int m_busy = 0;   // questions on their way
-    QElapsedTimer m_lastUsed;
+    qint64 m_lastUsed = 0;   // by the clock on the wall: a QElapsedTimer stands still while a phone sleeps
     QString m_key;
     QString m_model = QString::fromLatin1(kDefaultModel);
     QUrl m_base;

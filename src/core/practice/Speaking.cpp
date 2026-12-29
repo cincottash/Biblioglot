@@ -4,6 +4,7 @@
 #include "core/translate/AiProviders.h"
 #include "core/translate/LanguagePacks.h"
 
+#include <QDateTime>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -17,6 +18,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <utility>
 
 namespace core {
 
@@ -386,6 +388,22 @@ double loudest(const QByteArray& pcm)
     return top / 32768.0;
 }
 
+QByteArray louder(const QByteArray& pcm)
+{
+    // As if spoken right into it: the loudest moment at 0.8, up to 12 times louder.
+    const double top = loudest(pcm);
+    if (top <= 0 || top >= 0.5) return pcm;
+    const double by = std::min(0.8 / top, 12.0);
+    QByteArray out(pcm.size(), 0);
+    for (qsizetype i = 0; i + 1 < pcm.size(); i += 2) {
+        const auto v = qint16(quint16(quint8(pcm[i])) | quint16(quint8(pcm[i + 1])) << 8);
+        const auto w = quint16(qint16(std::clamp(double(v) * by, -32768.0, 32767.0)));
+        out[i] = char(w & 0xff);
+        out[i + 1] = char(w >> 8);
+    }
+    return out;
+}
+
 // ---------------------------------------------------------------- the questions
 
 SpeakCoach::SpeakCoach(QObject* parent) : QObject(parent), m_net(new QNetworkAccessManager(this))
@@ -449,9 +467,14 @@ void SpeakCoach::addTips(SpokenCheck& check, const QJsonObject& answer)
 QString SpeakCoach::talkSystemPrompt(const SpeakTopic& topic, const QString& to)
 {
     const QString spoken = languages::englishName(topic.language), mine = languages::englishName(to);
-    QString p = QStringLiteral("You are a warm, patient partner for practicing spoken %1. The learner's own language is %2. Speak natural, "
-                               "simple %1: one or two short sentences at a time, always ending with one question or an invitation to say more. "
-                               "Talk about what the learner reads and about their day; follow what they say.").arg(spoken, mine);
+    QString p = QStringLiteral("You are a good friend of the learner's, a native speaker of %1, and the two of you are talking out loud. The learner's own language "
+                               "is %2; they talk with you to get better at %1. Talk the way friends do: react to what they just said, have opinions and small "
+                               "stories of your own, joke, remember what was said before, go where they want to go, and answer whatever they ask, about "
+                               "anything. One to three sentences. A question only when you are curious, never one that could follow any answer. "
+                               "Follow their level: simple words while they struggle, richer ones as they manage. "
+                               "The recording can be noisy or cut off, and their accent strong: work out what they most likely mean from what you two are talking "
+                               "about, and go on. Only when you really can't tell, say what you did understand and ask about the rest. "
+                               "Asked something in %2, or stuck for a word, they get the %1 for it in your answer.").arg(spoken, mine);
     if (!topic.bookTitle.isEmpty()) {
         p += QStringLiteral(" The learner is reading «%1»%2.").arg(topic.bookTitle, topic.bookAuthor.isEmpty() ? QString() : QStringLiteral(" by ") + topic.bookAuthor);
         p += QStringLiteral(" Never tell how its story goes on.");
@@ -470,23 +493,38 @@ void SpeakCoach::check(const QString& sentence, const QString& language, const Q
                            {QStringLiteral("contents"), QJsonArray{message("user", parts)}}};
     };
     const QJsonObject heard = object({{QStringLiteral("speech"), type("boolean")}, {QStringLiteral("heard"), type("string")}});
-    ask(body("You write down recordings word for word. You write what is really said, never what would make more sense. "
-             "Answer only with the requested JSON object.",
-             {soundPart(pcm), textPart(listenPrompt(language, to))}),
-        heard, [this, body, sentence, language, to, done](const QJsonObject& answer, const QString& problem) {
+    const QString model = checkModel(), other = model.contains(QLatin1String("lite")) ? QStringLiteral("gemini-3.5-flash") : QStringLiteral("gemini-3.5-flash-lite");
+    Question listen;
+    listen.model = model;
+    listen.other = other;
+    listen.body = body("You write down recordings word for word. You write what is really said, never what would make more sense. "
+                       "Answer only with the requested JSON object.",
+                       {soundPart(louder(pcm)), textPart(listenPrompt(language, to))});
+    listen.schema = heard;
+    listen.done = [this, body, model, other, sentence, language, to, done](const QJsonObject& answer, const QString& problem) {
             if (!problem.isEmpty()) return done({}, problem);
             SpokenCheck c = compareHeard(sentence, text(answer, "heard"), language);
             c.speech = c.speech && answer.value(QLatin1String("speech")).toBool(true);
             if (!c.speech || c.clearWords() == c.words.size()) return done(c, {});
             const QJsonObject word = object({{QStringLiteral("n"), type("integer")}, {QStringLiteral("same"), type("boolean")}, {QStringLiteral("tip"), type("string")}});
             const QJsonObject tips = object({{QStringLiteral("words"), QJsonObject{{QStringLiteral("type"), QStringLiteral("array")}, {QStringLiteral("items"), word}}}});
-            ask(body("You are a pronunciation coach. Answer only with the requested JSON object.", {textPart(tipsPrompt(c, sentence, language, to))}), tips,
-                [c, done](const QJsonObject& answer, const QString& problem) mutable {
-                    // Without tips (Gemini busy just now) the words are still marked, with what was heard.
-                    if (problem.isEmpty()) addTips(c, answer);
-                    done(c, {});
-                });
-        });
+            Question how;
+            how.model = model;
+            how.other = other;
+            how.quiet = true;
+            how.body = body("You are a pronunciation coach. Answer only with the requested JSON object.", {textPart(tipsPrompt(c, sentence, language, to))});
+            how.schema = tips;
+            how.done = [c, done](const QJsonObject& answer, const QString& problem) mutable {
+                // Without tips (Gemini busy just now) the words are still marked, with what was heard.
+                if (problem.isEmpty()) addTips(c, answer);
+                done(c, {});
+            };
+            ask(how);
+            // The words marked now, their tips when they come.
+            c.tipsComing = true;
+            done(c, {});
+        };
+    ask(listen);
 }
 
 void SpeakCoach::answer(const SpeakTopic& topic, const QList<SpokenTurn>& before, const QByteArray& pcm, Answered done)
@@ -501,19 +539,28 @@ void SpeakCoach::answer(const SpeakTopic& topic, const QList<SpokenTurn>& before
         contents.append(message(t.mine ? "user" : "model", {textPart(t.text)}));
     QString p = QStringLiteral("The learner's answer is in this recording. Fill in this JSON:\n"
                                "- speech: false when nobody speaks in it (silence, noise), otherwise true.\n"
-                               "- heard: exactly what the learner said, in %1, with its mistakes.\n").arg(spoken);
+                               "- heard: what the learner said, in the words they meant. Where a sound isn't clear, take the words that fit what you two are "
+                               "talking about; keep their own mistakes of grammar, and words of %2 they mixed in.\n").arg(spoken, mine);
     p += QStringLiteral("- note: the one thing most worth fixing in how it was said (a sound, a stress; or a mistake of grammar when the "
                         "pronunciation was clear), as one short sentence in %1 that starts with the %2 word it is about and a colon; \"\" when "
                         "everything was clear and right. A foreign accent is fine.\n").arg(mine, spoken);
     p += QStringLiteral("- reply: what you say next, in %1.\n"
                         "- reply_translation: your reply in %2.\n").arg(spoken, mine);
-    contents.append(message("user", {soundPart(pcm), textPart(p)}));
+    contents.append(message("user", {soundPart(louder(pcm)), textPart(p)}));
     const QJsonObject schema = object({{QStringLiteral("speech"), type("boolean")}, {QStringLiteral("heard"), type("string")},
                                        {QStringLiteral("note"), type("string")}, {QStringLiteral("reply"), type("string")},
                                        {QStringLiteral("reply_translation"), type("string")}});
     const QJsonObject body{{QStringLiteral("systemInstruction"), QJsonObject{{QStringLiteral("parts"), QJsonArray{textPart(talkSystemPrompt(topic, to))}}}},
                            {QStringLiteral("contents"), contents}};
-    ask(body, schema, [done](const QJsonObject& answer, const QString& problem) {
+    Question q;
+    q.model = QString::fromLatin1(kTalkModel);
+    q.other = QString::fromLatin1(kTalkOther);
+    q.thinking = QStringLiteral("low");
+    q.hedgeMs = kHedgeTalkMs;
+    q.maxTokens = 2048;   // its thinking counts too
+    q.body = body;
+    q.schema = schema;
+    q.done = [done](const QJsonObject& answer, const QString& problem) {
         if (!problem.isEmpty()) return done({}, {}, problem);
         SpokenTurn mine{true, text(answer, "heard"), text(answer, "note"), {}};
         SpokenTurn reply{false, text(answer, "reply"), {}, text(answer, "reply_translation")};
@@ -521,83 +568,106 @@ void SpeakCoach::answer(const SpeakTopic& topic, const QList<SpokenTurn>& before
             return done({}, {}, tr("Nothing was heard. Try again a little closer to the microphone."));
         if (reply.text.isEmpty()) return done({}, {}, tr("Gemini gave no usable answer. Try again."));
         done(mine, reply, {});
-    });
+    };
+    ask(q);
 }
 
 void SpeakCoach::cancel()
 {
     ++m_question;   // its answer doesn't count any more
     m_asking = false;
-    if (m_reply) m_reply->abort();
+    const QList<QPointer<QNetworkReply>> replies = std::exchange(m_replies, {});
+    for (const QPointer<QNetworkReply>& r : replies)
+        if (r && r->isRunning()) r->abort();
 }
 
-void SpeakCoach::ask(const QJsonObject& body, const QJsonObject& schema, Reply done)
+QString SpeakCoach::checkModel() const { return m_model.isEmpty() ? QString::fromLatin1(GeminiProvider::kDefaultModel) : m_model; }
+
+void SpeakCoach::ask(Question question)
 {
     cancel();
-    const int question = m_question;
+    auto q = std::make_shared<Question>(std::move(question));
+    q->number = m_question;
     if (!hasKey()) {
-        QTimer::singleShot(0, this, [this, question, done] {
-            if (question == m_question) done({}, tr("Speak needs a Gemini key (Settings > Translation)."));
+        QTimer::singleShot(0, this, [this, q] {
+            if (q->number == m_question) q->done({}, tr("Speak needs a Gemini key (Settings > Translation)."));
         });
         return;
     }
-    m_asking = true;
-    send(body, schema, m_model.isEmpty() ? QString::fromLatin1(GeminiProvider::kDefaultModel) : m_model, 1, false, question, std::move(done));
+    m_asking = !q->quiet;
+    send(q, q->model);
 }
 
-void SpeakCoach::send(const QJsonObject& body, const QJsonObject& schema, const QString& model, int tries, bool simple, int question, Reply done)
+void SpeakCoach::send(const std::shared_ptr<Question>& q, const QString& model)
 {
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    if (q->running == 0 && now - m_lastUsed > kIdleMs) m_net->clearConnectionCache();
+    m_lastUsed = now;
     QUrl url = m_base;
     url.setPath(QStringLiteral("/v1beta/models/%1:generateContent").arg(model));
     QNetworkRequest req(url);
     req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
     req.setRawHeader("x-goog-api-key", m_key.toUtf8());
     req.setTransferTimeout(kTimeoutMs);
-    QJsonObject gen{{QStringLiteral("responseMimeType"), QStringLiteral("application/json")}, {QStringLiteral("maxOutputTokens"), 1024}};
-    if (!simple) {
-        gen[QLatin1String("responseJsonSchema")] = schema;
-        gen[QLatin1String("thinkingConfig")] = QJsonObject{{QStringLiteral("thinkingLevel"), QStringLiteral("minimal")}};
+    QJsonObject gen{{QStringLiteral("responseMimeType"), QStringLiteral("application/json")}, {QStringLiteral("maxOutputTokens"), q->maxTokens}};
+    if (!q->simple) {
+        gen[QLatin1String("responseJsonSchema")] = q->schema;
+        gen[QLatin1String("thinkingConfig")] = QJsonObject{{QStringLiteral("thinkingLevel"), q->thinking}};
     }
-    QJsonObject whole = body;
+    QJsonObject whole = q->body;
     whole[QLatin1String("generationConfig")] = gen;
-    QNetworkReply* reply = m_net->post(req, QJsonDocument(whole).toJson(QJsonDocument::Compact));
-    m_reply = reply;
-    connect(reply, &QNetworkReply::finished, this, [this, reply, body, schema, model, tries, simple, question, done] {
+    // Every time after the first on a connection of its own: the one before may hang on a dead one.
+    QNetworkAccessManager* net = q->tries ? new QNetworkAccessManager(this) : m_net;
+    QNetworkReply* reply = net->post(req, QJsonDocument(whole).toJson(QJsonDocument::Compact));
+    if (net != m_net) connect(reply, &QObject::destroyed, net, &QObject::deleteLater);
+    ++q->tries;
+    ++q->running;
+    m_replies << reply;
+    const QString next = model == q->model ? q->other : q->model;
+    QTimer::singleShot(s_hedgeMs > 0 ? s_hedgeMs : q->hedgeMs, reply, [this, q, reply, next] {
+        if (q->number == m_question && reply->isRunning() && q->running == 1 && q->tries < kMaxTries) send(q, next);
+    });
+    connect(reply, &QNetworkReply::finished, this, [this, q, reply, model, next] {
         reply->deleteLater();
-        if (question != m_question) return;   // canceled, or another question asked meanwhile
+        --q->running;
+        if (q->number != m_question) return;   // canceled, answered, or another question asked meanwhile
+        m_lastUsed = QDateTime::currentMSecsSinceEpoch();
         const QByteArray raw = reply->readAll();
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         const QJsonObject o = QJsonDocument::fromJson(raw).object();
         auto end = [&](const QJsonObject& answer, const QString& problem) {
-            m_asking = false;
-            done(answer, problem);
+            cancel();   // the same question still on its way
+            q->done(answer, problem);
         };
-        // Asked again: another model when this one is busy (its own room at Google), the same one otherwise.
-        auto again = [&](const QString& next, bool plain) {
-            send(body, schema, next, tries + 1, plain, question, done);
+        // Asked again when it may help: `to` (another model has its own room at Google), or the same one. The same question
+        // on its way already: that one decides.
+        auto again = [&](const QString& to, int most, const QString& problem) {
+            if (q->running > 0) return;
+            if (q->tries < most) return send(q, to);
+            end({}, problem);
         };
-        const QString other = model.contains(QLatin1String("lite")) ? QStringLiteral("gemini-3.5-flash") : QStringLiteral("gemini-3.5-flash-lite");
         if (status == 200) {
             QString said;
             for (const QJsonValue& part : o.value(QLatin1String("candidates")).toArray().at(0).toObject().value(QLatin1String("content")).toObject().value(QLatin1String("parts")).toArray())
-                said += part.toObject().value(QLatin1String("text")).toString();
+                if (!part.toObject().value(QLatin1String("thought")).toBool()) said += part.toObject().value(QLatin1String("text")).toString();
             const qsizetype a = said.indexOf(QLatin1Char('{')), b = said.lastIndexOf(QLatin1Char('}'));
             const QJsonObject answer = a >= 0 && b > a ? QJsonDocument::fromJson(said.mid(a, b - a + 1).toUtf8()).object() : QJsonObject();
             if (!answer.isEmpty()) return end(answer, {});
-            if (tries < kMaxTries) return again(model, simple);
-            return end({}, tr("Gemini gave no usable answer. Try again."));
+            return again(model, kMaxTries, tr("Gemini gave no usable answer. Try again."));
         }
-        if (status == 0) {
-            if (reply->error() != QNetworkReply::HostNotFoundError && tries < 2) return again(model, simple);
-            return end({}, tr("Gemini can't be reached. Speak needs the internet."));
-        }
+        if (status == 0)
+            return again(model, reply->error() == QNetworkReply::HostNotFoundError ? 0 : 2, tr("Gemini can't be reached. Speak needs the internet."));
         if (status == 429)
-            return end({}, raw.contains("PerDay") ? tr("Today's Gemini allowance is used up. It renews at midnight Pacific time.")
-                                                  : tr("Too many questions to Gemini this minute. Try again in a moment."));
+            return again(model, 0, raw.contains("PerDay") ? tr("Today's Gemini allowance is used up. It renews at midnight Pacific time.")
+                                                          : tr("Too many questions to Gemini this minute. Try again in a moment."));
         if (status == 401 || status == 403 || raw.contains("API_KEY_INVALID")) return end({}, tr("Google didn't accept the Gemini key (Settings > Translation)."));
-        if (status == 400 && !simple) return again(model, true);   // a model that doesn't take the answer's shape
-        if ((status >= 500 || status == 404) && tries < kMaxTries) return again(other, simple);
-        end({}, status >= 500 ? tr("Gemini is busy at the moment. Try again in a minute.") : tr("Gemini gave no usable answer. Try again."));
+        if (status == 400 && !q->simple) {   // a model that doesn't take the answer's shape
+            q->simple = true;
+            return again(model, kMaxTries, tr("Gemini gave no usable answer. Try again."));
+        }
+        if (status >= 500 || status == 404)
+            return again(next, kMaxTries, status >= 500 ? tr("Gemini is busy at the moment. Try again in a minute.") : tr("Gemini gave no usable answer. Try again."));
+        end({}, tr("Gemini gave no usable answer. Try again."));
     });
 }
 

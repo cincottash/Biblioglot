@@ -350,7 +350,6 @@ private:
         m_ctx.pendingMarker.clear();
         b.align = p.style.align;
         b.indent = p.continuation ? 0.f : p.style.textIndent * scale();
-        b.lineHeight = p.style.lineHeight;
         b.fontPx = p.style.fontSize * scale();
         b.font = fontFor(p.style, p.style.fontSize);
         b.avoidInside = p.style.avoidBreakInside;

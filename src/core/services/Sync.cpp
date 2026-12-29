@@ -15,7 +15,9 @@
 #include <QSqlDatabase>
 #include <QSqlError>
 #include <QSqlQuery>
+#include <QUuid>
 #include <QVariant>
+#include <QtConcurrent/QtConcurrentRun>
 
 namespace core::sync {
 
@@ -432,9 +434,9 @@ void SyncEngine::setDevice(const QString& name, const QString& platform)
 {
     if (!isReady()) return;
     QSqlQuery q(QSqlDatabase::database(m_connection));
-    q.prepare(QStringLiteral("UPDATE sync_state SET device_name=?, platform=? WHERE id=1"));
-    q.addBindValue(name);
-    q.addBindValue(platform);
+    // Only when it changed: both apps say it at every start, which waited for the disk each time.
+    q.prepare(QStringLiteral("UPDATE sync_state SET device_name=?, platform=? WHERE id=1 AND (device_name<>? OR platform<>?)"));
+    for (const QString& v : {name, platform, name, platform}) q.addBindValue(v);
     q.exec();
 }
 
@@ -450,17 +452,68 @@ QString SyncEngine::deviceIdOf(const QString& fileName)
     return isDeviceFile(fileName) ? fileName.mid(7, fileName.size() - 14) : QString();
 }
 
+namespace {
+
+QByteArray exportFrom(QSqlDatabase db, const DeviceInfo& me, QString* contentHash);
+
+// `work` with a connection of the calling thread's own to the library's file (a worker thread can't use the app's).
+template <typename Work>
+bool withOwnConnection(const QString& file, const QString& options, Work work)
+{
+    const QString name = QStringLiteral("sync-") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    bool ok = false;
+    {
+        QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), name);
+        db.setDatabaseName(file);
+        db.setConnectOptions(options);
+        ok = db.open();
+        if (ok) work(db);
+        db.close();
+    }
+    QSqlDatabase::removeDatabase(name);
+    return ok;
+}
+
+}  // namespace
+
 QByteArray SyncEngine::exportState(QString* contentHash) const
 {
+    return isReady() ? exportFrom(QSqlDatabase::database(m_connection), device(), contentHash) : QByteArray();
+}
+
+QFuture<SyncEngine::StateFile> SyncEngine::exportInBackground() const
+{
+    const QString file = isReady() ? QSqlDatabase::database(m_connection).databaseName() : QString();
+    return QtConcurrent::run([file, me = device()] {
+        StateFile f;
+        if (file.isEmpty()) return f;
+        withOwnConnection(file, QStringLiteral("QSQLITE_OPEN_READONLY;QSQLITE_BUSY_TIMEOUT=5000"), [&](QSqlDatabase& db) {
+            db.transaction();   // one moment of the library, whatever the app writes meanwhile
+            f.data = exportFrom(db, me, &f.contentHash);
+            db.commit();
+        });
+        return f;
+    });
+}
+
+QString SyncEngine::changesMark() const
+{
     if (!isReady()) return {};
-    QSqlDatabase db = QSqlDatabase::database(m_connection);
+    QSqlQuery q(QSqlDatabase::database(m_connection));
+    const QString mine = q.exec(QStringLiteral("SELECT total_changes()")) && q.next() ? q.value(0).toString() : QString();
+    const QString others = q.exec(QStringLiteral("PRAGMA data_version")) && q.next() ? q.value(0).toString() : QString();
+    return mine.isEmpty() || others.isEmpty() ? QString() : mine + QLatin1Char('/') + others;
+}
+
+namespace {
+
+QByteArray exportFrom(QSqlDatabase db, const DeviceInfo& me, QString* contentHash)
+{
     QSqlQuery q(db);
-    const DeviceInfo me = device();
     QJsonObject root;
     root[QStringLiteral("format")] = kFormat;
     root[QStringLiteral("app")] = QStringLiteral("Biblioglot");
     root[QStringLiteral("device")] = QJsonObject{{"id", me.id}, {"name", me.name}, {"platform", me.platform}};
-    root[QStringLiteral("written")] = stamp();
 
     QHash<int, QString> hashOf;   // book id -> fingerprint (books without one don't sync, nor what belongs to them)
     QJsonArray books;
@@ -652,16 +705,25 @@ QByteArray SyncEngine::exportState(QString* contentHash) const
     }
     root[QStringLiteral("tombstones")] = tombstones;
 
-    if (contentHash) {
-        QJsonObject content = root;
-        content.remove(QStringLiteral("written"));
-        *contentHash = QString::fromLatin1(
-            QCryptographicHash::hash(QJsonDocument(content).toJson(QJsonDocument::Compact), QCryptographicHash::Sha256).toHex());
-    }
-    return qCompress(QJsonDocument(root).toJson(QJsonDocument::Compact), 9);
+    QByteArray json = QJsonDocument(root).toJson(QJsonDocument::Compact);
+    if (contentHash) *contentHash = QString::fromLatin1(QCryptographicHash::hash(json, QCryptographicHash::Sha256).toHex());
+    json.chop(1);   // then when it was written, which isn't part of what it holds
+    json += QByteArrayLiteral(",\"written\":\"") + stamp().toLatin1() + QByteArrayLiteral("\"}");
+    return qCompress(json, 6);
 }
 
-MergeResult SyncEngine::merge(const QByteArray& file)
+}  // namespace
+
+SyncEngine::DeviceFile SyncEngine::read(const QByteArray& file)
+{
+    const QByteArray raw = file.size() > 4 ? qUncompress(file) : QByteArray();
+    QJsonParseError pe;
+    const QJsonDocument doc = QJsonDocument::fromJson(raw, &pe);
+    if (raw.isEmpty() || pe.error != QJsonParseError::NoError || !doc.isObject()) return {{}, QStringLiteral("It isn't a sync file.")};
+    return {doc.object(), {}};
+}
+
+MergeResult SyncEngine::merge(const DeviceFile& file)
 {
     MergeResult r;
     auto fail = [&r](const QString& e) {
@@ -670,11 +732,8 @@ MergeResult SyncEngine::merge(const QByteArray& file)
         return r;
     };
     if (!isReady()) return fail(QStringLiteral("The library isn't open."));
-    const QByteArray raw = file.size() > 4 ? qUncompress(file) : QByteArray();
-    QJsonParseError pe;
-    const QJsonDocument doc = QJsonDocument::fromJson(raw, &pe);
-    if (raw.isEmpty() || pe.error != QJsonParseError::NoError || !doc.isObject()) return fail(QStringLiteral("It isn't a sync file."));
-    const QJsonObject root = doc.object();
+    if (!file.error.isEmpty()) return fail(file.error);
+    const QJsonObject& root = file.root;
     const int format = root.value(QStringLiteral("format")).toInt();
     if (format > kFormat) return fail(QStringLiteral("It was made by a newer version of the app: update this one."));
     if (format < 1) return fail(QStringLiteral("It isn't a sync file."));
@@ -1506,8 +1565,8 @@ namespace {
 QString lastChangingRun(QSqlDatabase& db)
 {
     QSqlQuery q(db);
-    q.exec(QStringLiteral("SELECT MAX(run) FROM (SELECT run FROM sync_undo UNION ALL SELECT run FROM annotations_trash WHERE run<>'' "
-                          "AND uid NOT IN (SELECT uid FROM annotations WHERE uid IS NOT NULL))"));
+    q.exec(QStringLiteral("SELECT MAX(run) FROM (SELECT run FROM sync_undo UNION ALL SELECT run FROM annotations_trash t WHERE run<>'' "
+                          "AND NOT EXISTS (SELECT 1 FROM annotations a WHERE a.uid=t.uid))"));
     return q.next() ? q.value(0).toString() : QString();
 }
 
@@ -1521,8 +1580,8 @@ LastSyncChanges SyncEngine::lastSyncChanges() const
     const QString run = lastChangingRun(db);
     if (run.isEmpty()) return c;
     QSqlQuery q(db);
-    q.prepare(QStringLiteral("SELECT (SELECT COUNT(*) FROM sync_undo WHERE run=?) + (SELECT COUNT(*) FROM annotations_trash WHERE run=? "
-                             "AND uid NOT IN (SELECT uid FROM annotations WHERE uid IS NOT NULL))"));
+    q.prepare(QStringLiteral("SELECT (SELECT COUNT(*) FROM sync_undo WHERE run=?) + (SELECT COUNT(*) FROM annotations_trash t WHERE run=? "
+                             "AND NOT EXISTS (SELECT 1 FROM annotations a WHERE a.uid=t.uid))"));
     q.addBindValue(run);
     q.addBindValue(run);
     if (q.exec() && q.next()) c.notes = q.value(0).toInt();
@@ -1563,10 +1622,10 @@ int SyncEngine::undoLastSync()
     return done;
 }
 
-QString SyncEngine::safetyCopy(int keep)
+namespace {
+
+QString safetyCopyOf(QSqlDatabase db, int keep)
 {
-    if (!isReady()) return {};
-    QSqlDatabase db = QSqlDatabase::database(m_connection);
     const QFileInfo file(db.databaseName());
     if (!file.exists()) return {};
     QDir dir(file.absoluteDir().filePath(QStringLiteral("Safety Copies")));
@@ -1581,6 +1640,20 @@ QString SyncEngine::safetyCopy(int keep)
     const QStringList all = dir.entryList({QStringLiteral("library-*.sqlite")}, QDir::Files, QDir::Name | QDir::Reversed);
     for (int i = keep; i < int(all.size()); ++i) dir.remove(all[i]);
     return dir.filePath(name);
+}
+
+}  // namespace
+
+QString SyncEngine::safetyCopy(int keep) { return isReady() ? safetyCopyOf(QSqlDatabase::database(m_connection), keep) : QString(); }
+
+QFuture<QString> SyncEngine::safetyCopyInBackground(int keep) const
+{
+    const QString file = isReady() ? QSqlDatabase::database(m_connection).databaseName() : QString();
+    return QtConcurrent::run([file, keep] {
+        QString copy;
+        if (!file.isEmpty()) withOwnConnection(file, QStringLiteral("QSQLITE_BUSY_TIMEOUT=5000"), [&](QSqlDatabase& db) { copy = safetyCopyOf(db, keep); });
+        return copy;
+    });
 }
 
 QList<DeletedNote> recentlyDeleted(const Library* library, int limit)

@@ -58,6 +58,8 @@ public:
     // session, the close included). dropConnections: every request of this folder still on its way is aborted and the
     // connections kept open are forgotten, so the next request starts on a new one (SyncController's watchdog).
     void dropConnections();
+    // The connections kept open are forgotten (they may have died while the phone slept), unless one is in use.
+    void forgetIdleConnections();
     static void setStallMsForTests(int ms) { s_stallMs = ms; }
 
 private:

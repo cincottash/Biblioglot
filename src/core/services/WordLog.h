@@ -18,6 +18,7 @@
 #include <QString>
 #include <QStringList>
 
+class QObject;
 class QSqlDatabase;
 
 namespace core {
@@ -175,7 +176,13 @@ public:
     QList<int> wordsWithoutMeaning() const;
     // The words with no meaning yet (highlighted where no dictionary knew them: "se enfurece"), given the meaning
     // `meaningOf` finds now (the offline dictionary's), without counting a lookup. Returns how many got one.
-    int fillMissingMeanings(const std::function<TranslationResult(const QString& text, const QString& language)>& meaningOf);
+    // `after` (a word's id, 0 to begin): only the words after it, for about maxMs, then left at the last one asked for;
+    // -1 when none is left.
+    int fillMissingMeanings(const std::function<TranslationResult(const QString& text, const QString& language)>& meaningOf,
+                            int* after = nullptr, int maxMs = 0);
+    // The same a few words at a time, the screen staying quick meanwhile (after the app starts); done(how many).
+    void fillMissingMeaningsSlowly(QObject* context, const std::function<TranslationResult(const QString& text, const QString& language)>& meaningOf,
+                                   const std::function<void(int)>& done, int after = 0, int filled = 0);
     // Add Missing Highlights (the owner's choice, 2026-12-18: Add Highlighted Words to the Word List had been off since
     // 2026-12-10 unnoticed, and 703 highlighted words never joined): the highlights of a word or short phrase (up to 4
     // words) that no Word List word has (by its key, its text or a form of it, as a highlight is matched when saved),
@@ -320,8 +327,15 @@ private:
     int save(const TranslationResult& r, const WordPlace& place, const QDateTime& now, bool lookup, bool lookedUp = false);
     // The place added to the word's places (the same place again: its count and time).
     void addPlace(int wordId, const WordPlace& place, const QDateTime& now);
-    PracticeCard ensureCard(int wordId, const QString& direction, const QDateTime& now);
     QString m_connection;
+    // Every word, the one seen last first, kept between calls: reading them all took most of the time of opening the
+    // Word List, Practice and even a book (0.1 s each time for 3,800 words on a fast PC, several times per screen; the
+    // owner's report of a laggy phone, 2026-12-28). The database itself notes each word changed (a trigger, whoever
+    // changes it: a sync too), and only those are read again.
+    const QList<WordEntry>& allWords() const;
+    mutable QList<WordEntry> m_all;
+    mutable qint64 m_allSeen = -1;       // the last change noted that m_all has; -1: not read yet
+    mutable qint64 m_allOutside = -1;    // changes by another connection (SQLite's data_version)
     // missingHighlights(): each highlighted text's matching key and key (language + '|' + text -> the two), asked of
     // the dictionary once (about 1 s for the owner's 4,000 highlights otherwise, at every count).
     QHash<QString, QPair<QString, QString>> m_highlightKeys;

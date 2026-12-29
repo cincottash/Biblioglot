@@ -20,7 +20,7 @@ Page {
     property double pinchedAt: 0   // when a pinch last ended: its fingers lifting is no swipe
     // The translation or the dictionary up (or closing): the page under it doesn't turn.
     // Contents and Notebook too.
-    function sheetUp() { return sheet.visible || card.visible || nav.visible }
+    function sheetUp() { return sheet.visible || card.visible || nav.visible || look.visible }
     // When they last closed: a second swipe, made because the first didn't seem to close them, turned the page (the
     // owner's report, 2026-12-28).
     property double navClosedAt: 0
@@ -38,7 +38,7 @@ Page {
         if (name === "contents") { nav.tab = 0; nav.open() }
         else if (name === "notebook") { nav.tab = 1; nav.open() }
         else if (name === "search") search.open()
-        else if (name === "look") { chrome = true; look.open() }
+        else if (name === "look") look.open()
         else if (name === "selection") { selectionBar.show(book.height * 0.3) }
         else if (name === "dictionary") { if (reader.app.showDictionary(book)) card.open() }
     }
@@ -97,7 +97,7 @@ Page {
     readonly property bool sheetsOnLeft: wide && practiceShown && dockFirst
     readonly property real sheetWidth: Math.round(Math.min(380, Math.max(280, width * 0.44)))
     // What the panel takes of the page's width, at the right (Practice and English Alongside there are under it).
-    readonly property real panelRoom: sideways && !sheetsOnLeft && (sheet.visible || card.visible) ? sheetWidth : 0
+    readonly property real panelRoom: sideways && !sheetsOnLeft && (sheet.visible || card.visible || look.visible) ? sheetWidth : 0
     onPanelRoomChanged: book.keepSelectionInView(panelRoom > 0)
 
     BookPage {
@@ -127,6 +127,7 @@ Page {
                 if (Date.now() - reader.dismissedAt < 500) return   // this tap closed the selection's bar
                 if (card.opened) { card.close(); return }   // it can be over the other one
                 if (sheet.opened) { sheet.close(); return }
+                if (look.opened) { look.close(); return }
                 if (book.hasSelection) {
                     // The selection goes, and its bar with it (left open, it took the next tap).
                     book.clearSelection()
@@ -511,19 +512,45 @@ Page {
                 textColor: reader.theme.fg
                 font.pixelSize: reader.theme.px(18)
                 font.family: reader.theme.serif
-                onClicked: look.opened ? look.close() : look.open()
+                onClicked: { reader.chrome = false; look.open() }
             }
         }
         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: reader.theme.line }
     }
-    // The chapter, how far into the book, and moving around: chapters, the beginning, a page or a percentage.
+    // The chapter, how far into the book, and moving around. Every edge in line with the ones over and under it (the owner's
+    // report, 2026-12-28: "nothing is lined up"), and no taller than it needs to be.
+    function setPlace() {
+        // The place in the book set by hand (the owner's request, 2026-12-17): otherwise it never goes back. Moving it
+        // back is asked first.
+        const q = reader.app.placeQuestion()
+        if (q.back) {
+            setPlaceText.text = q.text
+            setPlaceDialog.open()
+        } else if (reader.app.setPlaceHere()) {
+            reader.chrome = false
+        }
+    }
+    component MenuCell: AbstractButton {
+        id: cell
+        property string iconName
+        property bool on: false
+        Layout.fillWidth: true
+        Layout.preferredWidth: 1
+        implicitHeight: 52
+        contentItem: ColumnLayout {
+            spacing: 2
+            Icon { Layout.alignment: Qt.AlignHCenter; Layout.preferredWidth: 24; Layout.preferredHeight: 24; name: cell.iconName; color: cell.on ? reader.theme.accent : reader.theme.fg }
+            Label { Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter; text: cell.text; elide: Text.ElideRight; font.pixelSize: reader.theme.px(11); color: cell.on ? reader.theme.accent : reader.theme.fg }
+        }
+        background: Rectangle { radius: 10; color: cell.pressed ? Qt.rgba(0.5, 0.5, 0.5, 0.18) : "transparent" }
+    }
     Rectangle {
         id: bottomBar
         objectName: "bottomBar"
         visible: reader.chrome
         anchors.bottom: footer.top
         width: parent.width
-        height: navColumn.implicitHeight + 16
+        height: navColumn.implicitHeight + 20
         color: reader.theme.surface
         Rectangle { width: parent.width; height: 1; color: reader.theme.line }
         ColumnLayout {
@@ -531,7 +558,7 @@ Page {
             x: 12
             y: 10
             width: parent.width - 24
-            spacing: 4
+            spacing: 8
             Label {
                 Layout.fillWidth: true
                 text: reader.app.chapterTitle
@@ -541,56 +568,28 @@ Page {
             }
             Rectangle {
                 Layout.fillWidth: true
-                Layout.topMargin: 4
                 height: 4
                 radius: 2
                 color: reader.theme.line
                 Rectangle { width: parent.width * reader.app.progress; height: parent.height; radius: 2; color: reader.theme.accent }
             }
-            Button {
-                objectName: "alongsideButton"
-                Layout.fillWidth: true
-                Layout.topMargin: 4
-                flat: true
-                font.pixelSize: reader.theme.small
-                readonly property string language: reader.app.alongsideText.title || ""
-                text: reader.app.alongside ? qsTr("Hide %1 Alongside").arg(language) : qsTr("Show %1 Alongside").arg(language)
-                onClicked: reader.app.alongside = !reader.app.alongside
-            }
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 0
-                IconButton { objectName: "beginningButton"; theme: reader.theme; iconName: "beginning"; text: qsTr("Go to Beginning of Book"); onClicked: reader.app.goToBeginning() }
-                IconButton { objectName: "previousChapterButton"; theme: reader.theme; iconName: "chapterPrevious"; text: qsTr("Previous Chapter"); onClicked: reader.app.previousChapter() }
-                Button {
-                    objectName: "goToPageButton"
-                    Layout.fillWidth: true
-                    Layout.leftMargin: 4
-                    Layout.rightMargin: 4
-                    text: qsTr("Go to Page or Percent")
-                    flat: true
-                    font.pixelSize: reader.theme.small
-                    onClicked: goTo.open()
+                MenuCell { objectName: "beginningButton"; iconName: "beginning"; text: qsTr("Beginning"); Accessible.name: qsTr("Go to Beginning of Book"); onClicked: reader.app.goToBeginning() }
+                MenuCell { objectName: "previousChapterButton"; iconName: "chapterPrevious"; text: qsTr("Previous"); Accessible.name: qsTr("Previous Chapter"); onClicked: reader.app.previousChapter() }
+                MenuCell { objectName: "goToPageButton"; iconName: "search"; text: qsTr("Go To"); Accessible.name: qsTr("Go to Page or Percent"); onClicked: goTo.open() }
+                MenuCell { objectName: "setPlaceButton"; iconName: "bookmark"; text: qsTr("My Place"); Accessible.name: qsTr("Set My Place Here"); onClicked: reader.setPlace() }
+                MenuCell {
+                    objectName: "alongsideButton"
+                    readonly property string language: reader.app.alongsideText.title || ""
+                    iconName: "translate"
+                    on: reader.app.alongside
+                    text: language.charAt(0).toUpperCase() + language.slice(1)   // "español", in Spanish
+                    Accessible.name: on ? qsTr("Hide %1 Alongside").arg(language) : qsTr("Show %1 Alongside").arg(language)
+                    onClicked: reader.app.alongside = !reader.app.alongside
                 }
-                IconButton { objectName: "nextChapterButton"; theme: reader.theme; iconName: "chapterNext"; text: qsTr("Next Chapter"); onClicked: reader.app.nextChapter() }
-            }
-            // The place in the book set by hand (the owner's request, 2026-12-17): otherwise it never goes back.
-            // Moving it back is asked first.
-            Button {
-                objectName: "setPlaceButton"
-                Layout.fillWidth: true
-                flat: true
-                font.pixelSize: reader.theme.small
-                text: qsTr("Set My Place Here")
-                onClicked: {
-                    const q = reader.app.placeQuestion()
-                    if (q.back) {
-                        setPlaceText.text = q.text
-                        setPlaceDialog.open()
-                    } else if (reader.app.setPlaceHere()) {
-                        reader.chrome = false
-                    }
-                }
+                MenuCell { objectName: "nextChapterButton"; iconName: "chapterNext"; text: qsTr("Next"); Accessible.name: qsTr("Next Chapter"); onClicked: reader.app.nextChapter() }
             }
         }
     }
@@ -737,7 +736,7 @@ Page {
         footer: RowLayout {
             spacing: 8
             Item { Layout.fillWidth: true }
-            Button { text: qsTr("Cancel"); flat: true; onClicked: goTo.close() }
+            Button { text: qsTr("Cancel"); flat: true; Layout.bottomMargin: 12; onClicked: goTo.close() }
             Button { objectName: "goToGo"; text: qsTr("Go"); highlighted: true; Layout.rightMargin: 12; Layout.bottomMargin: 12; onClicked: goTo.go() }
         }
     }
@@ -882,10 +881,10 @@ Page {
         objectName: "lookPanel"
         app: reader.app
         theme: reader.theme
-        x: parent.width - width - 8
-        y: topBar.height + 4
-        width: Math.min(380, parent.width - 16)
-        height: Math.min(parent.height - topBar.height - 60, 720)
+        page: book
+        side: reader.sideways
+        onLeft: reader.sheetsOnLeft
+        sideWidth: reader.sheetWidth
         onSettingsRequested: reader.settingsRequested()
     }
 

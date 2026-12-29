@@ -19,7 +19,7 @@ once if you switch to another program first), when you come back after a while, 
   an earlier chapter, and the book still opens where you got to (**Back to Page …** returns to the page you were rereading;
   **Mark as Unread** starts a book over). If a later place arrives before you turn a page, the book moves there; once you're
   reading, it's offered instead.
-- **Set My Place Here** (the **Go** menu, or a right-click on a word; on the phone, the reader menu's bottom bar) is the
+- **Set My Place Here** (the **Go** menu, or a right-click on a word; on the phone, **My Place** at the bottom of the reader's menu) is the
   exception: this page, or that word, becomes the place the book opens at, on your other devices too, also when you have read
   further. Moving the place back is asked first; reading on from there counts as before.
 - **What counts as reading a page:** turning a couple of pages to it, or doing anything with its words: selecting one, looking

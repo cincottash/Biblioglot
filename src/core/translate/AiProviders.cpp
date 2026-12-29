@@ -306,8 +306,8 @@ void GeminiProvider::send(const TranslationRequest& request, Done done, std::sha
 {
     if (tries->over) return;   // answered meanwhile (a try that waited a moment)
     // A while since the last request: its connection may have been closed by Google meanwhile; a new one costs a moment.
-    if (m_busy == 0 && (!m_lastUsed.isValid() || m_lastUsed.elapsed() > kIdleMs)) m_net->clearConnectionCache();
-    m_lastUsed.restart();
+    if (m_busy == 0 && QDateTime::currentMSecsSinceEpoch() - m_lastUsed > kIdleMs) m_net->clearConnectionCache();
+    m_lastUsed = QDateTime::currentMSecsSinceEpoch();
     const bool paragraphs = request.kind == TranslationRequest::Kind::Paragraphs;
     QUrl url = m_base;
     url.setPath(QStringLiteral("/v1beta/models/%1:generateContent").arg(model));
@@ -383,7 +383,7 @@ void GeminiProvider::send(const TranslationRequest& request, Done done, std::sha
     connect(reply, &QNetworkReply::finished, this, [this, reply, request, done, tries, trace, model, room] {
         reply->deleteLater();
         --m_busy;
-        m_lastUsed.restart();
+        m_lastUsed = QDateTime::currentMSecsSinceEpoch();
         tries->running.removeOne(model);
         if (tries->over) return;   // another try answered, or the question was given up: this one was stopped
         QByteArray raw;
