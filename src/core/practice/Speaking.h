@@ -1,9 +1,9 @@
 // Speak: practice saying the book's language aloud (the owner's request, 2026-12-28: "Add an Ai i can talk to in order to
 // practice my pronunciation"), two ways: Repeat After Me (a sentence from the Word List said aloud, and what to change)
-// and Conversation (talking about what is being read, one turn at a time).
+// and Conversation (talking about what is being read, live: LiveTalk.h; what it is told and the meaning of what it said
+// come from here).
 //
-// Gemini listens to each recording and answers in text, which the device's own voice says: no live connection, and a turn
-// costs a small part of a cent. A recording is sent when its button is tapped, never by itself, and isn't kept.
+// Repeat After Me sends one recording when its button is tapped, never by itself, and keeps none.
 //
 // Repeat After Me never shows Gemini the sentence with the recording: asked with it (until v0.7.61), it wrote the sentence
 // down as heard whatever was said ("El pelo corre por la cama" for "El perro corre por la calle": every word clear). It
@@ -43,8 +43,6 @@ struct SpeakSentence {
 QList<SpeakSentence> speakSentences(const QList<WordEntry>& words, const QString& language, quint32 seed = 0);
 // A few simple ones, for a Word List without any.
 QList<SpeakSentence> starterSentences(const QString& language, const QString& readerLanguage);
-// What the conversation opens with (no question to Gemini until something is said).
-QString conversationOpening(const QString& language);
 
 // ---- what came back ----
 
@@ -69,8 +67,10 @@ SpokenCheck compareHeard(const QString& sentence, const QString& heard, const QS
 struct SpokenTurn {              // Conversation
     bool mine = false;
     QString text;                // what was said (mine: as it was heard)
-    QString note;                // mine: what to change; empty: clear
-    QString translation;         // the other side's, in the reader's language
+    QString note;                // mine: how to say a word better ("río: start with a rolled r."), a line for each
+    QString translation;         // the other side's, in the reader's language, once it was asked for
+    bool meaning = false;        // the translation is shown
+    bool operator==(const SpokenTurn&) const = default;
 };
 
 // What the conversation knows: what is being read, and words learned lately.
@@ -103,35 +103,32 @@ public:
     void setModel(const QString& model) { m_model = model.trimmed(); }
 
     using Checked = std::function<void(const SpokenCheck& check, const QString& problem)>;
-    using Answered = std::function<void(const SpokenTurn& mine, const SpokenTurn& reply, const QString& problem)>;
     // One question at a time: another one takes the place of the one on its way (whose answer is dropped).
     // check() answers twice when a word wasn't clear: at once with the words marked (tipsComing), and again with the tips.
     // Between the two isAsking() is false: the next try needn't wait for them.
     void check(const QString& sentence, const QString& language, const QByteArray& pcm, Checked done);
-    void answer(const SpeakTopic& topic, const QList<SpokenTurn>& before, const QByteArray& pcm, Answered done);
+    // What the other side said, in the reader's language (isAsking() stays false).
+    void translate(const QString& text, const QString& language, std::function<void(const QString& meaning, const QString& problem)> done);
     void cancel();
     bool isAsking() const { return m_asking; }
 
     // The questions and their answers' shapes (tests).
     static QString listenPrompt(const QString& language, const QString& to);
     static QString tipsPrompt(const SpokenCheck& check, const QString& sentence, const QString& language, const QString& to);
-    static QString talkSystemPrompt(const SpeakTopic& topic, const QString& to);
+    // The live conversation's: who the other side is and how it talks, with what was said before it goes on.
+    static QString talkSystemPrompt(const SpeakTopic& topic, const QList<SpokenTurn>& before, const QString& to);
     static void addTips(SpokenCheck& check, const QJsonObject& answer);
 
     static void setHedgeMsForTests(int ms) { s_hedgeMs = ms; }
 
-    // The conversation has models of its own, whatever translates words: the smallest one (fast, and all a word needs)
-    // misheard clear speech and answered like a phrase book (the owner's report, 2026-12-28).
-    static constexpr const char* kTalkModel = "gemini-flash-latest";
-    static constexpr const char* kTalkOther = "gemini-3.5-flash";
     static constexpr int kTimeoutMs = 45000;
     // No answer after this long: asked once more alongside, on a connection of its own, and the first answer counts. A
     // phone's connection dies without a word while it sleeps or changes from Wi-Fi to mobile data, and the question sat
     // on it for 45 s (the owner's report, 2026-12-28: "it took forever to check").
-    static constexpr int kHedgeMs = 2500, kHedgeTalkMs = 5000;
+    static constexpr int kHedgeMs = 2500;
     static constexpr qint64 kIdleMs = 30000;   // connections unused for longer aren't used again
     static constexpr int kMaxTries = 3;
-    static constexpr int kTurnsKept = 16;   // of the conversation, sent with each question
+    static constexpr int kTurnsKept = 16;   // of the conversation, told when it goes on
     static constexpr int kTips = 4;         // words a tip is asked for: the first ones
 
 private:
@@ -140,9 +137,6 @@ private:
     struct Question {
         QJsonObject body, schema;
         QString model, other;    // the one asked, and the one asked when it is busy or silent
-        QString thinking = QStringLiteral("minimal");
-        int hedgeMs = kHedgeMs;
-        int maxTokens = 1024;
         bool quiet = false;      // isAsking() stays false
         Reply done;
         int number = 0, tries = 0, running = 0;

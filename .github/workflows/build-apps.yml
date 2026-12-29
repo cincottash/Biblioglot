@@ -199,8 +199,9 @@ jobs:
       - uses: jurplel/install-qt-action@v4
         with:
           version: "6.8.3"
-          # Hear Pronunciation: Qt TextToSpeech (and Qt Multimedia, which it needs), through speech-dispatcher.
-          modules: "qtspeech qtmultimedia"
+          # Hear Pronunciation: Qt TextToSpeech (and Qt Multimedia, which it needs), through speech-dispatcher. Speak's live
+          # conversation: Qt WebSockets.
+          modules: "qtspeech qtmultimedia qtwebsockets"
           cache: true
 
       - name: Install build tools and the libraries Qt needs
@@ -386,7 +387,7 @@ jobs:
           host: all_os
           target: android
           arch: android_arm64_v8a
-          modules: "qtspeech qtmultimedia"   # Hear Pronunciation and Read Aloud (the phone's voices)
+          modules: "qtspeech qtmultimedia qtwebsockets"   # the phone's voices; Speak's live conversation
           cache: true
 
       - uses: actions/cache@v4

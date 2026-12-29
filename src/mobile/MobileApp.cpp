@@ -486,8 +486,8 @@ MobileApp::MobileApp(const QString& dataFolder, QObject* parent) : QObject(paren
         announce(&MobileApp::downloadChanged);
         announce(&MobileApp::optionsChanged);   // Translate's engines are listed again
     });
-    // Speak (the owner's request, 2026-12-28): Gemini listens, the phone's own voice answers, quiet while the
-    // microphone listens.
+    // Speak (the owner's request, 2026-12-28): the phone's own voice reads the sentences, quiet while the microphone
+    // listens.
     m_audio = new PhoneAudiobooks(m_library.get(), m_folder, this);
     connect(m_audio, &PhoneAudiobooks::said, this, &MobileApp::setMessage);
     m_speak = new SpeakSession(this);
@@ -2149,7 +2149,7 @@ void MobileApp::setAppActive(bool active)
 {
     if (active) setFontScale(android_system::fontScale());   // changed in Android's settings meanwhile
     const qint64 awayFor = active && m_awaySince ? QDateTime::currentMSecsSinceEpoch() - m_awaySince : 0;
-    m_speak->setAway(!active);   // the microphone doesn't go on listening, nor Speak go on talking, behind another app
+    m_speak->setAway(!active);   // the microphone doesn't go on listening behind another app
     // The phone shows another app, or its screen goes off: the time so far counts, then nothing until it is back.
     if (!active) {
         if (m_settingsTimer.isActive()) saveSettingsNow();
@@ -2581,15 +2581,17 @@ QVariantMap MobileApp::speakPractice() const
 {
     const SpeakSession& s = *m_speak;
     const core::SpeakSentence& sentence = s.sentence();
-    static const char* const states[] = {"ready", "recording", "asking"};
+    static const char* const states[] = {"ready", "recording", "asking", "connecting", "listening", "speaking"};
     QVariantList turns;
     for (const core::SpokenTurn& t : s.turns())
         turns << QVariantMap{{QStringLiteral("mine"), t.mine},
                              {QStringLiteral("text"), t.text},
                              {QStringLiteral("note"), t.mine ? SpeakSession::noteHtml(t.note) : QString()},
-                             {QStringLiteral("translation"), t.translation}};
+                             {QStringLiteral("translation"), t.translation},
+                             {QStringLiteral("meaning"), t.meaning}};
     return {{QStringLiteral("mode"), s.mode() == SpeakSession::Repeat ? QStringLiteral("repeat") : QStringLiteral("talk")},
             {QStringLiteral("state"), QString::fromLatin1(states[s.state()])},
+            {QStringLiteral("talking"), s.isTalking()},
             {QStringLiteral("button"), s.buttonText()},
             {QStringLiteral("problem"), s.problem()},
             {QStringLiteral("missing"), s.missing()},
@@ -2621,6 +2623,7 @@ void MobileApp::nextSpeakSentence() { m_speak->nextSentence(); }
 void MobileApp::hearSpeakSentence() { m_speak->hearSentence(); }
 void MobileApp::hearMySpeaking() { m_speak->hearMe(); }
 void MobileApp::hearSpeakTurn(int index) { m_speak->hearTurn(index); }
+void MobileApp::toggleSpeakMeaning(int index) { m_speak->toggleMeaning(index); }
 void MobileApp::startSpeakOver() { m_speak->startOver(); }
 
 void MobileApp::hearWord(int id)
