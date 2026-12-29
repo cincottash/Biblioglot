@@ -243,6 +243,7 @@ QByteArray EchoGate::through(const QByteArray& pcm, double voice)
         const QByteArray frame = m_rest.left(kFrame);
         m_rest.remove(0, kFrame);
         if (voice < 0.002) {   // nothing plays: everything counts
+            if (!m_open && m_loud > 0) out += m_held;   // somebody had just begun to talk as it ended
             m_open = true;
             m_loud = 0;
             m_held.clear();
