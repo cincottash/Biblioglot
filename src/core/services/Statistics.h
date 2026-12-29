@@ -1,11 +1,9 @@
-// Reading and learning statistics, from the library database:
-// - the reading log (time read, pages turned and characters read per book and local day, written by the reader),
-// - the word log (words added) and practice (reviews, cards learned),
-// - the library (books finished and in progress).
+// What the statistics count (core/services/Dashboard.h makes the figures of it): the reading log, written by the reader
+// (time read, pages turned and characters read per book and local day), and the flashcards gone through each day.
 #pragma once
 
 #include <QDate>
-#include <QList>
+#include <QHash>
 #include <QString>
 
 namespace core {
@@ -25,36 +23,21 @@ private:
     QString m_connection;
 };
 
-struct DayStats {
-    QDate day;
-    int readingSeconds = 0;
-    int pages = 0;
-    int newWords = 0;     // words added to the word log (looked up or highlighted)
-    int reviews = 0;      // practice cards answered
-};
+// Nothing read, no words and no practice yet.
+bool nothingToCount(Library* library);
 
-struct BookStats {
-    int bookId = 0;
-    QString title, author;
-    int seconds = 0, pages = 0, words = 0;
-    double progress = 0;   // 0..1
-    bool finished = false;
-};
+// The local days of UTC times ("2026-12-29T03:34:56Z", as words, notes and reviews have them). For thousands of them: the
+// moment a UTC day turns into the next local one is worked out once.
+class LocalDays {
+public:
+    QDate operator()(const QString& iso);
 
-struct Statistics {
-    int todaySeconds = 0, weekSeconds = 0, monthSeconds = 0, totalSeconds = 0;   // week: the last 7 days, month: 30
-    int pagesWeek = 0;
-    int streak = 0, bestStreak = 0;       // days in a row with reading (a minute or more) or practice
-    int booksFinished = 0, booksReading = 0;
-    int words = 0, wordsWeek = 0;
-    int cardsLearned = 0;                 // cards in review (past the learning steps)
-    int reviewsToday = 0, reviewsMonth = 0;
-    int retentionMonth = -1;              // % of the last 30 days' reviews answered Hard, Good or Easy; -1: none
-    QList<DayStats> days;                 // the last `days` days, oldest first, today last
-    QList<BookStats> books;               // books read or with words, most time first
+private:
+    struct Turn {
+        QDate before, after;
+        QString at;   // "18:30:00"
+    };
+    QHash<QString, Turn> m_turns;
 };
-
-// `today`: the local date the figures end on (tests pass their own).
-Statistics computeStatistics(Library* library, const QDate& today, int days = 30);
 
 }  // namespace core

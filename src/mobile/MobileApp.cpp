@@ -1483,52 +1483,7 @@ void MobileApp::finishWelcome(const QString& reader, const QStringList& download
 
 // ---------------------------------------------------------------- Statistics
 
-namespace {
-QString duration(int seconds)
-{
-    const int minutes = seconds / 60;
-    if (minutes < 60) return QCoreApplication::translate("StatisticsView", "%1 min").arg(QLocale().toString(minutes));
-    return QCoreApplication::translate("StatisticsView", "%1 h %2 min").arg(QLocale().toString(minutes / 60)).arg(minutes % 60, 2, 10, QLatin1Char('0'));
-}
-}  // namespace
-
-QVariantMap MobileApp::statistics() const
-{
-    if (!m_library) return {};
-    // The open book's time so far counts too.
-    const_cast<MobileApp*>(this)->creditReading(false, 0);
-    const_cast<MobileApp*>(this)->flushReading();
-    const core::Statistics s = core::computeStatistics(m_library.get(), QDate::currentDate(), 30);
-    const QLocale loc;
-    QVariantList days, books;
-    for (const core::DayStats& d : s.days)
-        days << QVariantMap{{QStringLiteral("label"), loc.toString(d.day, QStringLiteral("d MMM"))},
-                            {QStringLiteral("minutes"), d.readingSeconds / 60.0},
-                            {QStringLiteral("words"), d.newWords},
-                            {QStringLiteral("reviews"), d.reviews}};
-    for (const core::BookStats& b : s.books)
-        books << QVariantMap{{QStringLiteral("id"), b.bookId},
-                             {QStringLiteral("title"), b.title.isEmpty() ? tr("(a removed book)") : b.title},
-                             {QStringLiteral("time"), duration(b.seconds)},
-                             {QStringLiteral("pages"), loc.toString(b.pages)},
-                             {QStringLiteral("words"), loc.toString(b.words)},
-                             {QStringLiteral("progress"), b.finished ? tr("Finished") : QStringLiteral("%1 %").arg(qRound(b.progress * 100))}};
-    return {{QStringLiteral("today"), duration(s.todaySeconds)},
-            {QStringLiteral("week"), duration(s.weekSeconds)},
-            {QStringLiteral("streak"), loc.toString(s.streak)},
-            {QStringLiteral("finished"), loc.toString(s.booksFinished)},
-            {QStringLiteral("words"), loc.toString(s.words)},
-            {QStringLiteral("learned"), loc.toString(s.cardsLearned)},
-            {QStringLiteral("reviewsToday"), loc.toString(s.reviewsToday)},
-            {QStringLiteral("retention"), s.retentionMonth < 0 ? QStringLiteral("–") : QStringLiteral("%1 %").arg(s.retentionMonth)},
-            {QStringLiteral("summary"),
-             tr("Best run: %1 days · Pages turned in the last 7 days: %2 · Books being read: %3 · All time: %4 · New words in the last 7 days: %5")
-                 .arg(loc.toString(s.bestStreak), loc.toString(s.pagesWeek), loc.toString(s.booksReading), duration(s.totalSeconds), loc.toString(s.wordsWeek))},
-            {QStringLiteral("empty"), s.totalSeconds == 0 && s.words == 0 && s.reviewsMonth == 0 && s.pagesWeek == 0},
-            {QStringLiteral("totalSeconds"), s.totalSeconds},
-            {QStringLiteral("days"), days},
-            {QStringLiteral("books"), books}};
-}
+bool MobileApp::statsEmpty() const { return core::nothingToCount(m_library.get()); }
 
 namespace {
 

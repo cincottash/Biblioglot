@@ -3,6 +3,7 @@
 #include "Annotations.h"
 #include "DashboardLook.h"
 #include "Library.h"
+#include "Statistics.h"
 #include "core/translate/LanguagePacks.h"
 
 #include <QCoreApplication>
@@ -25,13 +26,6 @@ namespace {
 
 QString T(const char* s) { return QCoreApplication::translate("Dashboard", s); }
 
-// Words, notes and reviews have UTC times; the dashboard counts them by the reader's local day.
-QDate localDay(const QString& iso)
-{
-    QDateTime t = QDateTime::fromString(iso, Qt::ISODateWithMs);
-    if (!t.isValid()) t = QDateTime::fromString(iso, Qt::ISODate);
-    return t.isValid() ? t.toLocalTime().date() : QDate();
-}
 
 QString number(double v) { return QLocale().toString(qint64(std::llround(v))); }
 
@@ -260,6 +254,7 @@ QList<Card> dashboard(Library* library, const Range& range, const QDate& today, 
     };
     QList<DeviceRow> devices;
     QString thisDevice = T("This Device");
+    LocalDays localDay;   // words, notes and reviews have UTC times; they count for the reader's local day
 
     const QDate first = range.days > 0 ? today.addDays(-(range.days - 1)) : QDate();
     auto inRange = [&](const QDate& d) { return d.isValid() && d <= today && (!first.isValid() || d >= first); };

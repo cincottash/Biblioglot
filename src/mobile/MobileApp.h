@@ -445,9 +445,7 @@ public:
     Q_INVOKABLE void haptic(const QString& kind);
     QStringList hapticsForTests() const { return m_haptics; }
 
-    // Statistics (as on the desktop): {today, week, streak, finished, words, learned, reviewsToday, retention,
-    // summary, empty, days [{label, minutes, words, reviews}], books [{id, title, time, pages, words, progress}]}.
-    Q_INVOKABLE QVariantMap statistics() const;
+    Q_INVOKABLE bool statsEmpty() const;   // nothing read, no words, no practice yet
     // The statistics dashboard (as on the desktop, the owner's request, 2026-12-07): the cards shown, in the order
     // chosen, over the days of Settings' statsRangeDays (options), for every book or one (bookId 0: all). Each is a
     // card of core::stats::toVariant plus "chosen" (how it is shown), "styles" [{key, name}], "wideNow" (`narrow`, a phone

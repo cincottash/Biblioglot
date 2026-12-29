@@ -137,7 +137,6 @@ public:
     void setTheme(const Theme& t);
     void setToday(std::function<QDate()> today) { m_today = std::move(today); }   // tests
     void refresh();
-    const core::Statistics& stats() const { return m_stats; }
 
     // The cards (tests and the phone's twin): every card computed, by id; its tile; the one opened (empty: none).
     const core::stats::Card* card(const QString& id) const;
@@ -189,7 +188,6 @@ private:
     core::Library* m_library;
     Settings& m_settings;
     std::function<QDate()> m_today;
-    core::Statistics m_stats;
     QList<core::stats::Card> m_cards;
     QList<core::stats::Card> m_defaults;   // every card without figures: titles, kinds, the default order
     QHash<QString, StatTile*> m_tileById;

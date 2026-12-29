@@ -898,7 +898,6 @@ void StatisticsView::setTheme(const Theme& t)
 void StatisticsView::refresh()
 {
     const QDate today = m_today ? m_today() : QDate::currentDate();
-    m_stats = core::computeStatistics(m_library, today, 30);
     m_filling = true;
     // The days counted, and the books to choose from (by title; the one chosen stays chosen).
     if (QAbstractButton* b = m_range->button(m_settings.statsRangeDays)) b->setChecked(true);
@@ -930,8 +929,7 @@ void StatisticsView::refresh()
         }
         t->setCard(c, styleOf(c.id));
     }
-    const core::Statistics& s = m_stats;
-    m_empty->setVisible(s.totalSeconds == 0 && s.words == 0 && s.reviewsMonth == 0);
+    m_empty->setVisible(core::nothingToCount(m_library));
     m_grid->setLocked(m_settings.statsLocked);
     m_lock->setIcon(icons::icon(m_settings.statsLocked ? "lock" : "unlock", m_theme.fg));
     m_lock->setToolTip(m_settings.statsLocked ? tr("Unlock the Cards") : tr("Lock the Cards"));
