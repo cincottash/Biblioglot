@@ -181,7 +181,7 @@ QString androidRead(const QString& name)
 }
 #endif
 
-#if defined(Q_OS_UNIX) && !defined(Q_OS_MACOS) && !defined(Q_OS_ANDROID)
+#if defined(Q_OS_UNIX) && !defined(Q_OS_MACOS) && !defined(Q_OS_IOS) && !defined(Q_OS_ANDROID)
 // libsecret is loaded when needed, so the app runs (keys kept for the session) where it isn't installed.
 struct SecretSchemaAttribute {
     const char* name;
