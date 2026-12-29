@@ -526,7 +526,7 @@ QList<Card> dashboard(Library* library, const Range& range, const QDate& today, 
         }
         c.labels = lastWeek;
         c.value = duration(int(seconds));
-        c.detail = T("%1 a day").arg(duration(int(seconds / 7)));
+        if (seconds >= 7 * 60) c.detail = T("%1 a day").arg(duration(int(seconds / 7)));
         c.unit = T("min");
         double before = 0;
         int best = -1, active = 0;

@@ -244,7 +244,8 @@ Page {
         objectName: "statsCards"
         anchors.fill: parent
         // Left shown under an opened card (which covers it): hiding it left bits of its line icons drawn over the
-        // header in the off-screen test pictures.
+        // header in the off-screen test pictures. (A screen reader is told to pass over it then: `covered`.)
+        readonly property bool covered: stats.opened !== ""
         enabled: stats.opened === ""
         contentHeight: body.height + 40
         clip: true
@@ -275,8 +276,10 @@ Page {
                             width: (ranges.width - 8) / 5
                             height: 36
                             Accessible.name: stats.rangeName(modelData)
+                            Accessible.ignored: flick.covered
                             background: Rectangle { radius: 18; color: range.chosen ? stats.colors.chosen : "transparent" }
                             contentItem: Label {
+                                Accessible.ignored: true   // (the button says it)
                                 text: stats.rangeShort(range.modelData)
                                 horizontalAlignment: Text.AlignHCenter
                                 verticalAlignment: Text.AlignVCenter
@@ -336,6 +339,7 @@ Page {
             // The sentence over the cards: its words quiet, its figures strong.
             Text {
                 objectName: "statsHeadline"
+                Accessible.ignored: flick.covered
                 width: Math.min(parent.width, 860)
                 topPadding: 18
                 bottomPadding: 20
@@ -407,6 +411,7 @@ Page {
                             pressAndHoldInterval: 400
                             Accessible.role: Accessible.Button
                             Accessible.name: (slot.card.title || "") + ", " + slot.value
+                            Accessible.ignored: flick.covered
                             Accessible.onPressAction: stats.open(slot.cid)
                             // (No preventStealing: with it MouseArea never starts its own drag. The page doesn't scroll
                             // while a card is carried: flick.interactive is off then.)
@@ -619,6 +624,8 @@ Page {
                 muted: stats.theme.muted
                 dark: stats.theme.dark
                 textScale: stats.theme.fontScale
+                Accessible.role: Accessible.Chart
+                Accessible.name: card.title ? card.title + ": " + card.value + (card.detail ? " (" + card.detail + ")" : "") : ""
                 // A tap says what is under the finger.
                 TapHandler {
                     onTapped: (point) => {
