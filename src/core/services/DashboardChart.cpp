@@ -21,6 +21,9 @@ namespace {
 
 QString T(const char* s) { return QCoreApplication::translate("Dashboard", s); }
 
+// A minute counts once it is over, in every figure (duration() too).
+int wholeMinutes(double v) { return int(std::floor(qMax(0.0, v) + 1e-6)); }
+
 // The categorical colors, in their fixed order (never cycled: past eight, the parts fold into "Other"), each stepped
 // for a light and a dark surface.
 const char* kLight[] = {"#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6", "#e34948"};
@@ -302,9 +305,11 @@ private:
     void mark(const QRectF& r, const QString& text, const QPainterPath& shape = {}) { marks << ChartMark{r, text, shape}; }
     bool faded(int i) const { return m_o.hover >= 0 && m_o.hover != i; }
 
+    int whole(double v) const { return m_card.unit == T("min") ? wholeMinutes(v) : qRound(v); }
+
     QString valueText(double v) const
     {
-        if (m_card.unit == T("min")) return duration(int(std::llround(v)) * 60);
+        if (m_card.unit == T("min")) return duration(whole(v) * 60);
         const QString n = std::abs(v - std::round(v)) < 0.05 ? QLocale().toString(qint64(std::llround(v))) : QLocale().toString(v, 'f', 1);
         if (m_card.unit.isEmpty()) return n;
         if (std::llround(v) == 1) {   // "1 page"
@@ -408,7 +413,7 @@ private:
             const bool now = i == n - 1;
             const QRectF bar(x, plot.bottom() - h, w, h);
             p->fillPath(roundedTop(bar, qMin(10.0, h / 2 + 2)), v > 0 ? alpha(m_mark, m_o.hover == i || now ? 1 : 0.55) : m_c.track);
-            if (v > 0) line(QLocale().toString(qRound(v)), bold, m_c.text, x - step / 2, bar.top() - top + 1, w + step, Qt::AlignHCenter);
+            if (whole(v) > 0) line(QLocale().toString(whole(v)), bold, m_c.text, x - step / 2, bar.top() - top + 1, w + step, Qt::AlignHCenter);
             const QDate d = dayOf(m_card.labels.value(i));
             line(QLocale().dayName(d.isValid() ? d.dayOfWeek() : i + 1, QLocale::ShortFormat), now ? bold : day, now ? m_c.text : m_c.dim, plot.left() + step * i, plot.bottom() + 8, step,
                  Qt::AlignHCenter);
@@ -702,13 +707,13 @@ private:
             p->drawRoundedRect(r, radius, radius);
             const double sx = ph ? 6 : qMin(9.0, w * 0.14), sy = qMin(ph ? 4.0 : 6.0, h * 0.1);
             line(QString::number(i + 1), read ? number : quiet, ink, r.left() + sx, r.top() + sy, w - 2 * sx);
-            if (read && h >= least - 4) line(QLocale().toString(qMax(1, qRound(v))), minutes, ink, r.left() + sx - 4, r.bottom() - sy - height(minutes), w - 2 * sx + 4, Qt::AlignRight);
+            if (read && h >= least - 4) line(QLocale().toString(qMax(1, wholeMinutes(v))), minutes, ink, r.left() + sx - 4, r.bottom() - sy - height(minutes), w - 2 * sx + 4, Qt::AlignRight);
             if (today) {
                 p->setPen(QPen(m_mark, 2.5));
                 p->setBrush(Qt::NoBrush);
                 p->drawRoundedRect(r.adjusted(-3.2, -3.2, 3.2, 3.2), radius + 3, radius + 3);
             }
-            mark(r, read ? QStringLiteral("%1: %2, %3").arg(dayText(m_card.labels.value(i)), valueText(qMax(1.0, std::round(v))), m_card.parts.value(owner).label)
+            mark(r, read ? QStringLiteral("%1: %2, %3").arg(dayText(m_card.labels.value(i)), valueText(qMax(1.0, v)), m_card.parts.value(owner).label)
                          : QStringLiteral("%1: %2").arg(dayText(m_card.labels.value(i)), valueText(0)));
         }
         return 0;
@@ -1363,7 +1368,9 @@ bool freshLayout(QStringList& order, QStringList& styles, QStringList& wide)
 Table tableOf(const Card& c)
 {
     Table t;
-    auto figure = [](double v) {
+    const bool minutes = c.unit == T("min");
+    auto figure = [minutes](double v) {
+        if (minutes) return QLocale().toString(wholeMinutes(v));
         return std::abs(v - std::round(v)) < 0.05 ? QLocale().toString(qint64(std::llround(v))) : QLocale().toString(v, 'f', 1);
     };
     const QString unit = c.unit.isEmpty() ? QString() : QStringLiteral(" (%1)").arg(c.unit);
