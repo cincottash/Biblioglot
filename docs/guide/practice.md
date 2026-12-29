@@ -71,10 +71,9 @@ A section of Practice; on the phone, **Speak** on the Practice page. It needs a 
 and a microphone. The round button (or <kbd>Space</kbd>) starts and stops it.
 
 - **Repeat After Me** shows a sentence from your Word List (**Hear It** reads it aloud). Click the button, say it, and click
-  again: Gemini writes down what it
-  hears without knowing the sentence, and the words that came out as other ones, or not at all, are marked, with how they
-  sounded and what to change. **Hear Me** plays your recording. A foreign accent is fine as long as the words are understood.
-  A single sound between two similar words ("pero" for "perro") can go unnoticed.
+  again: Gemini writes down what it hears without knowing the sentence, and the words that came out as other ones, or not at
+  all, are marked, with how they sounded and what to change. **Hear Me** plays your recording. A foreign accent is fine as long
+  as the words are understood. A single sound between two similar words ("pero" for "perro") can go unnoticed.
 - **Conversation** is a live talk, as on the phone: click once and speak whenever you like, about the book you are reading or
   anything else. Gemini answers aloud at once, and stops when you break in. What you both say is written down as you talk, with
   a tip under a word of yours that was hard to understand; click Gemini's words to see what they mean. Click the button again
