@@ -184,6 +184,8 @@ int main(int argc, char** argv)
 #ifdef Q_OS_IOS
     apple_system::prepareSound();   // (its font is Apple's own already)
     setDeviceWord(apple_system::deviceName());
+    // Files › On My iPad › Biblioglot, and iTunes: shown there from the first start, as a place to copy audiobooks to.
+    QDir(QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)).mkpath(QStringLiteral("Audiobooks"));
 #else
     ui.setFamilies({QStringLiteral("Roboto"), QStringLiteral("Segoe UI"), QStringLiteral("Noto Sans"), QStringLiteral("Atkinson Hyperlegible")});
 #endif

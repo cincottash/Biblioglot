@@ -9,6 +9,7 @@
 | **[Practice](practice.md)** | Flashcards, the Word List and decks, speaking practice, statistics |
 | **[Highlights and notes](highlights-and-notes.md)** | Highlights, bookmarks, the Notebook, Kindle imports, search |
 | **[Sync and the phone](sync-and-phone.md)** | The same place, highlights and words on every device; the Android app |
+| **[iPad](ipad.md)** | Putting the app on an iPad from a Windows PC or a Mac |
 | **[Reading](reading.md)** | Turning pages, text and layout, panels, themes, settings |
 | **[Library and book formats](library.md)** | Adding and sorting books, folders of thousands, audiobooks; every format, PDFs, scans and comics |
 | **[Reference](reference.md)** | Keyboard shortcuts, the command line, credits |
