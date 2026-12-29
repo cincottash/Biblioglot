@@ -29,7 +29,8 @@ Page {
             qsTr("Tap + (Add Book) and choose a book on this phone: EPUB, Kindle (MOBI, AZW3), FB2, comics (CBZ), text and more. Books with DRM can't be opened."),
             qsTr("Tap a book to read it; press and hold it for its menu: Collections, Edit Details, Mark as Finished, Mark as Unread, Remove from Library."),
             qsTr("Above the books: the filter (Reading, Finished, a language, a collection) and the order, on one line. The magnifying glass at the top searches titles and authors; the ⋮ menu has Search All Books, Go to Latest Bookmark and Show List."),
-            qsTr("Continue Reading opens the book you read last where you left it.") ] },
+            qsTr("Continue Reading opens the book you read last where you left it."),
+            qsTr("Audiobooks, in the library: + (Add Audiobook) takes a folder on this phone with an audiobook, or with a folder for each. The sound goes on when you leave its page or turn the screen off; the bar at the bottom pauses it. Speed, Sleep Timer and the chapters are on its page.") ] },
         { title: qsTr("Reading"), lines: [
             qsTr("Swipe left or right to turn the page. A tap never turns it: a tap on a word selects it, and a tap beside the words or on the page line at the bottom opens the menu (a tap on a link follows it; on a picture, shows it full screen)."),
             qsTr("The menu: Contents and Notebook, Search, Bookmark This Page, and Aa for the text and layout. At the bottom: the chapter, Go to Page or Percent, the previous and next chapter."),

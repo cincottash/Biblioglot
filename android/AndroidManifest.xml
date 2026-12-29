@@ -17,6 +17,10 @@
     <!-- A tablet without a microphone still gets the app. -->
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
+    <!-- Audiobooks play on with the screen off or another app in front (SoundService.java); none of these asks anything. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- %%INSERT_FEATURES -->
     <!-- enableOnBackInvokedCallback (below): Back goes to the app's own handler (BackHandler.java) on every Android from
          13 on, as Android 16 does anyway for apps built for it: the same path on every phone. -->
@@ -64,6 +68,12 @@
                 android:name="android.app.background_running"
                 android:value="true" />
         </activity>
+
+        <service
+            android:name="org.cincottash.freereader.SoundService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback"
+            android:stopWithTask="true" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

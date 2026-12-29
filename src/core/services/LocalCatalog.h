@@ -49,7 +49,7 @@ struct CatalogFolder {
     int only = -1;             // CatalogItem::Kind: only these are listed (-1: both)
     bool watched = true;       // looked through again at every start
     bool gutenberg = false;    // Project Gutenberg's own list names its books
-    QString name() const { return gutenberg ? QStringLiteral("Project Gutenberg") : path.mid(path.lastIndexOf(QLatin1Char('/'), -2) + 1); }
+    QString name() const;
 };
 
 // Where something that isn't in the catalog belongs in one of its orders (LocalCatalog::find): the same letters its own
@@ -133,7 +133,10 @@ public:
     static QString authorFromList(const QString& authors);   // "Cervantes Saavedra, Miguel de, 1547-1616; Ormsby, John [Translator]"
     static QStringList audioSuffixes();
 
-    void setListerForTests(Lister lister) { m_lister = std::move(lister); }
+    // How a folder is looked through: by default as a folder of this computer's. Android's folders are addresses, listed by
+    // Android itself; called on a thread of its own.
+    void setLister(Lister lister) { m_lister = std::move(lister); }
+    void setListerForTests(Lister lister) { setLister(std::move(lister)); }
 
 signals:
     void progress(qint64 folderId, int found);

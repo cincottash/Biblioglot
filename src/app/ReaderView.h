@@ -316,6 +316,7 @@ public:
     void setPagesRightToLeft(bool on);
 
 signals:
+    void speakingChanged(bool speaking);   // the voice that reads words aloud
     void rightPanelOpened();   // the Notebook, English alongside or the practice workspace (one panel on the right)
     void libraryRequested();
     void latestBookmarkRequested();   // the header's Go to Latest Bookmark
@@ -484,6 +485,7 @@ private:
     core::TranslationRequest::Kind m_lookupKind = core::TranslationRequest::Kind::Lookup;
     QString m_lastUrl;
     QTextToSpeech* m_speech = nullptr;
+    void startSpeech();
     QString m_lastReadAloud;
     core::Annotations* m_notes = nullptr;
     NotebookPanel* m_notebook;

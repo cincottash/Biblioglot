@@ -3,6 +3,7 @@
 // the desktop, and the settings (text size, margins, theme, Gemini key, the dictionary download).
 #pragma once
 
+#include "PhoneAudiobooks.h"
 #include "app/Settings.h"
 #include "app/Theme.h"
 #include "core/layout/PageRenderer.h"
@@ -234,6 +235,8 @@ class MobileApp : public QObject {
     // own (one of the app's own sentences), sentence (rich text, the unclear words marked), translation, checked, title,
     // clear, notes, canHearMe, playing, turns [{mine, text, note, translation}]}. The level of the voice on its own: it
     // changes many times a second.
+    // The audiobooks: their list and the one that plays (PhoneAudiobooks.h).
+    Q_PROPERTY(PhoneAudiobooks* audio READ audio CONSTANT)
     Q_PROPERTY(QVariantMap speakPractice READ speakPractice NOTIFY speakPracticeChanged)
     Q_PROPERTY(double speakLevel READ speakLevel NOTIFY speakLevelChanged)
     // Hear Pronunciation or Read Aloud is speaking (the button then stops it).
@@ -291,6 +294,7 @@ public:
     Q_INVOKABLE void hearSpeakTurn(int index);
     Q_INVOKABLE void startSpeakOver();
     class SpeakSession* speakSession() const { return m_speak; }   // tests
+    PhoneAudiobooks* audio() const { return m_audio; }
     Q_INVOKABLE void hearWord(int wordId);   // a word of the Word List (or a card's), as read, in its language
 
     // Sync with the user's own Google Drive (the same as the desktop's): sign in (Google Play services on the phone),
@@ -883,6 +887,7 @@ private:
     core::OfflineTranslator* m_offlineTranslator;   // sentences without the internet (Bergamot)
     double m_modelProgress = 0;                     // of its model on the way
     class SpeakSession* m_speak = nullptr;          // Practice > Speak
+    PhoneAudiobooks* m_audio = nullptr;
     QHash<QString, core::DictionaryDownload*> m_downloads;
     QHash<QString, double> m_progressByKey;
     std::unique_ptr<core::Annotations> m_notes;

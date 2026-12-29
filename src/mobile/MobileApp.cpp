@@ -482,6 +482,8 @@ MobileApp::MobileApp(const QString& dataFolder, QObject* parent) : QObject(paren
     });
     // Speak (the owner's request, 2026-12-28): Gemini listens, the phone's own voice answers, quiet while the
     // microphone listens.
+    m_audio = new PhoneAudiobooks(m_library.get(), m_folder, this);
+    connect(m_audio, &PhoneAudiobooks::said, this, &MobileApp::setMessage);
     m_speak = new SpeakSession(this);
     m_speak->setWordLog(m_words.get());
     m_speak->setAround([this] {
@@ -951,6 +953,8 @@ MobileApp::~MobileApp()
 {
     savePosition();
     saveSettings();
+    delete m_audio;   // keeps its place in the library, which goes before the children do
+    m_audio = nullptr;
 }
 
 QAbstractItemModel* MobileApp::books() const { return m_model; }
@@ -1365,6 +1369,7 @@ void MobileApp::setReaderLanguage(const QString& code)
     closeLookup();
     closeCard();
     updateLocation();
+    m_audio->retranslate();
     emit languageChanged();
     emit translationChanged();
     emit downloadChanged();
@@ -2534,6 +2539,7 @@ double MobileApp::speakLevel() const { return m_speak->level(); }
 void MobileApp::openSpeak()
 {
     setMessage({});   // the screen shows what the voice says is wrong (no Spanish voice), not an older message
+    m_audio->pause();   // the microphone would hear the audiobook
     m_speak->open();
 }
 void MobileApp::leaveSpeak() { m_speak->leave(); }
@@ -3790,6 +3796,7 @@ void MobileApp::startSpeechEngine()
     m_speech = new QTextToSpeech(this);
     connect(m_speech, &QTextToSpeech::stateChanged, this, [this](QTextToSpeech::State s) {
         emit speakingChanged();
+        if (m_audio) m_audio->giveWay(s == QTextToSpeech::Speaking);
         if (s == QTextToSpeech::Ready && !m_pendingSpeech.first.isEmpty()) {
             const auto p = m_pendingSpeech;
             m_pendingSpeech = {};

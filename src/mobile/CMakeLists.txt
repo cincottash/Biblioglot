@@ -14,6 +14,9 @@ qt_add_executable(freereader_mobile
     AndroidSystem.cpp
     AndroidSignIn.cpp
     AndroidBack.cpp
+    PhoneAudiobooks.cpp
+    PhoneSound.cpp
+    ../app/AudiobookPlayer.cpp
     ../app/Settings.cpp
     ../app/Appearance.cpp
     ../app/ThemeCore.cpp
@@ -71,12 +74,18 @@ qt_add_qml_module(freereader_mobile
         qml/VoiceSettings.qml
         qml/RecentlyDeletedPage.qml
         qml/SpeakPage.qml
+        qml/AudioBar.qml
+        qml/AudioCover.qml
+        qml/AudioPage.qml
+        qml/AudiobookList.qml
+        qml/LibrarySwitch.qml
     SOURCES
         BookPage.h
         MobileApp.h
         StatChartItem.h
         CardTurnItem.h
         IconShape.h
+        PhoneAudiobooks.h
 )
 
 target_include_directories(freereader_mobile PRIVATE ${CMAKE_SOURCE_DIR}/src)

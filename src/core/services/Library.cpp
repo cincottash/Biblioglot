@@ -111,6 +111,7 @@ void showPlaces(const Library* library, QList<LibraryBook>& books)
 
 QString Library::canonicalPath(const QString& path)
 {
+    if (path.contains(QLatin1String("://"))) return path;   // an address (Android's content://…), not a path
     const QFileInfo fi(path);
     const QString c = fi.canonicalFilePath();
     return QDir::cleanPath(c.isEmpty() ? fi.absoluteFilePath() : c);

@@ -2185,5 +2185,20 @@
  "synced once Sync is on": "se sincronizan cuando la sincronización está activada",
  "uploaded to Google Drive": "se suben a Google Drive",
  "<b>Thousands of books:</b> a folder can stay on <b>This Computer Only</b>: its books are listed at once, without being read, and are never synced or uploaded. A small computer marks them; <b>Show</b>, above the books, lists all of them, only those, or only the synced ones.": "<b>Miles de libros:</b> una carpeta puede quedarse <b>solo en este ordenador</b>: sus libros aparecen enseguida, sin leerse, y nunca se sincronizan ni se suben. Un pequeño ordenador los marca; <b>Mostrar</b>, encima de los libros, enseña todos, solo esos o solo los sincronizados.",
- "<b>Audiobooks:</b> %1. They have their own part in the list on the left. The sound goes on when their page is left: the bar at the bottom pauses it, skips, and changes the speed.": "<b>Audiolibros:</b> %1. Tienen su propia parte en la lista de la izquierda. El sonido sigue al salir de su página: la barra de abajo lo pausa, salta y cambia la velocidad."
+ "<b>Audiobooks:</b> %1. They have their own part in the list on the left. The sound goes on when their page is left: the bar at the bottom pauses it, skips, and changes the speed.": "<b>Audiolibros:</b> %1. Tienen su propia parte en la lista de la izquierda. El sonido sigue al salir de su página: la barra de abajo lo pausa, salta y cambia la velocidad.",
+ "That folder can't be read.": "No se puede leer esa carpeta.",
+ "No audiobooks were found in this folder.": "No se encontraron audiolibros en esta carpeta.",
+ "The audiobooks in this folder are in the list already.": "Los audiolibros de esta carpeta ya están en la lista.",
+ "Less than a minute": "Menos de un minuto",
+ "This phone can't play this %1 file.": "Este teléfono no puede reproducir este archivo %1.",
+ "Looking for audiobooks…": "Buscando audiolibros…",
+ "No audiobooks yet. The phone plays audiobooks that are on the phone: copy a folder over, then Add Audiobook.": "Aún no hay audiolibros. El teléfono reproduce los que están en él: copia una carpeta y usa Añadir audiolibro.",
+ "The phone plays audiobooks that are on the phone: copy a folder over, then Add Audiobook.": "El teléfono reproduce los audiolibros que están en él: copia una carpeta y usa Añadir audiolibro.",
+ "Remove from Library…": "Quitar de la biblioteca…",
+ "Remove from Library?": "¿Quitar de la biblioteca?",
+ "“%1” leaves the list. Its files stay on the phone, and its place is kept.": "«%1» sale de la lista. Sus archivos siguen en el teléfono y se guarda por dónde ibas.",
+ "Now Playing": "Reproduciendo",
+ "Add Audiobook": "Añadir audiolibro",
+ "Audiobooks": "Audiolibros",
+ "Audiobooks, in the library: + (Add Audiobook) takes a folder on this phone with an audiobook, or with a folder for each. The sound goes on when you leave its page or turn the screen off; the bar at the bottom pauses it. Speed, Sleep Timer and the chapters are on its page.": "Audiolibros, en la biblioteca: + (Añadir audiolibro) toma una carpeta de este teléfono con un audiolibro, o con una carpeta para cada uno. El sonido sigue al salir de su página o apagar la pantalla; la barra de abajo lo pausa. La velocidad, el temporizador y los capítulos están en su página."
 }

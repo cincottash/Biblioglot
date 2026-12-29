@@ -210,6 +210,13 @@ MainWindow::MainWindow(Settings& settings, core::Library* library, bool interact
         else m_reader->speak(text, language);
     });
     connect(m_speak, &SpeakSession::hushRequested, m_reader, &ReaderView::stopReadingAloud);
+    // An audiobook that plays: it waits while a word is read aloud, and stops for the microphone, which would hear it.
+    connect(m_reader, &ReaderView::speakingChanged, this, [this](bool speaking) {
+        if (m_audio) m_audio->giveWay(speaking);
+    });
+    connect(m_speak, &SpeakSession::changed, this, [this] {
+        if (m_audio && (m_speak->state() == SpeakSession::Recording || m_speak->isPlaying())) m_audio->pause();
+    });
     // The Word List's Dictionary (right-click a word): the same dictionaries as the reader's, and its voice.
     for (PracticeView* v : {m_practice, m_practiceSide}) {
         v->translateTool()->setOfflineTranslator(m_offline);

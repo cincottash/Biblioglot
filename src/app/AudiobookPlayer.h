@@ -46,6 +46,10 @@ public:
     explicit AudiobookPlayer(Engine* engine, QObject* parent = nullptr);   // takes the engine
     ~AudiobookPlayer() override;
 
+    // How a book's files are found: by default a folder or file of this computer. Called on a thread of its own.
+    using Opener = std::function<core::audio::Audiobook(const QString& path, const std::atomic<bool>* stop)>;
+    void setOpener(Opener o) { m_opener = std::move(o); }
+
     // Reads the book's files in the background, then stands at the place it was left at (`saved`), paused, or plays.
     void open(const QString& folderOrFile, const Saved& saved, bool playAtOnce);
     void close();
@@ -68,6 +72,8 @@ public:
     void play();
     void pause();
     void toggle() { m_playing ? pause() : play(); }
+    // The app itself says something (a word read aloud): the audiobook waits, and goes on a moment after it.
+    void giveWay(bool speaking);
     void goTo(core::audio::Place p);
     void goToTime(qint64 ms) { goTo(m_book.placeAt(ms)); }
     void skip(qint64 ms) { goToTime(time() + ms); }              // across the files
@@ -104,6 +110,7 @@ private:
 
     static inline int s_minuteMs = 60000;
     Engine* m_engine;
+    Opener m_opener;
     QString m_path;
     core::audio::Audiobook m_book;
     core::audio::Place m_at;
@@ -116,6 +123,8 @@ private:
     bool m_sleepAtChapterEnd = false;
     int m_sleepChapter = -1;
     QTimer m_tick;
+    bool m_waits = false;        // for the app's own voice
+    QTimer m_goOn;
     QElapsedTimer m_sinceTick, m_sinceKept;
     std::shared_ptr<std::atomic<bool>> m_stopOpening;
 };
