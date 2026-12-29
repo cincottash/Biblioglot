@@ -1,12 +1,13 @@
 // Biblioglot for phones and tablets.
 //
-// Test mode (desktop builds): --data-folder <folder> keeps everything in a folder of its own; --screenshot <png>
+// Test mode (desktop builds; on an iPad's simulator the screen stays, for a picture taken from outside): --data-folder <folder> keeps everything in a folder of its own; --screenshot <png>
 // renders the window off-screen and exits, never showing anything (with --book <epub> to add and open a book,
 // --page N to turn N pages, --lookup to long-press a word, --select, --highlight pink,blue, --bookmark, --size WxH,
 // --theme <any theme key>, --screen library|reader|settings|menu, --part contents|notebook|search|look|selection|
 // dictionary). Problems are reported on the command line, never in a dialog.
 #include "AndroidBack.h"
 #include "AndroidSystem.h"
+#include "AppleSystem.h"
 #include "BookPage.h"
 #include "MobileApp.h"
 
@@ -133,8 +134,10 @@ int main(int argc, char** argv)
     for (int i = 1; i < argc; ++i)
         if (QByteArray(argv[i]) == "--screenshot") screenshot = true;
     if (screenshot) {
+#ifndef Q_OS_IOS
         qputenv("QT_QPA_PLATFORM", "offscreen");
         QQuickWindow::setGraphicsApi(QSGRendererInterface::Software);
+#endif
         // Never the computer's real key store: a key saved for the real app isn't read, shown or changed.
         core::secrets::useMemoryStore(true);
     }
@@ -176,7 +179,11 @@ int main(int argc, char** argv)
     QQuickStyle::setStyle(QStringLiteral("BiblioglotStyle"));
     // The interface font: the system's own (Roboto on Android, Segoe UI on Windows), else the bundled one.
     QFont ui = QGuiApplication::font();
+#ifdef Q_OS_IOS
+    apple_system::prepareSound();   // (its font is Apple's own already)
+#else
     ui.setFamilies({QStringLiteral("Roboto"), QStringLiteral("Segoe UI"), QStringLiteral("Noto Sans"), QStringLiteral("Atkinson Hyperlegible")});
+#endif
     // One size to start from, grown in one place (Theme.fontScale). Qt's own on Android has the phone's font size in it
     // already, as it was at the app's first start, and never follows it after that (found on the emulator, 2026-12-28).
     ui.setPixelSize(14);
@@ -222,7 +229,9 @@ int main(int argc, char** argv)
 
     // ---- the screenshot mode
     const QStringList size = cli.value(QStringLiteral("size")).split(QLatin1Char('x'));
+#ifndef Q_OS_IOS
     window->resize(size.size() == 2 ? size[0].toInt() : 412, size.size() == 2 ? size[1].toInt() : 915);
+#endif
     window->show();
     wait(100);
     if (cli.isSet(QStringLiteral("book"))) {
@@ -286,6 +295,10 @@ int main(int argc, char** argv)
     if (cli.isSet(QStringLiteral("part")))
         QMetaObject::invokeMethod(window, "showScreen", Q_ARG(QVariant, QStringLiteral("part:") + cli.value(QStringLiteral("part"))));
     wait(400);
+#ifdef Q_OS_IOS
+    mobile.updateInsets();
+    return app.exec();
+#endif
     const QImage img = window->grabWindow();
     if (img.isNull() || !img.save(cli.value(QStringLiteral("screenshot")))) return fail(QStringLiteral("The picture couldn't be saved."));
     return 0;

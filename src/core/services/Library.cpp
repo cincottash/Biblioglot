@@ -1,5 +1,6 @@
 #include "Library.h"
 #include "Importer.h"
+#include "MovedHome.h"
 #include "Sync.h"
 
 #include "core/format/Book.h"
@@ -684,6 +685,15 @@ void Library::rememberDuplicate(const QString& path, int bookId)
     q.addBindValue(canonicalPath(path));
     q.addBindValue(bookId);
     q.exec();
+}
+
+int Library::followHome(const QString& home)
+{
+    if (!m_open) return 0;
+    const QString path = QStringLiteral("path");
+    return core::followHome(QSqlDatabase::database(m_connection), canonicalPath(home),
+                            {{QStringLiteral("local_folders"), path}, {QStringLiteral("books"), path}, {QStringLiteral("duplicate_files"), path},
+                             {QStringLiteral("audio_places"), path}});
 }
 
 int Library::bookIdForPath(const QString& path) const

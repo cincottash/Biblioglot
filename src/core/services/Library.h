@@ -90,6 +90,7 @@ public:
     int duplicateOf(const QString& path, const BookMetadata& meta, const QByteArray& contentHash);
     QSet<QString> bookPaths() const;   // every book's file, and the copies already found (canonical paths)
     void rememberDuplicate(const QString& path, int bookId);   // a folder check reads it no more
+    int followHome(const QString& home);   // an iPad's app folder under its new name (MovedHome.h)
 
     // Folders and books kept on this computer only (the owner's request, 2026-12-28, for 78,000 books of Project Gutenberg):
     // a book from such a folder, however it is opened or added, is never sent to the other devices or uploaded. Its place,

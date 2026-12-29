@@ -1,6 +1,6 @@
 // The sound of a live conversation (core/practice/LiveTalk.h): the microphone and the other side's voice at the same time,
 // a few hundredths of a second at a time. Its own voice, coming back through the microphone, isn't taken for the learner's:
-// a phone takes the echo out itself (LiveSound.java), and core::EchoGate holds back what is left of it, everywhere.
+// a phone takes the echo out itself (LiveSound.java; an iPad: TalkSoundApple.mm), and core::EchoGate holds back what is left of it, everywhere.
 // Nothing is kept or written to a file. Shared by the computer's and the phone's app.
 #pragma once
 
@@ -71,6 +71,10 @@ private:
     int m_ticks = 0;
     static inline std::function<std::unique_ptr<Device>()> s_make;
 };
+
+#ifdef Q_OS_IOS
+std::unique_ptr<TalkSound::Device> newAppleTalkDevice();   // TalkSoundApple.mm
+#endif
 
 // Sound that comes in pieces, from one rate to another without a seam between two of them.
 class RateChanger {

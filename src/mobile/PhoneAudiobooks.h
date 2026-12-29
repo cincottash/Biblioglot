@@ -91,6 +91,7 @@ public:
 
     // A folder from the phone's folder picker: an audiobook, or a folder of them.
     Q_INVOKABLE void addFolder(const QUrl& folder);
+    Q_INVOKABLE bool pickFolder();                                   // with the system's own picker; false: with Qt's
     Q_INVOKABLE void remove(double id);                              // from the list; its files and its place stay
     Q_INVOKABLE QString titleOf(double id) const;
 

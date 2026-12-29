@@ -1189,7 +1189,10 @@ Page {
             Label { id: addLabel; anchors.centerIn: parent; visible: addButton.named; text: addButton.text; font: addButton.font; color: page.theme.accentText }
         }
         background: Rectangle { radius: addButton.named ? 28 : 18; color: page.theme.accent; opacity: addButton.enabled ? 1 : 0.5 }
-        onClicked: page.audioSide ? audioPicker.open() : picker.open()
+        onClicked: {
+            if (!page.audioSide) picker.open()
+            else if (!page.app.audio.pickFolder()) audioPicker.open()
+        }
     }
 
     // Messages ("Added …", why a book couldn't be added) for a few seconds.

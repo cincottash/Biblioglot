@@ -1,5 +1,6 @@
 // What the touch app needs from Android itself: the room the status and navigation bars take (from Android 15 on,
-// apps draw under them), and dark or light icons in those bars to suit the theme. Elsewhere: nothing.
+// apps draw under them), and dark or light icons in those bars to suit the theme. The same on an iPad or iPhone
+// (AppleSystem.mm). Elsewhere: nothing.
 #pragma once
 
 #include <QMargins>

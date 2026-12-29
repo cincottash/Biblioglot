@@ -1,6 +1,7 @@
 #include "LocalCatalog.h"
 
 #include "Library.h"
+#include "MovedHome.h"
 
 #include "core/format/FormatPlugin.h"
 #include "core/practice/Answer.h"
@@ -267,6 +268,12 @@ bool LocalCatalog::open(const QString& databaseFile, QString* error)
     m_connection = c.release();
     m_open = true;
     return true;
+}
+
+int LocalCatalog::followHome(const QString& home)
+{
+    if (!m_open) return 0;
+    return core::followHome(QSqlDatabase::database(m_connection), Library::canonicalPath(home), {{QStringLiteral("folders"), QStringLiteral("path")}});
 }
 
 QList<CatalogFolder> LocalCatalog::folders() const

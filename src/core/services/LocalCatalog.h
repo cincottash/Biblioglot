@@ -90,6 +90,7 @@ public:
     bool open(const QString& databaseFile, QString* error);
     bool isOpen() const { return m_open; }
 
+    int followHome(const QString& home);        // an iPad's app folder under its new name (MovedHome.h)
     QList<CatalogFolder> folders() const;
     qint64 addFolder(const QString& path, int only = -1, bool watched = true);   // its id (the same one when it is there already), 0 on failure
     void removeFolder(qint64 id);               // from the list only; no file is touched

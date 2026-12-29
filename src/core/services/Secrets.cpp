@@ -6,6 +6,9 @@
 #ifdef Q_OS_WIN
 #include <windows.h>
 #include <wincred.h>
+#elif defined(Q_OS_IOS)
+#include <CoreFoundation/CoreFoundation.h>
+#include <Security/Security.h>
 #elif defined(Q_OS_UNIX) && !defined(Q_OS_ANDROID)
 #include <QLibrary>
 #endif
@@ -30,7 +33,25 @@ QHash<QString, QString>& memory()
     return m;
 }
 
-QString target(const QString& name) { return QStringLiteral(APP_NAME "/") + name; }
+[[maybe_unused]] QString target(const QString& name) { return QStringLiteral(APP_NAME "/") + name; }
+
+#ifdef Q_OS_IOS
+// An iPad's or iPhone's Keychain: a "generic password" for each name.
+struct Entry {
+    CFMutableDictionaryRef d = CFDictionaryCreateMutable(nullptr, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+    explicit Entry(const QString& name)
+    {
+        set(kSecClass, kSecClassGenericPassword);
+        set(kSecAttrService, CFSTR(APP_NAME));
+        const CFStringRef account = name.toCFString();
+        set(kSecAttrAccount, account);
+        CFRelease(account);
+    }
+    ~Entry() { CFRelease(d); }
+    Entry(const Entry&) = delete;
+    void set(CFStringRef key, CFTypeRef value) { CFDictionarySetValue(d, key, value); }
+};
+#endif
 
 #ifdef Q_OS_ANDROID
 // Android: the value is encrypted (AES-GCM) with a key that lives in the Android Keystore and never leaves it;
@@ -227,7 +248,7 @@ bool available()
     if (g_memoryOnly) return true;
 #ifdef Q_OS_WIN
     return true;
-#elif defined(Q_OS_ANDROID)
+#elif defined(Q_OS_ANDROID) || defined(Q_OS_IOS)
     return true;
 #elif defined(Q_OS_UNIX) && !defined(Q_OS_MACOS)
     return libsecret().ok;
@@ -254,6 +275,15 @@ QString read(const QString& name)
     return value.trimmed();
 #elif defined(Q_OS_ANDROID)
     return androidRead(name).trimmed();
+#elif defined(Q_OS_IOS)
+    Entry e(name);
+    e.set(kSecReturnData, kCFBooleanTrue);
+    CFTypeRef found = nullptr;
+    if (SecItemCopyMatching(e.d, &found) != errSecSuccess || !found) return {};
+    const auto data = static_cast<CFDataRef>(found);
+    const QString value = QString::fromUtf8(reinterpret_cast<const char*>(CFDataGetBytePtr(data)), qsizetype(CFDataGetLength(data)));
+    CFRelease(found);
+    return value.trimmed();
 #elif defined(Q_OS_UNIX) && !defined(Q_OS_MACOS)
     if (!libsecret().ok) return {};
     const QByteArray n = name.toUtf8();
@@ -300,6 +330,22 @@ bool write(const QString& name, const QString& value, QString* error)
     }
     memory().remove(name);
     return true;
+#elif defined(Q_OS_IOS)
+    SecItemDelete(Entry(name).d);
+    const QByteArray bytes = value.toUtf8();
+    const CFDataRef data = CFDataCreate(nullptr, reinterpret_cast<const UInt8*>(bytes.constData()), bytes.size());
+    Entry e(name);
+    e.set(kSecValueData, data);
+    e.set(kSecAttrAccessible, kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly);   // never in a backup
+    const OSStatus status = SecItemAdd(e.d, nullptr);
+    CFRelease(data);
+    if (status != errSecSuccess) {
+        memory().insert(name, value);   // for this session only
+        if (error) *error = QStringLiteral("The Keychain refused it (error %1), so the key is kept until the app closes.").arg(status);
+        return false;
+    }
+    memory().remove(name);
+    return true;
 #elif defined(Q_OS_UNIX) && !defined(Q_OS_MACOS)
     if (!libsecret().ok) {
         memory().insert(name, value);   // for this session only
@@ -332,6 +378,9 @@ bool remove(const QString& name)
 #elif defined(Q_OS_ANDROID)
     QFile::remove(secretFile(name));
     return true;
+#elif defined(Q_OS_IOS)
+    const OSStatus status = SecItemDelete(Entry(name).d);
+    return status == errSecSuccess || status == errSecItemNotFound;
 #elif defined(Q_OS_UNIX) && !defined(Q_OS_MACOS)
     if (!libsecret().ok) return true;
     const QByteArray n = name.toUtf8();

@@ -150,6 +150,8 @@ bool filesIn(const QString& folder, const QString& below, const std::function<bo
     return true;
 }
 
+bool pickFolder(std::function<void(const QUrl&)>) { return false; }
+
 void keepFolder(const QString& folder)
 {
     const QJniObject c = context();
@@ -175,11 +177,22 @@ void closeControls() { QJniObject::callStaticMethod<void>(kPlayer, "close", "()V
 
 void onAsked(std::function<void(const QString&, qint64)> asked) { g_asked = std::move(asked); }
 
-#else
+#elif !defined(Q_OS_IOS)
 
 AudiobookPlayer::Engine* newEngine(QObject* parent) { return AudiobookPlayer::systemEngine(parent); }
 
-bool filesIn(const QString& folder, const QString& below, const std::function<bool(const File&)>& found)
+bool filesIn(const QString& folder, const QString& below, const std::function<bool(const File&)>& found) { return plainFilesIn(folder, below, found); }
+
+bool pickFolder(std::function<void(const QUrl&)>) { return false; }
+void keepFolder(const QString&) {}
+void giveUpFolder(const QString&) {}
+void showControls(const Shown&) {}
+void closeControls() {}
+void onAsked(std::function<void(const QString&, qint64)>) {}
+
+#endif
+
+bool plainFilesIn(const QString& folder, const QString& below, const std::function<bool(const File&)>& found)
 {
     const QString at = below.isEmpty() ? folder : folder + QLatin1Char('/') + below;
     const QFileInfo self(at);
@@ -196,13 +209,5 @@ bool filesIn(const QString& folder, const QString& below, const std::function<bo
     }
     return true;
 }
-
-void keepFolder(const QString&) {}
-void giveUpFolder(const QString&) {}
-void showControls(const Shown&) {}
-void closeControls() {}
-void onAsked(std::function<void(const QString&, qint64)>) {}
-
-#endif
 
 }  // namespace phone_sound
