@@ -2151,6 +2151,9 @@ void MobileApp::setAppActive(bool active)
         if (active && !m_syncTimer->isActive()) m_syncTimer->start();
         else if (!active) m_syncTimer->stop();
     }
+#ifdef Q_OS_IOS
+    apple_system::finishAfterLeaving(!active);
+#endif
     // Sync: what was read elsewhere arrives when the app comes back; what was read here leaves when it goes. A sync
     // hanging on a dead line doesn't hold that one back: given up now, it runs again on new connections.
     if (m_sync && m_settings.syncAuto) {

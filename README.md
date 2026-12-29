@@ -16,7 +16,7 @@
 <p align="center">
   <a href="docs/guide/README.md"><b>Guide</b></a> ·
   <a href="docs/guide/getting-started.md"><b>Getting started</b></a> ·
-  <a href="#android-and-linux"><b>Android and Linux</b></a>
+  <a href="#android-ipad-and-linux"><b>Android, iPad and Linux</b></a>
 </p>
 
 <p align="center">
@@ -72,9 +72,13 @@ One file, nothing to install. The first start offers the dictionaries for the la
 > [!NOTE]
 > Windows may warn about an unknown publisher, because the app isn't code-signed. Choose **More info → Run anyway**.
 
-### Android and Linux
+### Android, iPad and Linux
 
 The **Android** app is in closed testing on Google Play.
+
+**[Biblioglot.ipa](https://github.com/cincottash/Biblioglot/releases/latest/download/Biblioglot.ipa)** is the same app for an
+**iPad**. It isn't in the App Store: you put it on yourself with a cable and a free Apple account, from Windows or a Mac.
+**[Biblioglot on an iPad](docs/guide/ipad.md)** has the steps.
 
 **[Biblioglot-x86_64.AppImage](https://github.com/cincottash/Biblioglot/releases/latest/download/Biblioglot-x86_64.AppImage)**
 for **Linux** is experimental: it starts in automatic checks, but hasn't been used on a real Linux desktop yet. How to start it,
