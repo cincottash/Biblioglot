@@ -482,6 +482,10 @@ MobileApp::MobileApp(const QString& dataFolder, QObject* parent) : QObject(paren
     m_offlineTranslator->setModelSource(QStringLiteral("es-en"), core::DictionaryDownload::spanishEnglishModel());
 #ifdef HAVE_TRANSLATOR_LIBRARY
     m_offlineTranslator->setLibrary(QStringLiteral("biblioglot_translator"));
+#elif defined(Q_OS_IOS)
+    if (const QString lib = QCoreApplication::applicationDirPath() + QStringLiteral("/Frameworks/biblioglot_translator.framework/biblioglot_translator");
+        QFile::exists(lib))
+        m_offlineTranslator->setLibrary(lib);
 #endif
     connect(m_offlineTranslator, &core::OfflineTranslator::modelProgress, this, [this](const QString&, qint64 got, qint64 total) {
         m_modelProgress = total > 0 ? double(got) / double(total) : 0;

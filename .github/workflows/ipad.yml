@@ -9,7 +9,7 @@ on:
     branches: [ipad-app]
 
 concurrency:
-  group: ipad-${{ github.ref }}
+  group: ipad-${{ github.sha }}
   cancel-in-progress: true
 
 permissions:
@@ -22,6 +22,47 @@ env:
   IOS_MIN: "17.0"
 
 jobs:
+  # The offline sentence translator: Bergamot (MPL-2.0) as a framework in the app (src/translator). It changes only with its
+  # source, so it is kept between runs.
+  translator:
+    name: translator
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        id: translator
+        with:
+          path: translator
+          key: translator-ios-${{ hashFiles('src/translator/**') }}
+      - name: Offline translator
+        if: steps.translator.outputs.cache-hit != 'true'
+        env:
+          CMAKE_POLICY_VERSION_MINIMUM: "3.5"   # CMake 4 refuses Bergamot's older libraries without it
+          BERGAMOT_COMMIT: 9271618ebbdc5d21ac4dc4df9e72beb7ce644774   # as the desktop's (build-translator.yml)
+        run: |
+          which ninja || brew install --quiet ninja
+          git init --quiet bergamot
+          git -C bergamot fetch --quiet --depth 1 https://github.com/browsermt/bergamot-translator "$BERGAMOT_COMMIT"
+          git -C bergamot checkout --quiet FETCH_HEAD
+          git -C bergamot submodule update --init --recursive --depth 1 --quiet
+          cmake -S src/translator -B build-translator -G Ninja -DCMAKE_BUILD_TYPE=Release -DBERGAMOT_SOURCE_DIR="$PWD/bergamot" \
+            -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_SYSTEM_PROCESSOR=arm64 -DCMAKE_OSX_SYSROOT=iphoneos -DCMAKE_OSX_DEPLOYMENT_TARGET="$IOS_MIN"
+          cmake --build build-translator --target biblioglot_translator
+          mkdir translator
+          cp -R build-translator/biblioglot_translator.framework translator/
+      - run: |
+          find translator -type f -exec ls -l {} +
+          lib=translator/biblioglot_translator.framework/biblioglot_translator
+          lipo -info $lib
+          nm -gU $lib
+          otool -L $lib
+      - uses: actions/upload-artifact@v4
+        with:
+          name: translator-ios
+          path: translator
+          retention-days: 3
+
   build:
     name: ${{ matrix.what }}
     runs-on: ${{ matrix.runner }}
