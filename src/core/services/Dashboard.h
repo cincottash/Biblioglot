@@ -31,6 +31,11 @@ struct Part {
     QImage picture;           // a book's cover; null: none
 };
 
+// One of the figures under an opened card's chart: "Best Day", "1 h 1 min", "Sat 12 Dec".
+struct Fact {
+    QString title, value, detail;
+};
+
 struct Card {
     QString id;               // stable ("reading.time"): the layout and the choices are kept by it
     QString group;            // Reading, Books, Words, Practice, Highlights and Notes, Translation, Devices
@@ -53,7 +58,15 @@ struct Card {
     QString lead, note, foot; // the largest words, the smaller ones, the line at the bottom
     QList<Part> parts;
     QList<int> owners;        // which part each of the values belongs to (-1: none)
-    QStringList chips;        // "rincón|5"
+    QStringList chips;        // "rincón|5|corner, nook": a word, its number, what a hover says
+    // Opened (DashboardOpen.h):
+    QList<Card> charts;       // more to draw than the card itself shows, each for the chart its `style` names (empty: for any)
+    QList<Fact> facts;        // the figures under it, when they aren't the ones every card of its kind has
+    QString opens;            // the chart it opens with; empty: as it is shown on the page
+    bool rate = false;        // a speed, not an amount: days aren't added up
+    double level = 0;         // a dashed line across its days, and its name ("usual day")
+    QString levelName;
+    QStringList tips;         // what each mark says, in full; empty: its label and value
 };
 
 struct Range {
@@ -68,12 +81,17 @@ QList<Card> dashboard(Library* library, const Range& range, const QDate& today, 
 QStringList cardIds(bool phone = false);
 // The ways a card can be shown, its own picture first, then its kind's.
 QStringList stylesOf(const Card& card);
-// The ways a card of this kind can be shown: "number", "bars", "line", "area", "donut", "hbars", "table", "list",
-// "calendar"; the first is the usual one.
+// The ways a card of this kind can be shown: "number", "bars", "line", "area", "donut", "hbars", "list", "calendar"; the
+// first is the usual one.
 QStringList stylesFor(Kind kind);
 // "3 h 12 min", "45 min", "0 min"; in full: "3 hours 12 minutes".
 QString duration(int seconds);
 QString durationInFull(int seconds);
+// "12 pages", "1 page", "3 h 12 min", "64%": a value with its unit (minutes in hours and minutes).
+QString figureText(double value, const QString& unit);
+// "Sat 12 Dec"; "3 – 17 Nov", "28 Oct – 3 Nov 2025" (the year when it isn't `today`'s).
+QString shortDay(const QDate& day);
+QString daySpan(const QDate& from, const QDate& to, const QDate& today);
 
 }  // namespace stats
 }  // namespace core

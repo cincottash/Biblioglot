@@ -40,6 +40,7 @@
 #include "core/layout/PageTurn.h"
 #include "core/services/Dashboard.h"
 #include "core/services/DashboardChart.h"
+#include "core/services/DashboardOpen.h"
 
 #include <QClipboard>
 #include <QCollator>
@@ -1697,6 +1698,7 @@ void MobileApp::resetStatsLayout()
     m_settings.statsHidden = defaults.statsHidden;
     m_settings.statsStyles.clear();
     m_settings.statsWide.clear();
+    m_settings.statsCharts.clear();
     saveSettings();
     emit statsLayoutChanged();
 }
@@ -1711,12 +1713,26 @@ QVariantList MobileApp::statsBooks() const
     return out;
 }
 
-QVariantMap MobileApp::statsTable(const QVariantMap& card) const
+QVariantMap MobileApp::statsOpened(const QString& id, bool narrow) const
 {
-    const core::stats::Table t = core::stats::tableOf(core::stats::fromVariant(card));
-    QVariantList rows;
-    for (const QStringList& r : t.rows) rows << QVariant(r);
-    return {{QStringLiteral("columns"), t.columns}, {QStringLiteral("rows"), rows}, {QStringLiteral("numbers"), t.numbers}};
+    const auto it = m_statsCards.constFind(id);
+    if (it == m_statsCards.cend()) return {};
+    const QList<core::stats::OpenChart> charts = core::stats::chartsOf(*it, !narrow);
+    const QString chosen = core::stats::chosenChart(*it, charts, m_settings.statsCharts, core::stats::chosenStyle(*it, m_settings.statsStyles));
+    QVariantList buttons, facts;
+    QVariantMap card;
+    for (const core::stats::OpenChart& c : charts) {
+        buttons << QVariantMap{{QStringLiteral("key"), c.key}, {QStringLiteral("name"), c.name}, {QStringLiteral("icon"), core::stats::iconData(c.icon)}};
+        if (c.key == chosen) card = core::stats::toVariant(c.card);
+    }
+    for (const core::stats::Card& f : core::stats::factsOf(*it, narrow)) facts << core::stats::toVariant(f);
+    return {{QStringLiteral("charts"), buttons}, {QStringLiteral("chosen"), chosen}, {QStringLiteral("card"), card}, {QStringLiteral("facts"), facts}};
+}
+
+void MobileApp::setStatsChart(const QString& id, const QString& key)
+{
+    core::stats::setPair(m_settings.statsCharts, id, key);
+    saveSettings();
 }
 
 // ---------------------------------------------------------------- Import Highlights and Notebook export

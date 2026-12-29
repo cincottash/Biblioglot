@@ -87,7 +87,8 @@ public:
     Tile(QPainter* p, const Card& card, const QString& style, const Look& look, const TileOptions& o)
         : p(p), m_card(card), m_style(style), m_o(o), m_c(tileColors(topicOf(card), look)), ph(o.phone)
     {
-        m_pad = ph ? 20 : 26;
+        m_fact = style == QLatin1String("fact") || style == QLatin1String("factRow");
+        m_pad = m_fact ? (ph ? 16 : 20) : ph ? 20 : 26;
         // On a card without a color of its own the time read is still drawn in the color of time.
         const QString topic = topicOf(card);
         m_plain = topic == QLatin1String("plain") || topic == QLatin1String("books");
@@ -103,7 +104,8 @@ public:
             p->setRenderHint(QPainter::Antialiasing);
             p->setRenderHint(QPainter::SmoothPixmapTransform);
             QPainterPath ground;
-            ground.addRoundedRect(r, tileRadius(ph), tileRadius(ph));
+            const double radius = m_fact ? 20 : tileRadius(ph);
+            ground.addRoundedRect(r, radius, radius);
             p->fillPath(ground, m_o.hovered && !m_o.large ? mix(m_c.ground, m_c.text, 0.045) : m_c.ground);
         }
         const QRectF in = r.adjusted(m_pad, m_pad, -m_pad, -m_pad);
@@ -117,7 +119,8 @@ private:
             {QStringLiteral("rings"), &Tile::rings},   {QStringLiteral("week"), &Tile::week},         {QStringLiteral("flame"), &Tile::flame},
             {QStringLiteral("covers"), &Tile::covers}, {QStringLiteral("trend"), &Tile::trend},       {QStringLiteral("word"), &Tile::word},
             {QStringLiteral("month"), &Tile::month},   {QStringLiteral("clock"), &Tile::clock},       {QStringLiteral("practice"), &Tile::practice},
-            {QStringLiteral("quote"), &Tile::quote},   {QStringLiteral("calendar"), &Tile::calendar}, {QStringLiteral("number"), &Tile::number}};
+            {QStringLiteral("quote"), &Tile::quote},   {QStringLiteral("calendar"), &Tile::calendar}, {QStringLiteral("number"), &Tile::number},
+            {QStringLiteral("fact"), &Tile::fact},     {QStringLiteral("factRow"), &Tile::fact}};
         if (const auto it = own.constFind(m_style); it != own.cend()) return (this->**it)(in);
         return chart(in);
     }
@@ -272,12 +275,14 @@ private:
             }
             for (Piece& t : pieces) t.text = t.text.trimmed();
         }
+        // The room before a piece: a word ("7 highlights") stands farther from its number than "min" or "h".
+        auto before = [&](int i, double s) { return i == 0 ? 0.0 : s * (pieces[i].big || pieces[i].text.size() > 3 ? 0.18 : 0.07); };
         auto width = [&](double s) {
             double sum = 0;
             for (int i = 0; i < pieces.size(); ++i) {
                 if (pieces[i].text.isEmpty()) continue;
                 sum += advance(font(pieces[i].big ? Face::Heavy : Face::Bold, pieces[i].big ? s : qMax(11.0, s * unit), pieces[i].big ? -0.035 : 0), pieces[i].text);
-                if (i > 0) sum += s * (pieces[i].big ? 0.16 : 0.07);
+                sum += before(i, s);
             }
             return sum;
         };
@@ -287,7 +292,7 @@ private:
             for (int i = 0; i < pieces.size(); ++i) {
                 if (pieces[i].text.isEmpty()) continue;
                 const QFont f = font(pieces[i].big ? Face::Heavy : Face::Bold, pieces[i].big ? size : qMax(11.0, size * unit), pieces[i].big ? -0.035 : 0);
-                if (i > 0) x += size * (pieces[i].big ? 0.16 : 0.07);
+                x += before(i, size);
                 p->setFont(f);
                 p->setPen(pieces[i].big ? c : units);
                 p->drawText(QPointF(x, base), pieces[i].text);
@@ -307,20 +312,15 @@ private:
 
     int whole(double v) const { return m_card.unit == T("min") ? wholeMinutes(v) : qRound(v); }
 
-    QString valueText(double v) const
-    {
-        if (m_card.unit == T("min")) return duration(whole(v) * 60);
-        const QString n = std::abs(v - std::round(v)) < 0.05 ? QLocale().toString(qint64(std::llround(v))) : QLocale().toString(v, 'f', 1);
-        if (m_card.unit.isEmpty()) return n;
-        if (std::llround(v) == 1) {   // "1 page"
-            const QStringList many{T("pages"), T("words"), T("books"), T("cards"), T("highlights"), T("answers"), T("days")},
-                one{T("page"), T("word"), T("book"), T("card"), T("highlight"), T("answer"), T("day")};
-            if (const int i = int(many.indexOf(m_card.unit)); i >= 0) return n + QLatin1Char(' ') + one[i];
-        }
-        return n + QLatin1Char(' ') + m_card.unit;
-    }
+    QString valueText(double v) const { return figureText(v, m_card.unit); }
     // The figure at a bar's end: the card says what it counts.
-    QString barText(double v) const { return m_card.unit == T("min") ? valueText(v) : QLocale().toString(v, 'f', std::abs(v - std::round(v)) < 0.05 ? 0 : 1); }
+    QString barText(double v) const { return figureText(v, m_card.unit == T("min") || m_card.unit == QLatin1String("%") ? m_card.unit : QString()); }
+    // What the mark of the i-th value says.
+    QString tip(int i) const
+    {
+        if (m_card.tips.size() == m_card.values.size()) return m_card.tips[i];
+        return QStringLiteral("%1: %2").arg(dayText(m_card.labels.value(i)), valueText(m_card.values.value(i)));
+    }
     static QString dayText(const QString& iso)
     {
         const QDate d = QDate::fromString(iso, Qt::ISODate);
@@ -628,7 +628,7 @@ private:
         const double h = height(f) + 11;
         double x = in.left();
         for (int i = 0; i < list.size(); ++i) {
-            const QString w = list[i].section(QLatin1Char('|'), 0, 0), number = list[i].section(QLatin1Char('|'), 1, 1);
+            const QString w = list[i].section(QLatin1Char('|'), 0, 0), number = list[i].section(QLatin1Char('|'), 1, 1), says = list[i].section(QLatin1Char('|'), 2);
             const double width = qMin(in.width(), 24 + advance(f, w) + (number.isEmpty() ? 0 : 6 + advance(n, number)));
             if (x > in.left() && x + width > in.right() + 0.5) {
                 x = in.left();
@@ -642,20 +642,19 @@ private:
                 const double nw = number.isEmpty() ? 0 : advance(n, number) + 6;
                 line(w, f, m_c.text, x + 12, y + (h - height(f)) / 2, width - 24 - nw + 1);
                 if (nw > 0) line(number, n, m_c.strong, x + width - 12 - nw + 6, y + (h - height(n)) / 2, nw);
+                if (!says.isEmpty()) mark(QRectF(x, y, width, h), QStringLiteral("%1: %2").arg(w, says));
             }
             x += width + 8;
         }
         return y + h;
     }
 
-    // The month, each day in the color of the book read.
-    double month(const QRectF& in)
+    // The parts' own colors, readable on the card and told apart from each other.
+    QList<QColor> partColors() const
     {
-        double y = heading(in);
-        const QFont key = font(Face::Regular, px(13)), day = font(Face::Bold, px(12)), number = font(Face::Bold, px(ph ? 12 : 13)), minutes = font(Face::Bold, px(ph ? 12 : 14)),
-                    quiet = font(Face::Regular, px(ph ? 12 : 13));
         QList<QColor> colors;
         for (const Part& t : m_card.parts) colors << chipOn(t.color, m_c);
+        if (m_card.id.startsWith(QLatin1String("notes."))) return colors;   // the highlights' own colors
         // Two covers of nearly one color: the later one is told apart by its lightness.
         for (int i = 1; i < colors.size(); ++i)
             for (int k = 0; k < i; ++k) {
@@ -668,6 +667,16 @@ private:
                 b.c = qMax(b.c, 0.05);
                 colors[i] = chipOn(fromLch(b), m_c);
             }
+        return colors;
+    }
+
+    // The month, each day in the color of the book read.
+    double month(const QRectF& in)
+    {
+        double y = heading(in);
+        const QFont key = font(Face::Regular, px(13)), day = font(Face::Bold, px(12)), number = font(Face::Bold, px(ph ? 12 : 13)), minutes = font(Face::Bold, px(ph ? 12 : 14)),
+                    quiet = font(Face::Regular, px(ph ? 12 : 13));
+        const QList<QColor> colors = partColors();
         if (!m_card.parts.isEmpty()) {
             double x = in.left(), ly = y + (m_o.large ? 0 : 10);
             for (int i = 0; i < m_card.parts.size(); ++i) {
@@ -866,7 +875,7 @@ private:
         const int lead = first.isValid() ? first.dayOfWeek() - 1 : 0, all = (lead + n + 6) / 7;
         const double least = m_o.large ? 12 : 11.5;
         const int weeks = qBound(1, int(in.width() / least), qMax(1, all));   // on a phone, the last ones
-        const double step = qMin((in.width() + 3) / weeks, m_o.large ? 26.0 : 24.0), cell = step * 0.82;
+        const double step = qMin((in.width() + 3) / weeks, m_o.large ? 44.0 : 24.0), cell = step * 0.82;
         const int skip = (all - weeks) * 7 - lead;   // the first day shown
         double total = 0;
         int days = 0;
@@ -880,6 +889,7 @@ private:
         std::swap(m_card, named);
         double y = heading(in, note, m_c.text, true) + (m_o.large ? 0 : 16);
         std::swap(m_card, named);
+        if (m_o.large) y = summary(in, y);
         const QFont small = font(Face::Regular, px(12));
         const double names = height(small) + 4, need = names + 7 * step - (step - cell);
         if (!p) return y - in.top() + need;
@@ -902,7 +912,7 @@ private:
                 line(QLocale().monthName(d.month(), QLocale::ShortFormat), small, m_c.dim, r.left(), y - names, 60);
                 lastX = r.left();
             }
-            mark(r.adjusted(-(step - cell) / 2, -(step - cell) / 2, (step - cell) / 2, (step - cell) / 2), QStringLiteral("%1: %2").arg(dayText(m_card.labels.value(i)), valueText(std::round(v))));
+            mark(r.adjusted(-(step - cell) / 2, -(step - cell) / 2, (step - cell) / 2, (step - cell) / 2), tip(i));
         }
         return 0;
     }
@@ -923,24 +933,71 @@ private:
         return 0;
     }
 
+    // A figure under an opened card's chart: its name, the figure and a few words; in a row, the figure at the right.
+    double fact(const QRectF& in)
+    {
+        const QFont name = font(Face::Bold, px(14)), small = font(Face::Regular, px(13));
+        const bool row = m_style == QLatin1String("factRow");
+        const double size = px(row ? 24 : 30);
+        QPainter* const painter = std::exchange(p, nullptr);
+        double wide = 0;
+        const double high = figure(m_card.value, size, 0, 0, row ? in.width() * 0.55 : in.width(), m_c.text, 0.5, &wide);
+        const double room = row ? in.width() - wide - 14 : in.width();
+        const double nameH = lines(m_card.title, name, m_c.strong, 0, 0, room, 2), wordsH = lines(m_card.detail, small, m_c.dim, 0, 0, room, 3);
+        p = painter;
+        if (row) {
+            const double words = nameH + 1 + wordsH, need = qMax(words, high);
+            if (!p) return need;
+            const double y = in.top() + (in.height() - words) / 2;
+            lines(m_card.title, name, m_c.strong, in.left(), y, room, 2);
+            lines(m_card.detail, small, m_c.dim, in.left(), y + nameH + 1, room, 3);
+            figure(m_card.value, size, in.right() - wide, in.top() + (in.height() - high) / 2, wide + 1, m_c.text, 0.5, nullptr, m_c.dim);
+            return 0;
+        }
+        const double need = nameH + 4 + high + 2 + wordsH;
+        if (!p) return need;
+        double y = in.top();
+        y += lines(m_card.title, name, m_c.strong, in.left(), y, room, 2) + 4;
+        y += figure(m_card.value, size, in.left(), y, room, m_c.text, 0.5, nullptr, m_c.dim) + 2;
+        lines(m_card.detail, small, m_c.dim, in.left(), y, room, 3);
+        return 0;
+    }
+
     // ---------------------------------------------------------------- the ways every card can be shown
+
+    // The figure over a chart and its words; where they end.
+    double summary(const QRectF& in, double y)
+    {
+        const double top = y;
+        if (!m_card.value.isEmpty()) y += figure(m_card.value, px(m_o.large ? 44 : ph ? 30 : 34), in.left(), y, in.width(), m_c.text);
+        const QFont small = font(Face::Regular, px(m_o.large ? 15 : 13));
+        const int most = m_o.large && ph ? 2 : 1;
+        if (!m_card.detail.isEmpty()) y += lines(fitted(m_card.detail, small, in.width(), most), small, m_c.dim, in.left(), y + 1, in.width(), most) + 1;
+        // What the dashed line across the chart is: at the right, on a phone on a line of its own.
+        if (m_o.large && m_card.level > 0 && m_style != QLatin1String("donut")) {
+            const QFont bold = font(Face::Bold, px(14));
+            const QString words = QStringLiteral("%1: %2").arg(m_card.levelName, valueText(m_card.level));
+            const double w = advance(bold, words) + 2, h = height(bold), x = ph ? in.left() + 30 : in.right() - w, at = ph ? y + 4 : top + 6;
+            if (p) {
+                p->setPen(QPen(m_c.soft, 2, Qt::DashLine));
+                p->drawLine(QPointF(x - 30, at + h / 2), QPointF(x - 8, at + h / 2));
+            }
+            line(words, bold, m_c.soft, x, at, qMin(w, in.right() - x));
+            if (ph) y += 4 + h;
+        }
+        return y + (m_o.large ? 20 : 14);
+    }
 
     double chart(const QRectF& in)
     {
         double y = heading(in) + (m_o.large ? 0 : 10);
-        const bool rows = m_style == QLatin1String("list") || (m_card.kind == Kind::List);
-        if (!rows || m_o.large) {
-            if (!m_card.value.isEmpty()) y += figure(m_card.value, px(m_o.large ? 44 : ph ? 30 : 34), in.left(), y, in.width(), m_c.text);
-            const QFont small = font(Face::Regular, px(m_o.large ? 15 : 13));
-            if (!m_card.detail.isEmpty()) y += line(fitted(m_card.detail, small, in.width(), 1), small, m_c.dim, in.left(), y + 1, in.width()) + 1;
-            y += m_o.large ? 20 : 14;
-        } else {
-            y += 4;
-        }
+        const bool rows = m_card.kind == Kind::List;
+        if (!rows || m_o.large) y = summary(in, y);
+        else y += 4;
         if (!p) {
-            if (m_style == QLatin1String("hbars")) return y - in.top() + qBound(2, int(m_card.values.size()), 5) * barRow();
+            if (m_style == QLatin1String("hbars")) return y - in.top() + qBound(2, int(m_card.values.size()), m_o.large ? 24 : 5) * barRow();
             if (m_style == QLatin1String("donut")) return y - in.top() + (ph ? 128 : 138);
-            if (rows || m_style == QLatin1String("table")) return y - in.top() + qBound(2, rows ? int(m_card.rows.size()) : int(m_card.values.size()), 6) * tableRow();
+            if (rows) return y - in.top() + qBound(2, int(m_card.rows.size()), 6) * tableRow();
             return y - in.top() + (ph ? 116 : 138);
         }
         const QRectF rest(in.left(), y, in.width(), in.bottom() - y);
@@ -965,6 +1022,12 @@ private:
         if (n == 0) return;
         double most = 0;
         for (double x : v) most = qMax(most, x);
+        if (m_o.large && most <= 0) {
+            nothing(area.left(), area.top(), area.width());
+            return;
+        }
+        const double level = m_o.large ? m_card.level : 0;   // (a usual day, across them)
+        most = qMax(most, level);
         // The scale: on a card its top is the busiest day; opened, round steps (10, 20, 30... not 12.5, 25, 37.5).
         double top = qMax(most, 1.0);
         int steps = 0;
@@ -976,22 +1039,24 @@ private:
                     step = m * p10;
                     break;
                 }
+            if (m_card.unit == T("min") && raw <= 600) {   // as on a clock: 15 min, half an hour, 2 h...
+                for (double m : {1.0, 2.0, 5.0, 10.0, 15.0, 20.0, 30.0, 60.0, 120.0, 180.0, 240.0, 300.0, 600.0})
+                    if (m >= raw) {
+                        step = m;
+                        break;
+                    }
+            } else if (m_card.unit == T("min")) {
+                step = std::ceil(raw / 600) * 600;
+            }
+            step = qMax(1.0, step);   // (half a book isn't added)
             steps = qMax(1, int(std::ceil(qMax(most, 1.0) / step - 1e-9)));
             top = step * steps;
         }
         const QFont small = font(Face::Regular, px(m_o.large ? 13 : 12));
         const double fh = height(small);
         double left = 0;
-        for (int i = 0; i <= steps && m_o.large; ++i) left = qMax(left, advance(small, valueText(top * i / steps)) + 12);
-        const QRectF plot(area.left() + left, area.top() + (m_o.large ? fh / 2 : 0), area.width() - left, area.height() - fh - 7 - (m_o.large ? fh / 2 : 0));
-        if (plot.height() < 4) return;
-        for (int i = 0; i <= steps && m_o.large; ++i) {
-            const double y = plot.bottom() - plot.height() * i / steps;
-            p->setPen(QPen(m_c.track, 1));
-            p->drawLine(QPointF(plot.left(), y), QPointF(plot.right(), y));
-            line(valueText(top * i / steps), small, m_c.dim, area.left(), y - fh / 2, left - 12, Qt::AlignRight);
-        }
-        const double step = plot.width() / n;
+        auto scaleText = [&](int i) { return barText(top * i / steps); };   // (the card says what it counts)
+        for (int i = 0; i <= steps && m_o.large; ++i) left = qMax(left, advance(small, scaleText(i)) + 12);
         // The names under it: each of a few (the days of the week), else the first, the last and some between.
         auto name = [&](int i) {
             const QDate d = dayOf(m_card.labels.value(i));
@@ -999,7 +1064,33 @@ private:
         };
         double widest = 0;
         for (int i = 0; i < n; ++i) widest = qMax(widest, advance(small, name(i)));
-        if (n <= 12 && widest + 4 <= step) {
+        const bool names = m_o.large && m_card.kind == Kind::Breakdown && n <= 12 && widest + 4 > (area.width() - left) / n;   // too long for one line
+        const double foot = names ? 2 * fh : fh;
+        const QRectF plot(area.left() + left, area.top() + (m_o.large ? fh / 2 : 0), area.width() - left, area.height() - foot - 7 - (m_o.large ? fh / 2 : 0));
+        if (plot.height() < 4) return;
+        for (int i = 0; i <= steps && m_o.large; ++i) {
+            const double y = plot.bottom() - plot.height() * i / steps;
+            p->setPen(QPen(m_c.track, 1));
+            p->drawLine(QPointF(plot.left(), y), QPointF(plot.right(), y));
+            line(scaleText(i), small, m_c.dim, area.left(), y - fh / 2, left - 12, Qt::AlignRight);
+        }
+        const double step = plot.width() / n;
+        if (names) {
+            for (int i = 0; i < n; ++i) lines(name(i), small, m_c.dim, plot.left() + step * i + 3, plot.bottom() + 6, step - 6, 2, 1, Qt::AlignHCenter);
+        } else if (m_o.large && (n > 12 || widest + 4 > step)) {
+            // As many as there is room for, evenly; the last one always (today).
+            int every = 1;
+            const bool hours = n == 24;
+            const double past = 8;   // how far the last one may reach past the chart (the card's edge is farther)
+            for (const int k : hours ? QList<int>{1, 2, 3, 4, 6, 12} : QList<int>{1, 2, 3, 5, 7, 10, 14, 21, 28, 60, 120}) {
+                every = k;
+                if (widest + (ph ? 8 : 20) + qMax(0.0, (widest - step) / 2 - past) <= step * k) break;
+            }
+            for (int i = hours ? 0 : (n - 1) % every; i < n; i += every) {
+                const double x = qBound(plot.left() - past, plot.left() + step * (i + 0.5) - widest / 2, plot.right() + past - widest);
+                line(name(i), small, m_c.dim, x, plot.bottom() + 6, widest + 1, x + widest >= plot.right() + past - 0.5 ? Qt::AlignRight : Qt::AlignHCenter);
+            }
+        } else if (n <= 12 && widest + 4 <= step) {
             for (int i = 0; i < n; ++i) line(name(i), small, m_c.dim, plot.left() + step * i, plot.bottom() + 6, step, Qt::AlignHCenter);
         } else if (n == 24 && !dayOf(m_card.labels.value(0)).isValid()) {
             for (int i = 0; i < n; i += 6) line(name(i), small, m_c.dim, plot.left() + step * i, plot.bottom() + 6, 60);
@@ -1009,13 +1100,23 @@ private:
             if (plot.width() > 4 * widest + 40 && n > 2) line(name(n / 2), small, m_c.dim, plot.left() + step * (n / 2 + 0.5) - widest, plot.bottom() + 6, 2 * widest, Qt::AlignHCenter);
         }
         auto yOf = [&](double x) { return plot.bottom() - plot.height() * qMin(1.0, x / top); };
-        for (int i = 0; i < n; ++i)
-            mark(QRectF(plot.left() + step * i, plot.top(), qMax(step, 1.0), plot.height()), QStringLiteral("%1: %2").arg(dayText(m_card.labels.value(i)), valueText(v[i])));
+        for (int i = 0; i < n; ++i) mark(QRectF(plot.left() + step * i, plot.top(), qMax(step, 1.0), plot.height()), tip(i));
+        auto across = [&] {   // the usual day, over the bars or the line
+            if (level <= 0) return;
+            p->setPen(QPen(m_c.soft, 1.5, Qt::DashLine));
+            p->drawLine(QPointF(plot.left(), yOf(level)), QPointF(plot.right(), yOf(level)));
+        };
         if (m_style == QLatin1String("bars")) {
             const double gap = step > 4 ? qMin(step * 0.3, 7.0) : 0, w = qMin(qMax(step - gap, 1.0), m_o.large ? 48.0 : 32.0);
             int peak = 0;
             for (int i = 0; i < n; ++i)
                 if (v[i] > v[peak]) peak = i;
+            struct Label {
+                QString words;
+                QRectF at;
+            };
+            QList<Label> labels;
+            const QFont bold = font(Face::Bold, px(13));
             for (int i = 0; i < n; ++i) {
                 const double x = plot.left() + step * i + (step - w) / 2;
                 if (v[i] <= 0) {
@@ -1027,6 +1128,17 @@ private:
                 // The most is the strongest; under the pointer, that one.
                 const bool strong = m_o.hover >= 0 ? m_o.hover == i : n > 12 || i == peak;
                 p->fillPath(roundedTop(bar, qMin(w * 0.32, 10.0)), alpha(m_mark, strong ? 1 : 0.55));
+                // Opened: the value over each of a few bars, else over the highest one (and the one under the pointer).
+                if (m_o.large && (n <= 14 || i == peak || i == m_o.hover)) {
+                    const QString words = barText(v[i]);
+                    const double tw = advance(bold, words) + 2;
+                    if (n > 14 || tw <= step) labels << Label{words, QRectF(qBound(plot.left(), x + w / 2 - tw / 2, plot.right() - tw), bar.top() - height(bold) - 2, tw, height(bold))};
+                }
+            }
+            across();
+            for (const Label& l : std::as_const(labels)) {   // over the dashed line, on the card's ground
+                if (level > 0 && l.at.adjusted(0, -2, 0, 2).contains(QPointF(l.at.center().x(), yOf(level)))) p->fillRect(l.at.adjusted(-2, 0, 2, 0), m_c.ground);
+                line(l.words, bold, m_c.text, l.at.left(), l.at.top(), l.at.width(), Qt::AlignHCenter);
             }
             return;
         }
@@ -1046,6 +1158,7 @@ private:
         p->setClipRect(plot.adjusted(-4, -4, 4, 2), Qt::IntersectClip);
         p->drawPath(path);
         p->restore();
+        across();
         const int dot = m_o.hover >= 0 && m_o.hover < n ? m_o.hover : m_o.large ? -1 : n - 1;
         if (dot < 0) return;
         if (m_o.hover >= 0) {
@@ -1069,6 +1182,7 @@ private:
             nothing(area.left(), area.top(), area.width());
             return;
         }
+        if (m_card.unit == QLatin1String("%")) top = 100;   // (of the whole book)
         const QFont name = font(Face::Regular, px(m_o.large ? 15 : 13)), number = font(Face::Bold, px(m_o.large ? 15 : 13));
         const double row = barRow(), h = row - (m_o.large ? 6 : 4);
         int shown = qMin(n, qMax(1, int((area.height() + 4) / row)));
@@ -1076,14 +1190,15 @@ private:
         double wide = 0;
         for (int i = 0; i < shown; ++i) wide = qMax(wide, advance(number, barText(m_card.values[i])));
         const double room = area.width() - wide - 12;
+        const int first = int(std::max_element(m_card.values.cbegin(), m_card.values.cend()) - m_card.values.cbegin());
         for (int i = 0; i < shown; ++i) {
             const double y = area.top() + row * i, w = qMax(8.0, room * m_card.values[i] / top);
             p->setPen(Qt::NoPen);
-            p->setBrush(alpha(m_mark, m_o.hover == i ? 0.45 : i == 0 ? 0.36 : 0.22));
+            p->setBrush(alpha(m_mark, m_o.hover == i ? 0.45 : i == first ? 0.36 : 0.22));
             p->drawRoundedRect(QRectF(area.left(), y, w, h), 8, 8);
             line(m_card.labels.value(i), name, m_c.text, area.left() + 10, y + (h - height(name)) / 2, room - 14);
             line(barText(m_card.values[i]), number, m_c.text, area.right() - wide - 1, y + (h - height(number)) / 2, wide + 2, Qt::AlignRight);
-            mark(QRectF(area.left(), y, area.width(), row), QStringLiteral("%1: %2").arg(m_card.labels.value(i), valueText(m_card.values[i])));
+            mark(QRectF(area.left(), y, area.width(), row), tip(i));
         }
         if (shown < n && area.top() + row * shown + height(name) <= area.bottom() + 4)
             line(T("and %1 more").arg(n - shown), name, m_c.dim, area.left() + 10, area.top() + row * shown + (h - height(name)) / 2, area.width() - 10);
@@ -1094,6 +1209,10 @@ private:
         // Eight parts at most (the eight colors): past that, the seven largest keep their place and the rest are "Other".
         QStringList labels = m_card.labels;
         QList<double> values = m_card.values;
+        // Parts with a color of their own (highlight colors, books) are drawn in it.
+        QList<QColor> colors;
+        if (m_card.parts.size() == values.size() && values.size() <= 8) colors = partColors();
+        auto colorOf = [&](int i) { return i < colors.size() ? colors[i] : category(i); };
         if (values.size() > 8) {
             QList<int> order;
             for (int i = 0; i < values.size(); ++i) order << i;
@@ -1126,6 +1245,19 @@ private:
         const double thick = qMax(9.0, side * 0.19);
         const int parts = int(std::count_if(values.cbegin(), values.cend(), [](double x) { return x > 0; }));
         const double space = parts > 1 ? qRadiansToDegrees(3.0 / (side / 2 - thick / 2)) : 0;   // three pixels between the parts
+        const QFont name = font(Face::Regular, px(m_o.large ? 15 : 13)), number = font(Face::Bold, px(m_o.large ? 15 : 13));
+        const double lx = at.right() + (m_o.large ? 32 : 18);
+        // Opened, with room beside the ring: each part's name, a bar, its amount and its share.
+        const bool bars = m_o.large && area.right() - lx >= 420;
+        const double row = height(name) + (bars ? qBound(10.0, area.height() / double(values.size()) - height(name), 22.0) : m_o.large ? 10 : 6);
+        const int shown = qMin(int(values.size()), qMax(1, int((area.height() + 4) / row)));
+        // The marks: the names' rows first, then the ring's pieces.
+        QList<int> pieces;
+        for (int i = 0; i < values.size(); ++i)
+            if (values[i] > 0) pieces << i;
+        const int over = m_o.hover < shown ? m_o.hover : pieces.value(m_o.hover - shown, -1);
+        QList<ChartMark> ring;
+        auto says = [&](int i) { return QStringLiteral("%1: %2 (%3%)").arg(labels.value(i), valueText(values[i])).arg(int(100.0 * values[i] / total + 0.5)); };
         double from = 90;
         for (int i = 0; i < values.size(); ++i) {
             const double span = 360 * values[i] / total;
@@ -1137,40 +1269,58 @@ private:
             path.arcTo(at, from - space / 2, -drawn);
             path.arcTo(inner, from - space / 2 - drawn, drawn);
             path.closeSubpath();
-            p->fillPath(path, alpha(category(i), faded(i) ? 0.45 : 1));
+            p->fillPath(path, alpha(colorOf(i), over >= 0 && over != i ? 0.45 : 1));
+            ring << ChartMark{path.boundingRect(), says(i), path};
             from -= span;
         }
-        const QFont name = font(Face::Regular, px(m_o.large ? 15 : 13)), number = font(Face::Bold, px(m_o.large ? 15 : 13));
-        const double row = height(name) + (m_o.large ? 10 : 6), lx = at.right() + (m_o.large ? 32 : 18);
-        const int shown = qMin(int(values.size()), qMax(1, int((area.height() + 4) / row)));
         double y = area.top() + qMax(0.0, (area.height() - shown * row) / 2);
+        double names = 0, amounts = 0, high = 0;
+        for (int i = 0; i < shown && bars; ++i) {
+            names = qMax(names, advance(name, labels.value(i)) + 2);
+            amounts = qMax(amounts, advance(name, valueText(values[i])) + 2);
+            high = qMax(high, values[i]);
+        }
+        names = qMin(names, (area.right() - lx) * 0.36);
         for (int i = 0; i < shown; ++i, y += row) {
+            if (bars) {
+                const QString percent = QStringLiteral("%1%").arg(int(100.0 * values[i] / total + 0.5));
+                const double pw = advance(number, QStringLiteral("100%")) + 2, bx = lx + 17 + names + 18, bw = area.right() - pw - 14 - amounts - 18 - bx, mid = y + height(name) / 2;
+                p->setPen(Qt::NoPen);
+                p->setBrush(colorOf(i));
+                p->drawEllipse(QRectF(lx, mid - 5, 10, 10));
+                line(labels.value(i), name, m_c.soft, lx + 17, y, names);
+                p->setPen(Qt::NoPen);
+                p->setBrush(m_c.track);
+                p->drawRoundedRect(QRectF(bx, mid - 4, bw, 8), 4, 4);
+                if (values[i] > 0 && high > 0) {
+                    p->setBrush(alpha(colorOf(i), over >= 0 && over != i ? 0.45 : 1));
+                    p->drawRoundedRect(QRectF(bx, mid - 4, qMax(8.0, bw * values[i] / high), 8), 4, 4);
+                }
+                line(valueText(values[i]), name, m_c.soft, area.right() - pw - 14 - amounts, y, amounts, Qt::AlignRight);
+                line(percent, number, m_c.text, area.right() - pw, y, pw, Qt::AlignRight);
+                mark(QRectF(lx, y - (row - height(name)) / 2, area.right() - lx, row), says(i));
+                continue;
+            }
             const int share = int(100.0 * values[i] / total + 0.5);
             const QString percent = QStringLiteral("%1%").arg(share);
             const double pw = advance(number, percent) + 2, right = qMin(area.right(), lx + 360);
             p->setPen(Qt::NoPen);
-            p->setBrush(category(i));
+            p->setBrush(colorOf(i));
             p->drawEllipse(QRectF(lx, y + (height(name) - 10) / 2, 10, 10));
             line(labels.value(i), name, m_c.soft, lx + 17, y, right - lx - 17 - pw - 6);
             line(percent, number, m_c.text, right - pw, y, pw, Qt::AlignRight);
-            mark(QRectF(lx, y - 2, right - lx, row), QStringLiteral("%1: %2 (%3%)").arg(labels.value(i), valueText(values[i])).arg(share));
+            mark(QRectF(lx, y - 2, right - lx, row), says(i));
         }
+        marks << ring;
     }
 
+    // A card's list: its rows, the first column in bold.
     double tableRow() const { return px(m_o.large ? 32 : 30); }
 
     void table(const QRectF& area)
     {
-        QStringList head = m_card.columns;
-        QList<QStringList> rows = m_card.rows;
-        if (m_card.kind != Kind::List) {
-            // A series or breakdown as a table: newest day first for a series.
-            head = {m_card.kind == Kind::Series || m_card.kind == Kind::Calendar ? T("Day") : T("Part"), T("Value")};
-            rows.clear();
-            for (int i = 0; i < m_card.values.size(); ++i)
-                rows << QStringList{m_card.kind == Kind::Breakdown ? m_card.labels.value(i) : dayText(m_card.labels.value(i)), valueText(m_card.values[i])};
-            if (m_card.kind != Kind::Breakdown) std::reverse(rows.begin(), rows.end());
-        }
+        const QStringList& head = m_card.columns;
+        const QList<QStringList>& rows = m_card.rows;
         if (rows.isEmpty()) {
             nothing(area.left(), area.top(), area.width());
             return;
@@ -1222,7 +1372,7 @@ private:
     TileOptions m_o;
     TileColors m_c;
     QColor m_mark;        // what is drawn: the topic's color, or time's on a card without one
-    bool m_plain = false;
+    bool m_plain = false, m_fact = false;
     bool ph;
     double m_pad = 26;
 };
@@ -1232,7 +1382,7 @@ private:
 // A picture of its own, opened: the same, larger where there is room.
 static double enlarged(const Card& card, const QString& style, double width)
 {
-    return !stylesFor(card.kind).contains(style) && width >= 620 ? 1.25 : 1;
+    return !stylesFor(card.kind).contains(style) && !style.startsWith(QLatin1String("fact")) && width >= 620 ? 1.25 : 1;
 }
 
 QList<ChartMark> paintTile(QPainter& p, const QRectF& r, const Card& card, const QString& style, const Look& look, const TileOptions& options)
@@ -1270,7 +1420,7 @@ double tileHeight(const Card& card, const QString& style, double width, bool pho
     return t.run(QRectF(0, 0, width, 0));
 }
 
-double openHeight(const Card& card, const QString& style, double width, bool phone, double textScale)
+double openHeight(const Card& card, const QString& style, double width, bool phone, double textScale, double room)
 {
     const QString s = resolveStyle(card, style);
     TileOptions o;
@@ -1282,8 +1432,10 @@ double openHeight(const Card& card, const QString& style, double width, bool pho
     const double need = t.run(QRectF(0, 0, width / larger, 0)) * larger;
     if (s == QLatin1String("number")) return qMax(need, 170.0);
     if (!stylesFor(card.kind).contains(s) || s == QLatin1String("calendar")) return need;
-    if (s == QLatin1String("list") || s == QLatin1String("table") || s == QLatin1String("hbars")) return need;
-    return qMax(need, phone ? 300.0 : 380.0);
+    const bool nothing = std::all_of(card.values.cbegin(), card.values.cend(), [](double v) { return v <= 0; });
+    if (s == QLatin1String("list") || s == QLatin1String("hbars") || nothing) return qMax(need, phone ? 200.0 : 240.0);
+    const double least = qMax(need, phone ? 300.0 : 380.0), most = s == QLatin1String("donut") ? (width < 600 ? 0 : width * 0.42) : width * (width < 600 ? 1.0 : 0.5);
+    return qMax(least, qMin(room, most));
 }
 
 double tileRadius(bool phone) { return phone ? 26 : 28; }
@@ -1303,7 +1455,7 @@ QString styleName(const QString& style)
                                                     {QStringLiteral("bars"), QT_TRANSLATE_NOOP("Dashboard", "Bars")},
                                                     {QStringLiteral("line"), QT_TRANSLATE_NOOP("Dashboard", "Line")},
                                                     {QStringLiteral("area"), QT_TRANSLATE_NOOP("Dashboard", "Area")},
-                                                    {QStringLiteral("table"), QT_TRANSLATE_NOOP("Dashboard", "Table")},
+
                                                     {QStringLiteral("hbars"), QT_TRANSLATE_NOOP("Dashboard", "Horizontal Bars")},
                                                     {QStringLiteral("donut"), QT_TRANSLATE_NOOP("Dashboard", "Donut")},
                                                     {QStringLiteral("list"), QT_TRANSLATE_NOOP("Dashboard", "List")},
@@ -1365,56 +1517,6 @@ bool freshLayout(QStringList& order, QStringList& styles, QStringList& wide)
     return some;
 }
 
-Table tableOf(const Card& c)
-{
-    Table t;
-    const bool minutes = c.unit == T("min");
-    auto figure = [minutes](double v) {
-        if (minutes) return QLocale().toString(wholeMinutes(v));
-        return std::abs(v - std::round(v)) < 0.05 ? QLocale().toString(qint64(std::llround(v))) : QLocale().toString(v, 'f', 1);
-    };
-    const QString unit = c.unit.isEmpty() ? QString() : QStringLiteral(" (%1)").arg(c.unit);
-    switch (c.kind) {
-    case Kind::List:
-        t.columns = c.columns;
-        t.rows = c.rows;
-        t.numbers = false;
-        break;
-    case Kind::Number:
-        t.columns = {T("Figure"), T("Value")};
-        if (c.own == QLatin1String("rings")) {
-            // Today's rings: each beside a usual day.
-            t.columns = {T("Figure"), T("Today"), T("Usual Day")};
-            for (const Part& part : c.parts)
-                t.rows << QStringList{part.label, QStringLiteral("%1 %2").arg(figure(part.value), part.unit), part.goal > 0 ? QStringLiteral("%1 %2").arg(figure(part.goal), part.unit) : QStringLiteral("–")};
-            break;
-        }
-        t.rows << QStringList{c.title, c.value};
-        if (!c.detail.isEmpty()) t.rows << QStringList{QString(), c.detail};
-        t.numbers = false;
-        break;
-    case Kind::Breakdown: {
-        t.columns = {T("Part"), T("Value") + unit, QStringLiteral("%")};
-        double total = 0;
-        for (double v : c.values) total += v;
-        for (int i = 0; i < c.values.size(); ++i)
-            t.rows << QStringList{c.labels.value(i), figure(c.values[i]), total > 0 ? QStringLiteral("%1%").arg(qRound(100.0 * c.values[i] / total)) : QString()};
-        break;
-    }
-    case Kind::Series:
-    case Kind::Calendar:
-        t.columns = {T("Day"), T("Value") + unit};
-        if (!c.owners.isEmpty()) t.columns << T("Book");
-        for (int i = int(c.owners.isEmpty() ? c.values.size() : c.owners.size()) - 1; i >= 0; --i) {
-            const QDate d = QDate::fromString(c.labels.value(i), Qt::ISODate);
-            t.rows << QStringList{d.isValid() ? QLocale().toString(d, QStringLiteral("ddd d MMM yyyy")) : c.labels.value(i), figure(c.values.value(i))};
-            if (!c.owners.isEmpty()) t.rows.last() << (c.owners.value(i, -1) >= 0 ? c.parts.value(c.owners[i]).label : QString());
-        }
-        break;
-    }
-    return t;
-}
-
 QVariantMap toVariant(const Card& c)
 {
     QVariantList values, rows, parts, owners;
@@ -1432,7 +1534,8 @@ QVariantMap toVariant(const Card& c)
             {QStringLiteral("style"), c.style},   {QStringLiteral("own"), c.own},         {QStringLiteral("heading"), c.heading},
             {QStringLiteral("brief"), c.brief},   {QStringLiteral("lead"), c.lead},       {QStringLiteral("note"), c.note},
             {QStringLiteral("foot"), c.foot},     {QStringLiteral("parts"), parts},       {QStringLiteral("owners"), owners},
-            {QStringLiteral("chips"), c.chips}};
+            {QStringLiteral("chips"), c.chips},   {QStringLiteral("level"), c.level},     {QStringLiteral("levelName"), c.levelName},
+            {QStringLiteral("tips"), c.tips}};
 }
 
 Card fromVariant(const QVariantMap& m)
@@ -1472,6 +1575,9 @@ Card fromVariant(const QVariantMap& m)
     }
     for (const QVariant& v : m.value(QStringLiteral("owners")).toList()) c.owners << v.toInt();
     c.chips = m.value(QStringLiteral("chips")).toStringList();
+    c.level = m.value(QStringLiteral("level")).toDouble();
+    c.levelName = text("levelName");
+    c.tips = m.value(QStringLiteral("tips")).toStringList();
     return c;
 }
 

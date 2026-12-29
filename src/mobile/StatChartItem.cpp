@@ -21,7 +21,7 @@ StatChartItem::StatChartItem(QQuickItem* parent) : QQuickPaintedItem(parent)
 
 void StatChartItem::measure()
 {
-    const double h = m_large && width() > 1 && !m_card.id.isEmpty() ? qCeil(core::stats::openHeight(m_card, m_style, width(), true, m_textScale)) : 0;
+    const double h = m_large && width() > 1 && !m_card.id.isEmpty() ? qCeil(core::stats::openHeight(m_card, m_style, width(), true, m_textScale, m_room)) : 0;
     if (h == m_needed) return;
     m_needed = h;
     emit neededChanged();

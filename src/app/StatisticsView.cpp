@@ -2,6 +2,7 @@
 
 #include "Icons.h"
 
+#include "core/services/DashboardOpen.h"
 #include "core/services/Library.h"
 
 #include <QAbstractItemView>
@@ -11,7 +12,7 @@
 #include <QComboBox>
 #include <QStyleOptionComboBox>
 #include <QHBoxLayout>
-#include <QHeaderView>
+
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLocale>
@@ -24,7 +25,6 @@
 #include <QScrollBar>
 #include <QStackedWidget>
 #include <QToolButton>
-#include <QTreeWidget>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -46,6 +46,25 @@ QToolButton* iconButton(const QString& tip, const char* testId)
     b->setFocusPolicy(Qt::NoFocus);
     b->setProperty("testId", testId);
     return b;
+}
+
+// The icon of a chart's button, in the colors of its words: as it is, and chosen.
+QIcon chartIcon(const QString& name, const QColor& usual, const QColor& chosen, double ratio)
+{
+    QIcon icon;
+    for (const bool on : {false, true}) {
+        QPixmap pm(QSize(18, 18) * ratio);
+        pm.setDevicePixelRatio(ratio);
+        pm.fill(Qt::transparent);
+        QPainter p(&pm);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.scale(18 / 24.0, 18 / 24.0);
+        p.setPen(QPen(on ? chosen : usual, 2.2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        p.drawPath(core::stats::iconPath(name));
+        p.end();
+        icon.addPixmap(pm, QIcon::Normal, on ? QIcon::On : QIcon::Off);
+    }
+    return icon;
 }
 
 // The room of the page's scroll bar stays kept, with nothing drawn in it when there is nothing to scroll: a page that is
@@ -563,7 +582,7 @@ StatisticsView::StatisticsView(core::Library* library, Settings& settings, QWidg
     m_scroll->viewport()->installEventFilter(this);
     m_pages->addWidget(m_scroll);
 
-    // A card opened: a large chart, the other ways to show it and every figure.
+    // A card opened: a large chart, buttons for the others, and three figures under it.
     auto* detail = new QWidget;
     detail->setObjectName(QStringLiteral("Page"));
     auto* dv = new QVBoxLayout(detail);
@@ -586,9 +605,9 @@ StatisticsView::StatisticsView(core::Library* library, Settings& settings, QWidg
     top->addWidget(m_detailPrevious);
     top->addWidget(m_detailNext);
     dv->addLayout(top);
-    auto* detailScroll = new QScrollArea;
-    detailScroll->setWidgetResizable(true);
-    detailScroll->setFrameShape(QFrame::NoFrame);
+    m_detailScroll = new QScrollArea;
+    m_detailScroll->setWidgetResizable(true);
+    m_detailScroll->setFrameShape(QFrame::NoFrame);
     auto* detailBody = new QWidget;
     detailBody->setObjectName(QStringLiteral("Page"));
     auto* db = new QVBoxLayout(detailBody);
@@ -608,14 +627,16 @@ StatisticsView::StatisticsView(core::Library* library, Settings& settings, QWidg
     m_bigChart->setLarge(true);
     m_bigChart->setProperty("testId", "statsDetailChart");
     db->addWidget(m_bigChart);
-    m_detailTable = new QTreeWidget;
-    m_detailTable->setProperty("testId", "statsDetailTable");
-    m_detailTable->setRootIsDecorated(false);
-    db->addWidget(m_detailTable);
+    m_facts = new StatFacts;
+    m_facts->setProperty("testId", "statsDetailFacts");
+    db->addWidget(m_facts);
     db->addStretch(1);
-    detailScroll->setWidget(detailBody);
-    keepBarRoom(detailScroll);
-    dv->addWidget(detailScroll, 1);
+    m_detailScroll->setWidget(detailBody);
+    keepBarRoom(m_detailScroll);
+    dv->addWidget(m_detailScroll, 1);
+    m_detailScroll->viewport()->installEventFilter(this);
+    m_detailAbout->installEventFilter(this);
+    m_facts->installEventFilter(this);
     m_pages->addWidget(detail);
 
     // Customize: every card, to show or hide, its style and its width.
@@ -697,8 +718,21 @@ void StatisticsView::fitPage()
 
 bool StatisticsView::eventFilter(QObject* o, QEvent* e)
 {
-    if (o == m_scroll->viewport() && e->type() == QEvent::Resize) fitPage();
+    if (e->type() == QEvent::Resize) {
+        if (o == m_scroll->viewport()) fitPage();
+        else fitChart();
+    }
     return QWidget::eventFilter(o, e);
+}
+
+// The opened card's chart is as high as the page has room for, so that nothing is scrolled where it all fits.
+void StatisticsView::fitChart()
+{
+    const QMargins m = m_detailBody->contentsMargins();
+    const int w = m_detailScroll->viewport()->width() - m.left() - m.right();
+    int others = m.top() + m.bottom() + m_detailAbout->heightForWidth(w) + m_facts->height() + 2 * m_detailBody->spacing();
+    if (!m_detailStyles->isHidden()) others += m_detailStyles->sizeHint().height() + m_detailBody->spacing();
+    m_bigChart->setRoom(m_detailScroll->viewport()->height() - others);
 }
 
 // Its words in the quiet color, its figures (in <b>) in the text's.
@@ -892,7 +926,9 @@ void StatisticsView::setTheme(const Theme& t)
     m_grid->setTheme(t);
     for (StatTile* tile : std::as_const(m_tileById)) tile->setTheme(t);
     m_bigChart->setTheme(t);
+    m_facts->setTheme(t);
     showHeadline();
+    if (!m_opened.isEmpty()) fillDetail();   // (the buttons' icons are in the theme's colors)
 }
 
 void StatisticsView::refresh()
@@ -996,6 +1032,7 @@ void StatisticsView::resetLayout()
     m_settings.statsHidden = Settings().statsHidden;   // the cards hidden at first
     m_settings.statsStyles.clear();
     m_settings.statsWide.clear();
+    m_settings.statsCharts.clear();
     for (const Card& c : std::as_const(m_cards))
         if (StatTile* t = m_tileById.value(c.id)) t->setCard(c, styleOf(c.id));
     placeTiles(true);
@@ -1069,47 +1106,38 @@ void StatisticsView::fillDetail()
     if (!c) return;
     m_detailTitle->setText(c->title);
     m_detailAbout->setText(c->about);
-    // The ways to show it, as chips.
-    qDeleteAll(m_styleChips);
-    m_styleChips.clear();
-    const QStringList styles = core::stats::stylesOf(*c);
+    // A button for each of its charts; they stay while the same card is open (a click on one mustn't delete it).
+    const QList<core::stats::OpenChart> charts = core::stats::chartsOf(*c);
+    const QString chosen = core::stats::chosenChart(*c, charts, m_settings.statsCharts, styleOf(c->id));
+    const core::stats::TileColors plain = core::stats::tileColors(QStringLiteral("plain"), StatChart::lookOf(m_theme));
     auto* chips = static_cast<QHBoxLayout*>(m_detailStyles->layout());
-    for (const QString& s : styles) {
-        auto* chip = new QPushButton(styleName(s));
-        chip->setFixedHeight(32);
-        chip->setCheckable(true);
-        chip->setChecked(styleOf(c->id) == s);
-        chip->setCursor(Qt::PointingHandCursor);
-        chip->setProperty("testId", QStringLiteral("statsDetailStyle:%1").arg(s));
-        const QString id = c->id;
-        connect(chip, &QPushButton::clicked, this, [this, id, s] { setCardStyle(id, s); });
-        chips->insertWidget(chips->count() - 1, chip);
-        m_styleChips << chip;
+    QStringList keys;
+    for (const core::stats::OpenChart& s : charts) keys << s.key;
+    if (openedCharts() != keys) {
+        qDeleteAll(m_styleChips);
+        m_styleChips.clear();
+        for (const QString& key : std::as_const(keys)) {
+            auto* chip = new QPushButton;
+            chip->setFixedHeight(34);
+            chip->setCheckable(true);
+            chip->setCursor(Qt::PointingHandCursor);
+            chip->setIconSize(QSize(18, 18));
+            chip->setProperty("testId", QStringLiteral("statsDetailStyle:%1").arg(key));
+            chip->setProperty("chart", key);
+            connect(chip, &QPushButton::clicked, this, [this, key] { setOpenedChart(key); });
+            chips->insertWidget(chips->count() - 1, chip);
+            m_styleChips << chip;
+        }
     }
-    m_detailStyles->setVisible(styles.size() > 1);
-    m_bigChart->setCard(*c, styleOf(c->id));
-    // Every figure (the phone's table is the same).
-    m_detailTable->clear();
-    const core::stats::Table table = core::stats::tableOf(*c);
-    m_detailTable->setColumnCount(qMax(1, int(table.columns.size())));
-    m_detailTable->setHeaderLabels(table.columns);
-    for (const QStringList& r : table.rows) new QTreeWidgetItem(m_detailTable, r);
-    // Figures lie at the right edge; a list's words share the width.
-    m_detailTable->header()->setSectionResizeMode(0, QHeaderView::Stretch);
-    m_detailTable->header()->setStretchLastSection(false);
-    for (int col = 1; col < m_detailTable->columnCount(); ++col) {
-        const bool last = col == m_detailTable->columnCount() - 1;
-        const Qt::Alignment side = table.numbers || (last && col > 1) ? Qt::AlignRight | Qt::AlignVCenter : Qt::AlignLeft | Qt::AlignVCenter;
-        m_detailTable->header()->setSectionResizeMode(col, table.numbers || (last && col > 1) ? QHeaderView::ResizeToContents : QHeaderView::Stretch);
-        m_detailTable->headerItem()->setTextAlignment(col, side);
-        for (int i = 0; i < m_detailTable->topLevelItemCount(); ++i) m_detailTable->topLevelItem(i)->setTextAlignment(col, side);
+    for (int i = 0; i < charts.size(); ++i) {
+        m_styleChips[i]->setText(charts[i].name);
+        m_styleChips[i]->setIcon(chartIcon(charts[i].icon, plain.dim, core::stats::inkOn(plain.text), devicePixelRatioF()));
+        m_styleChips[i]->setChecked(charts[i].key == chosen);
+        if (charts[i].key == chosen) m_bigChart->setCard(charts[i].card, chosen);
     }
-    // As high as its rows, up to fourteen of them.
-    if (m_detailTable->topLevelItemCount()) {
-        const int row = qMax(20, m_detailTable->sizeHintForRow(0)), rows = qBound(1, m_detailTable->topLevelItemCount(), 14);
-        m_detailTable->setFixedHeight(m_detailTable->header()->sizeHint().height() + rows * row + 2 * m_detailTable->frameWidth() + 6);
-    }
-    m_detailTable->setVisible(m_detailTable->topLevelItemCount() > 0);
+    m_detailStyles->setVisible(charts.size() > 1);
+    m_facts->setFacts(core::stats::factsOf(*c));
+    fitChart();
     // Previous and Next go through the cards shown, in their order.
     QStringList ids;
     for (const QString& id : orderedIds())
@@ -1117,6 +1145,63 @@ void StatisticsView::fillDetail()
     const int at = int(ids.indexOf(m_opened));
     m_detailPrevious->setEnabled(at > 0);
     m_detailNext->setEnabled(at >= 0 && at < ids.size() - 1);
+}
+
+QStringList StatisticsView::openedCharts() const
+{
+    QStringList keys;
+    for (const QPushButton* chip : m_styleChips) keys << chip->property("chart").toString();
+    return keys;
+}
+
+void StatisticsView::setOpenedChart(const QString& key)
+{
+    if (m_opened.isEmpty()) return;
+    setPair(m_settings.statsCharts, m_opened, key);
+    fillDetail();
+    emit settingsChanged();
+}
+
+// ---------------------------------------------------------------- the figures under an opened card's chart
+
+void StatFacts::setTheme(const Theme& t)
+{
+    m_theme = t;
+    update();
+}
+
+void StatFacts::setFacts(const QList<Card>& facts)
+{
+    m_facts = facts;
+    setVisible(!facts.isEmpty());
+    // Read out with their words (they are drawn, not labels).
+    QStringList words;
+    for (const Card& c : facts) words << QStringLiteral("%1: %2 (%3)").arg(c.title, c.value.isEmpty() ? QStringLiteral("–") : c.value, c.detail);
+    setAccessibleName(words.join(QStringLiteral("; ")));
+    fitHeight();
+    update();
+}
+
+double StatFacts::cardWidth() const { return (width() - kGap * (qMax<int>(1, m_facts.size()) - 1)) / double(qMax<int>(1, m_facts.size())); }
+
+void StatFacts::fitHeight()
+{
+    double high = 0;
+    for (const Card& c : std::as_const(m_facts)) high = qMax(high, core::stats::tileHeight(c, c.own, qMax(120.0, cardWidth()), false));
+    if (high > 0) setFixedHeight(int(std::ceil(high)));
+}
+
+void StatFacts::resizeEvent(QResizeEvent* e)
+{
+    QWidget::resizeEvent(e);
+    if (e->size().width() != e->oldSize().width()) fitHeight();
+}
+
+void StatFacts::paintEvent(QPaintEvent*)
+{
+    QPainter p(this);
+    const double w = cardWidth();
+    for (int i = 0; i < m_facts.size(); ++i) core::stats::paintTile(p, QRectF(i * (w + kGap), 0, w, height()), m_facts[i], m_facts[i].own, StatChart::lookOf(m_theme));
 }
 
 void StatisticsView::keyPressEvent(QKeyEvent* e)

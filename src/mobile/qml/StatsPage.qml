@@ -1,7 +1,7 @@
 // Statistics (as on the desktop, the owner's request, 2026-12-07; its look: the one chosen on 2026-12-29): a sentence
 // that sums the days up, and under it the dashboard's cards, each in its topic's color, a whole row wide or half of one
 // (on a tablet as on the desktop), over the days chosen and every book or one. A tap opens a card: its picture larger
-// (a tap on it says what is there), the other ways to show it, every figure. A long press picks a card up: it follows
+// (a tap on it says what is there), buttons for its other charts, three figures. A long press picks a card up: it follows
 // the finger and the others slide out of its way; let go where it was, its menu opens. Customize chooses the cards, how
 // each is shown and its width, and locks them.
 import QtQuick
@@ -19,7 +19,7 @@ Page {
     property int bookId: 0
     property string opened: ""       // the card opened; empty: the cards
     readonly property var openedCard: opened !== "" && byId[opened] ? byId[opened] : null
-    property var table: ({})
+    property var opening: ({})       // what the opened card shows: its charts, the one chosen, its figures (app.statsOpened())
     property bool empty: false
     property bool customizing: false
     property var choices: []
@@ -73,7 +73,16 @@ Page {
         }
         place()
         if (opened !== "" && !map[opened]) opened = ""
-        if (opened !== "") table = stats.app.statsTable(map[opened])
+        if (opened !== "") opening = stats.app.statsOpened(opened, stats.narrow)
+    }
+    function showChart(chart) {
+        stats.app.setStatsChart(opened, chart)
+        opening = stats.app.statsOpened(opened, stats.narrow)
+        clearMark()
+    }
+    function clearMark() {
+        bigChart.hover = -1
+        markLabel.text = ""
     }
     // Where each card lies, in the order they are in now.
     function place() {
@@ -106,9 +115,8 @@ Page {
     }
     function open(id) {
         opened = id
-        table = byId[id] ? stats.app.statsTable(byId[id]) : ({})
-        bigChart.hover = -1
-        markLabel.text = ""
+        opening = byId[id] ? stats.app.statsOpened(id, stats.narrow) : ({})
+        clearMark()
         detail.contentY = 0
     }
     function step(by) {
@@ -532,12 +540,13 @@ Page {
         color: stats.theme.bg
         z: 1
     }
+    FontMetrics { id: markLine; font.pixelSize: stats.theme.px(15) }
     Flickable {
         id: detail
         anchors.fill: parent
         visible: stats.opened !== ""
         z: 2
-        contentHeight: detailBody.implicitHeight + 40
+        contentHeight: detailBody.implicitHeight + 24
         clip: true
         ColumnLayout {
             id: detailBody
@@ -546,6 +555,7 @@ Page {
             width: stats.cardsWidth
             spacing: 14
             Label {
+                id: aboutLabel
                 Layout.fillWidth: true
                 text: stats.openedCard ? stats.openedCard.about : ""
                 wrapMode: Text.Wrap
@@ -553,12 +563,14 @@ Page {
                 font.pixelSize: stats.theme.px(14)
             }
             Flow {
+                id: chartPills
                 Layout.fillWidth: true
                 spacing: 8
-                visible: stats.openedCard !== null && (stats.openedCard.styles || []).length > 1
+                visible: (stats.opening.charts || []).length > 1
                 Repeater {
-                    model: stats.openedCard ? stats.openedCard.styles : []
+                    model: stats.opening.charts || []
                     delegate: Button {
+                        id: pill
                         required property var modelData
                         objectName: "statsStyle:" + modelData.key
                         text: modelData.name
@@ -566,18 +578,27 @@ Page {
                         font.pixelSize: stats.theme.px(14)
                         font.weight: Font.DemiBold
                         implicitHeight: 40
-                        leftPadding: 16
-                        rightPadding: 16
-                        readonly property bool chosen: stats.openedCard && stats.openedCard.chosen === modelData.key
-                        contentItem: Label {
-                            text: parent.text
-                            font: parent.font
-                            color: parent.chosen ? stats.colors.ink : stats.colors.dim
-                            horizontalAlignment: Text.AlignHCenter
-                            verticalAlignment: Text.AlignVCenter
+                        leftPadding: 13
+                        rightPadding: 15
+                        readonly property bool chosen: stats.opening.chosen === modelData.key
+                        contentItem: Row {
+                            spacing: 7
+                            IconShape {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 18
+                                height: 18
+                                path: pill.modelData.icon
+                                color: pill.chosen ? stats.colors.ink : stats.colors.dim
+                            }
+                            Label {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: pill.text
+                                font: pill.font
+                                color: pill.chosen ? stats.colors.ink : stats.colors.dim
+                            }
                         }
-                        background: Rectangle { radius: 20; color: parent.chosen ? stats.colors.chosen : stats.colors.ground }
-                        onClicked: stats.app.setStatsCardStyle(stats.opened, modelData.key)
+                        background: Rectangle { radius: 20; color: pill.chosen ? stats.colors.chosen : stats.colors.ground }
+                        onClicked: stats.showChart(modelData.key)
                     }
                 }
             }
@@ -586,9 +607,12 @@ Page {
                 objectName: "statsBigChart"
                 Layout.fillWidth: true
                 Layout.preferredHeight: Math.max(120, needed)
+                // As high as the page has room for beside the rest, a line for what a tap says among it.
+                room: detail.height - aboutLabel.height - (chartPills.visible ? chartPills.height + 14 : 0) - factGrid.implicitHeight
+                      - markLine.height - 4 * 14 - 24
                 app: stats.app
-                card: stats.openedCard || ({})
-                style: stats.openedCard ? stats.openedCard.chosen : ""
+                card: stats.opening.card || ({})
+                style: stats.opening.chosen || ""
                 large: true
                 page: stats.theme.bg
                 fg: stats.theme.fg
@@ -614,49 +638,32 @@ Page {
                 font.pixelSize: stats.theme.px(15)
                 font.weight: Font.DemiBold
             }
-            // Every figure. Numbers lie at the right edge; a list's words share the width.
-            component Cell: Label {
-                required property int column
-                property int columns: (stats.table.columns || []).length
-                readonly property bool figure: column > 0 && (stats.table.numbers === true || (column === columns - 1 && columns > 2))
-                Layout.fillWidth: !figure
-                Layout.preferredWidth: figure ? 84 : 100
-                horizontalAlignment: figure ? Text.AlignRight : Text.AlignLeft
-                elide: Text.ElideRight
-            }
-            RowLayout {
+            // Three figures: next to each other, equally high; on a phone held upright one above another.
+            GridLayout {
+                id: factGrid
                 Layout.fillWidth: true
-                Layout.topMargin: 4
-                spacing: 10
+                columns: stats.narrow ? 1 : 3
+                rowSpacing: 10
+                columnSpacing: 14
+                uniformCellWidths: true
                 Repeater {
-                    model: stats.table.columns || []
-                    delegate: Cell {
-                        required property string modelData
-                        required property int index
-                        column: index
-                        text: modelData
-                        color: stats.colors.quiet
-                        font.pixelSize: stats.theme.px(13)
-                    }
-                }
-            }
-            Repeater {
-                objectName: "statsTable"
-                model: stats.table.rows || []
-                delegate: RowLayout {
-                    required property var modelData
-                    Layout.fillWidth: true
-                    spacing: 10
-                    Repeater {
-                        model: parent.modelData
-                        delegate: Cell {
-                            required property string modelData
-                            required property int index
-                            column: index
-                            text: modelData
-                            color: index === 0 ? stats.theme.fg : stats.colors.quiet
-                            font.pixelSize: stats.theme.px(14)
-                        }
+                    model: stats.opening.facts || []
+                    delegate: StatChart {
+                        required property var modelData
+                        objectName: "statsFact:" + modelData.title
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        Layout.preferredHeight: needed
+                        card: modelData
+                        style: modelData.own
+                        large: true
+                        page: stats.theme.bg
+                        fg: stats.theme.fg
+                        muted: stats.theme.muted
+                        dark: stats.theme.dark
+                        textScale: stats.theme.fontScale
+                        Accessible.role: Accessible.StaticText
+                        Accessible.name: modelData.title + ": " + modelData.value + " (" + modelData.detail + ")"
                     }
                 }
             }

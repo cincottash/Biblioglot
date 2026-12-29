@@ -474,8 +474,10 @@ public:
     Q_INVOKABLE void showAllStatsCards(bool shown);
     Q_INVOKABLE void resetStatsLayout();
     Q_INVOKABLE QVariantList statsBooks() const;   // [{id, title}], by title: the books to choose from
-    // An opened card's figures as a table: {columns, rows, numbers} (core::stats::tableOf, as on the desktop).
-    Q_INVOKABLE QVariantMap statsTable(const QVariantMap& card) const;
+    // A card opened (as on the desktop): {charts: [{key, name, icon (an SVG path's data)}], chosen, card (what the chosen
+    // chart draws), facts: [cards, drawn under it]}. `narrow`: the figures one above another.
+    Q_INVOKABLE QVariantMap statsOpened(const QString& id, bool narrow) const;
+    Q_INVOKABLE void setStatsChart(const QString& id, const QString& key);
     // The app went to the background (or came back): reading time stops counting meanwhile.
     void setAppActive(bool active);
     void setReadingClockForTests(std::function<qint64()> clock) { m_readingClock = std::move(clock); }

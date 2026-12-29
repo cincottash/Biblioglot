@@ -34,6 +34,13 @@ void StatChart::setLarge(bool on)
     update();
 }
 
+void StatChart::setRoom(int height)
+{
+    if (m_room == height) return;
+    m_room = height;
+    fitHeight();
+}
+
 void StatChart::setHovered(bool on)
 {
     if (m_hovered == on) return;
@@ -43,7 +50,7 @@ void StatChart::setHovered(bool on)
 
 void StatChart::fitHeight()
 {
-    if (m_large && !m_card.id.isEmpty()) setFixedHeight(int(std::ceil(core::stats::openHeight(m_card, m_style, qMax(200, width()), false))));
+    if (m_large && !m_card.id.isEmpty()) setFixedHeight(int(std::ceil(core::stats::openHeight(m_card, m_style, qMax(200, width()), false, 1, m_room))));
 }
 
 void StatChart::resizeEvent(QResizeEvent* e)

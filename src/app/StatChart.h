@@ -21,6 +21,7 @@ public:
     QString style() const { return m_style; }
     // Large: an opened card's page (no heading, the scale's values, bigger type, every row), as high as it needs.
     void setLarge(bool on);
+    void setRoom(int height);   // what the page has left for it: a chart grows into it
     QString textAt(const QPoint& p) const;   // what the mark under p is ("Tue 3 Dec 2026: 12 min"); empty: none (tests too)
 
 signals:
@@ -40,6 +41,6 @@ private:
     core::stats::Card m_card;
     QString m_style;
     bool m_large = false, m_hovered = false;
-    int m_hover = -1;
+    int m_hover = -1, m_room = 0;
     QList<core::stats::ChartMark> m_marks;   // where each mark was drawn, for the hover
 };

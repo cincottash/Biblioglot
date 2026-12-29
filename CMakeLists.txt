@@ -146,6 +146,7 @@ add_library(freereader_core STATIC
     src/core/services/Dashboard.cpp
     src/core/services/DashboardChart.cpp
     src/core/services/DashboardLook.cpp
+    src/core/services/DashboardOpen.cpp
     src/core/services/KindleImport.cpp
     src/core/services/KindleApply.cpp
     src/core/services/Sync.cpp

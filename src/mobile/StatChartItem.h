@@ -24,6 +24,7 @@ class StatChartItem : public QQuickPaintedItem {
     Q_PROPERTY(bool dark MEMBER m_dark NOTIFY changed)
     Q_PROPERTY(double textScale MEMBER m_textScale NOTIFY changed)   // the phone's font size (Theme.fontScale)
     Q_PROPERTY(QString shownStyle READ shownStyle NOTIFY changed)   // the style drawn (the chosen one, when it fits)
+    Q_PROPERTY(double room MEMBER m_room NOTIFY changed)            // what the page has left for an opened card's chart
     Q_PROPERTY(double needed READ needed NOTIFY neededChanged)      // the height an opened card needs at its width
 public:
     explicit StatChartItem(QQuickItem* parent = nullptr);
@@ -59,7 +60,7 @@ private:
     core::stats::Card m_card;
     QString m_style;
     bool m_large = false;
-    double m_textScale = 1, m_needed = 0;
+    double m_textScale = 1, m_needed = 0, m_room = 0;
     int m_hover = -1;
     QColor m_page = Qt::black, m_fg = Qt::white, m_muted = Qt::gray;
     bool m_dark = true;

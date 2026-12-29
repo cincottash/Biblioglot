@@ -4,8 +4,8 @@
 // sentence sums the days up; under it every card of core::stats::dashboard(): over the last 7, 30, 90 or 365 days or all
 // time, for every book or one. Cards are dragged into any order (the others slide out of the way, as Red Dawn's cards
 // do), made wide or narrow, hidden, shown as bars, a line, an area, a number, a table, a donut... (each card's menu, or
-// Customize for all of them), and opened: a large picture, the other ways to show it, and every figure in a table. The
-// layout is kept in the settings; Lock Cards stops the dragging.
+// Customize for all of them), and opened: one large chart, buttons for the others, and three figures under it. The layout
+// is kept in the settings; Lock Cards stops the dragging.
 #pragma once
 
 #include "Settings.h"
@@ -34,7 +34,6 @@ class QPushButton;
 class QScrollArea;
 class QStackedWidget;
 class QToolButton;
-class QTreeWidget;
 class QVBoxLayout;
 
 // One card on the dashboard, drawn by its chart; its menu (how it is shown, wide or narrow, hide, open) comes up in the
@@ -130,6 +129,28 @@ private:
     QTimer m_step;
 };
 
+// The figures under an opened card's chart, next to each other, equally high.
+class StatFacts : public QWidget {
+    Q_OBJECT
+public:
+    using QWidget::QWidget;
+    void setTheme(const Theme& t);
+    void setFacts(const QList<core::stats::Card>& facts);
+    const QList<core::stats::Card>& facts() const { return m_facts; }
+
+protected:
+    void paintEvent(QPaintEvent*) override;
+    void resizeEvent(QResizeEvent* e) override;
+
+private:
+    static constexpr int kGap = 14;
+    double cardWidth() const;
+    void fitHeight();
+
+    Theme m_theme = Theme::midnight();
+    QList<core::stats::Card> m_facts;
+};
+
 class StatisticsView : public QWidget {
     Q_OBJECT
 public:
@@ -148,6 +169,9 @@ public:
     QString openedCard() const { return m_opened; }
     QString headline() const { return m_headlineText; }   // the sentence over the cards, its figures in <b>
     StatChart* openedChart() const { return m_bigChart; }
+    StatFacts* openedFacts() const { return m_facts; }
+    QStringList openedCharts() const;                    // the buttons' charts, by key
+    void setOpenedChart(const QString& key);             // the chart the opened card shows (the card on the page stays as it is)
     // The choices (the toolbar's and Customize's; tests use them directly too).
     void setRangeDays(int days);
     void setBook(int bookId);
@@ -176,6 +200,7 @@ protected:
 private:
     QStringList orderedIds() const;
     void fitPage();                // the page's margins, by the room there is
+    void fitChart();               // the opened card's chart, by the room there is
     void showHeadline();
     void placeTiles(bool animate);
     void fillDetail();
@@ -205,6 +230,7 @@ private:
     QLabel* m_headline;
     QBoxLayout* m_body;            // the page: the sentence, the cards
     QBoxLayout* m_detailBody;
+    QScrollArea* m_detailScroll;
     QToolButton* m_lock;
     QToolButton* m_customize;
     QStackedWidget* m_pages;
@@ -224,5 +250,5 @@ private:
     QWidget* m_detailStyles;
     QList<QPushButton*> m_styleChips;
     StatChart* m_bigChart;
-    QTreeWidget* m_detailTable;
+    StatFacts* m_facts;
 };
