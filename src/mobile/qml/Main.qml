@@ -11,6 +11,8 @@ ApplicationWindow {
     width: 412
     height: 915
     visible: true
+    // An iPad's window reaches under the status bar only when asked to; Android's does by itself.
+    flags: Qt.platform.os === "ios" ? Qt.Window | Qt.ExpandedClientAreaHint : Qt.Window
     title: "Biblioglot"
     color: appTheme.bg
     // The phone's status bar and navigation bar, for the app's controls (style/ComboBox.qml, Menu.qml, Dialog.qml):

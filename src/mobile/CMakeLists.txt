@@ -1,5 +1,5 @@
 # Biblioglot for phones and tablets: a Qt Quick touch interface over the same core as the desktop app (books,
-# layout, library, word log, translation). Android builds this; desktops can build it for testing.
+# layout, library, word log, translation). Android and iPads build this; desktops can build it for testing.
 find_package(Qt6 6.5 REQUIRED COMPONENTS Quick QuickControls2 Svg)
 # Qt's GUI internals (Qt 6.9 and later ask for them by name; earlier ones bring them with Gui).
 find_package(Qt6 QUIET COMPONENTS GuiPrivate)
@@ -178,6 +178,36 @@ if(ANDROID)
             ${FREEREADER_ANDROID_TRANSLATOR_DIR}/${CMAKE_ANDROID_ARCH_ABI}/libbiblioglot_translator.so)
         target_compile_definitions(freereader_mobile PRIVATE HAVE_TRANSLATOR_LIBRARY)
     endif()
+endif()
+
+if(IOS)
+    # What Java does on Android, in Objective-C++.
+    enable_language(OBJCXX)
+    set(APPLE_SOURCES AppleSystem.mm AppleSound.mm ../app/TalkSoundApple.mm)
+    target_sources(freereader_mobile PRIVATE ${APPLE_SOURCES})
+    set_source_files_properties(${APPLE_SOURCES} PROPERTIES COMPILE_OPTIONS -fobjc-arc)
+    foreach(framework UIKit SafariServices AVFoundation MediaPlayer UniformTypeIdentifiers)
+        target_link_libraries(freereader_mobile PRIVATE "-framework ${framework}")
+    endforeach()
+    # The version as Apple wants it: numbers only.
+    string(REGEX MATCH "^[0-9]+\\.[0-9]+\\.[0-9]+" APPLE_VERSION "${APP_VERSION}")
+    configure_file(${CMAKE_SOURCE_DIR}/ios/Info.plist.in ${CMAKE_CURRENT_BINARY_DIR}/Info.plist @ONLY)
+    set(APPLE_ASSETS ${CMAKE_SOURCE_DIR}/ios/Assets.xcassets)
+    target_sources(freereader_mobile PRIVATE ${APPLE_ASSETS})
+    set_source_files_properties(${APPLE_ASSETS} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+    set_target_properties(freereader_mobile PROPERTIES
+        OUTPUT_NAME Biblioglot
+        MACOSX_BUNDLE TRUE
+        MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_BINARY_DIR}/Info.plist
+        XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER org.cincottash.biblioglot
+        XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY "1,2"   # iPhone and iPad
+        XCODE_ATTRIBUTE_ASSETCATALOG_COMPILER_APPICON_NAME AppIcon)
+    # Without FFmpeg, which would have to be added: Apple's own player does the sound.
+    foreach(plugin QTextToSpeechMockPlugin QFFmpegMediaPlugin)
+        if(TARGET Qt6::${plugin})
+            qt_import_plugins(freereader_mobile EXCLUDE Qt6::${plugin})
+        endif()
+    endforeach()
 endif()
 
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")

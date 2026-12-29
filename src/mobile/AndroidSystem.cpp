@@ -116,7 +116,7 @@ bool shareText(const QString& chooserTitle, const QString& subject, const QStrin
     return true;
 }
 
-#else
+#elif !defined(Q_OS_IOS)
 
 void requestSystemBarInsets(QObject*, std::function<void(QMargins)>) {}
 void setLightSystemBars(bool) {}

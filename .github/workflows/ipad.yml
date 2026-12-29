@@ -1,0 +1,202 @@
+# Builds the touch app for an iPad or iPhone on GitHub's Macs. "device" gives Biblioglot.ipa, not signed: Sideloadly or
+# AltStore sign it with the reader's own Apple account when they put it on. "simulator" starts the app on a pretend iPad and
+# takes pictures of its screens.
+#
+# build-apps.yml calls it for every pull request and release, only for the .ipa; run by hand, or for the branch ipad-app, it
+# takes the pictures too.
+name: iPad app
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+    secrets:
+      GOOGLE_CLIENT_ID:
+        required: false
+      GOOGLE_CLIENT_SECRET:
+        required: false
+  workflow_dispatch:
+  push:
+    branches: [ipad-app]
+
+permissions:
+  contents: read
+
+env:
+  MUPDF_VERSION: "1.28.6"
+  MUPDF_SHA256: dc85000640a45d90ca9b77b061f6ca67cce0c4d4fbecf8819647baf573eef101
+  QT_VERSION: "6.10.3"
+  IOS_MIN: "17.0"
+
+jobs:
+  # The offline sentence translator: Bergamot (MPL-2.0) as a framework in the app (src/translator). It changes only with its
+  # source, so it is kept between runs.
+  translator:
+    name: translator
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        id: translator
+        with:
+          path: translator
+          key: translator-ios-${{ hashFiles('src/translator/**') }}
+      - name: Offline translator
+        if: steps.translator.outputs.cache-hit != 'true'
+        env:
+          CMAKE_POLICY_VERSION_MINIMUM: "3.5"   # CMake 4 refuses Bergamot's older libraries without it
+          BERGAMOT_COMMIT: 9271618ebbdc5d21ac4dc4df9e72beb7ce644774   # as the desktop's (build-translator.yml)
+        run: |
+          which ninja || brew install --quiet ninja
+          git init --quiet bergamot
+          git -C bergamot fetch --quiet --depth 1 https://github.com/browsermt/bergamot-translator "$BERGAMOT_COMMIT"
+          git -C bergamot checkout --quiet FETCH_HEAD
+          git -C bergamot submodule update --init --recursive --depth 1 --quiet
+          # PCRE2 without its "JIT": an iPad runs no code made while the app runs.
+          sed -i '' 's/DPCRE2_SUPPORT_JIT=ON/DPCRE2_SUPPORT_JIT=OFF/' bergamot/3rd_party/ssplit-cpp/cmake/FindPCRE2.cmake
+          # Newer compilers warn about more of Marian's code, which makes every warning an error.
+          sed -i '' 's/-Wall; -Werror;/-Wall;/' bergamot/3rd_party/marian-dev/CMakeLists.txt
+          # Its zlib takes every Apple system for the Mac OS of 1999, which had no fdopen().
+          sed -i '' 's/defined(TARGET_OS_MAC)/0/' bergamot/3rd_party/marian-dev/src/3rd_party/zlib/zutil.h
+          cmake -S src/translator -B build-translator -G Ninja -DCMAKE_BUILD_TYPE=Release -DBERGAMOT_SOURCE_DIR="$PWD/bergamot" \
+            -DCMAKE_TOOLCHAIN_FILE="$PWD/src/translator/ios.cmake"
+          cmake --build build-translator --target biblioglot_translator -- -k 0
+          mkdir translator
+          cp -R build-translator/biblioglot_translator.framework translator/
+      - run: |
+          find translator -type f -exec ls -l {} +
+          lib=translator/biblioglot_translator.framework/biblioglot_translator
+          lipo -info $lib
+          nm -gU $lib
+          otool -L $lib
+      - uses: actions/upload-artifact@v4
+        with:
+          name: translator-ios
+          path: translator
+          retention-days: 3
+
+  build:
+    name: ${{ matrix.what }}
+    needs: translator
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        # Qt's libraries for the simulator are for Intel Macs.
+        include: >-
+          ${{ fromJSON(inputs.version
+          && '[{"what":"device","runner":"macos-15","sdk":"iphoneos","arch":"arm64"}]'
+          || '[{"what":"device","runner":"macos-15","sdk":"iphoneos","arch":"arm64"},
+               {"what":"simulator","runner":"macos-15-intel","sdk":"iphonesimulator","arch":"x86_64"}]') }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # The Mac's Qt, whose tools the build runs, then the iPad's: QT_ROOT_DIR is the last one's.
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          host: mac
+          target: desktop
+          arch: clang_64
+          cache: true
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          host: mac
+          target: ios
+          arch: ios
+          modules: "qtspeech qtmultimedia qtwebsockets"
+          cache: true
+
+      - uses: actions/cache@v4
+        id: mupdf
+        with:
+          path: mupdf
+          key: mupdf-${{ env.MUPDF_VERSION }}-${{ matrix.sdk }}-${{ hashFiles('.github/workflows/ipad.yml') }}
+
+      - name: MuPDF (PDF and XPS)
+        if: steps.mupdf.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL -o mupdf.tar.gz "https://mupdf.com/downloads/archive/mupdf-${MUPDF_VERSION}-source.tar.gz"
+          echo "${MUPDF_SHA256}  mupdf.tar.gz" | shasum -a 256 -c
+          tar -xzf mupdf.tar.gz
+          mv "mupdf-${MUPDF_VERSION}-source" mupdf
+          min=$([ "${{ matrix.sdk }}" = iphoneos ] && echo "-miphoneos-version-min=$IOS_MIN" || echo "-mios-simulator-version-min=$IOS_MIN")
+          cc="xcrun -sdk ${{ matrix.sdk }} clang -arch ${{ matrix.arch }} $min"
+          # OS=ios: not the Mac's own settings. Its own copies of FreeType, zlib and libjpeg, as for Android.
+          make -C mupdf -j4 OS=ios build=release OUT=build/ios CC="$cc" CXX="${cc/clang/clang++}" \
+            AR="xcrun -sdk ${{ matrix.sdk }} ar" RANLIB="xcrun -sdk ${{ matrix.sdk }} ranlib" \
+            html=no mujs=no brotli=no extract=no tofu=yes tofu_cjk=yes HAVE_X11=no HAVE_GLUT=no HAVE_CURL=no HAVE_LIBCRYPTO=no \
+            XCFLAGS="-DARCH_HAS_SSE=0 -I$PWD/ios/include" libs
+          find mupdf -mindepth 1 -maxdepth 1 ! -name include ! -name build -exec rm -rf {} +
+          find mupdf/build/ios -type f ! -name '*.a' -delete
+          ls -l mupdf/build/ios/*.a
+
+      - name: chmlib's source (CHM help files)
+        run: |
+          git clone --quiet https://github.com/jedwing/CHMLib.git chmlib
+          git -C chmlib checkout --quiet 2bef8d063ec7d88a8de6fd9f0513ea42ac0fa21f
+
+      - name: Build
+        env:
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+        run: |
+          xcodebuild -version
+          host=$(dirname "$QT_ROOT_DIR")/macos
+          ls "$host/bin" | head -n 5
+          "$QT_ROOT_DIR/bin/qt-cmake" -S . -B build-ios -G Xcode -DQT_HOST_PATH="$host" \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET="$IOS_MIN" -DRELEASE_VERSION=${{ inputs.version || format('0.7.0-test.{0}', github.run_number) }} \
+            -DMUPDF_DIR="$PWD/mupdf" -DMUPDF_BUILD=build/ios -DCHMLIB_SOURCE_DIR="$PWD/chmlib/src" \
+            -DGOOGLE_CLIENT_ID="$GOOGLE_CLIENT_ID" -DGOOGLE_CLIENT_SECRET="$GOOGLE_CLIENT_SECRET"
+          for f in HAVE_MUPDF HAVE_CHMLIB HAVE_MULTIMEDIA HAVE_TEXT_TO_SPEECH; do
+            grep -q "$f" build-ios/*.xcodeproj/project.pbxproj || { echo "built without $f"; exit 1; }
+          done
+          signing=$([ "${{ matrix.sdk }}" = iphoneos ] && echo "CODE_SIGNING_ALLOWED=NO" || echo "CODE_SIGN_IDENTITY=-")
+          set -o pipefail
+          cmake --build build-ios --config Release --target freereader_mobile -- -sdk ${{ matrix.sdk }} \
+            ARCHS=${{ matrix.arch }} ONLY_ACTIVE_ARCH=NO "$signing" -IDEBuildingContinueBuildingAfterErrors=YES > build.log 2>&1 || {
+              grep -nE "error:|Undefined symbols|ld: |duplicate symbol" build.log | sort -u -k2 | head -n 80
+              grep -A12 "Undefined symbols" build.log | head -n 60
+              tail -n 30 build.log; exit 1; }
+          grep -E "warning:" build.log | grep "/src/" | sort -u | head -n 30 || true
+          app=$(find build-ios -name 'Biblioglot.app' -type d | head -n 1)
+          echo "APP=$app" >> "$GITHUB_ENV"
+          du -sh "$app"; ls -l "$app"
+          plutil -p "$app/Info.plist" | head -n 60
+
+      - uses: actions/download-artifact@v4
+        if: matrix.what == 'device'
+        with:
+          name: translator-ios
+          path: translator
+
+      - name: The .ipa
+        if: matrix.what == 'device'
+        run: |
+          mkdir -p dist Payload "$APP/Frameworks"
+          cp -R translator/biblioglot_translator.framework "$APP/Frameworks/"
+          chmod +x "$APP/Frameworks/biblioglot_translator.framework/biblioglot_translator"   # lost on the way between the jobs
+          cp -R "$APP" Payload/
+          zip -qry dist/Biblioglot.ipa Payload
+          ls -l dist
+          lipo -info "Payload/Biblioglot.app/Biblioglot"
+
+      - name: Pictures of its screens
+        if: matrix.what == 'simulator'
+        run: |
+          mkdir -p dist
+          bash ios/simulator.sh "$APP" dist
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Biblioglot-ipad-${{ matrix.what }}
+          path: |
+            dist
+            build.log
+          retention-days: 14

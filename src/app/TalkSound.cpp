@@ -105,7 +105,7 @@ public:
 };
 using SystemDevice = AndroidDevice;
 
-#elif defined(HAVE_MULTIMEDIA)
+#elif defined(HAVE_MULTIMEDIA) && !defined(Q_OS_IOS)
 
 class QtDevice : public TalkSound::Device {
 public:
@@ -241,7 +241,9 @@ void TalkSound::begin()
 {
     std::unique_ptr<Device> d;
     if (s_make) d = s_make();
-#if defined(Q_OS_ANDROID) || defined(HAVE_MULTIMEDIA)
+#if defined(Q_OS_IOS)
+    else d = newAppleTalkDevice();
+#elif defined(Q_OS_ANDROID) || defined(HAVE_MULTIMEDIA)
     else d = std::make_unique<SystemDevice>();
 #endif
     QString why = tr("This version of Biblioglot can't record sound.");

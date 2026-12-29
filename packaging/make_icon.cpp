@@ -1,6 +1,6 @@
 // Renders resources/icon.svg to packaging/icon.ico (16-256 px, PNG-compressed entries) for the Windows exe.
 // Build and run it once after changing the SVG; see the README ("Changing the icon"). With --android <res folder>
-// it writes the Android launcher icons instead.
+// it writes the Android launcher icons instead, with --ios <png> the one picture an iPad or iPhone rounds itself.
 #include <QBuffer>
 #include <QDir>
 #include <QFile>
@@ -37,6 +37,26 @@ int main(int argc, char* argv[])
             if (!img.save(dir + QStringLiteral("/ic_launcher.png"), "PNG")) return 1;
         }
         return 0;
+    }
+    // make_icon <icon.svg> --ios ios/Assets.xcassets/AppIcon.appiconset/icon.png: to the very edges, nothing see-through.
+    if (QByteArray(argv[2]) == "--ios" && argc > 3) {
+        QFile file(QString::fromLocal8Bit(argv[1]));
+        if (!file.open(QIODevice::ReadOnly)) return 1;
+        QByteArray whole = file.readAll();
+        const QByteArray card = "<rect x=\"6\" y=\"6\" width=\"244\" height=\"244\" rx=\"52\"";
+        if (!whole.contains(card)) {
+            qWarning("the icon's card isn't where it was");
+            return 1;
+        }
+        whole.replace(card, "<rect x=\"0\" y=\"0\" width=\"256\" height=\"256\"");
+        QSvgRenderer full(whole);
+        QImage img(1024, 1024, QImage::Format_RGB888);
+        img.fill(Qt::black);
+        QPainter p(&img);
+        p.setRenderHint(QPainter::Antialiasing);
+        full.render(&p);
+        p.end();
+        return img.save(QString::fromLocal8Bit(argv[3]), "PNG") ? 0 : 1;
     }
     const int sizes[] = {16, 20, 24, 32, 40, 48, 64, 128, 256};
     QList<QByteArray> pngs;

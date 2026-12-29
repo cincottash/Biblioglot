@@ -303,6 +303,9 @@ void OfflineTranslator::translate(const TranslationRequest& request, Done done)
         return;
     }
 
+#if !QT_CONFIG(process)   // an iPad: no other programs
+    done({}, TranslationFailure::NotSetUp, {});
+#else
     auto* proc = new QProcess(this);
 #ifdef Q_OS_WIN
     // A console program started from a window: no console window flashing up on the screen.
@@ -333,6 +336,7 @@ void OfflineTranslator::translate(const TranslationRequest& request, Done done)
     proc->write(input);
     proc->closeWriteChannel();
     timer->start(60000);
+#endif
 }
 
 void OfflineTranslator::answer(const TranslationRequest& request, const QStringList& parts, const QString& out, const Done& done) const

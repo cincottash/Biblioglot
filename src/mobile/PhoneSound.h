@@ -1,11 +1,13 @@
 // What the phone's audiobooks need from Android: its own player, which goes on with the screen off (SoundPlayer.java and
 // SoundService.java), its controls in the notification and on the lock screen, and folders chosen in its folder picker
-// (SoundFolder.java). Elsewhere, for tests on a computer: Qt's player and plain folders, and no controls.
+// (SoundFolder.java). The same on an iPad or iPhone (AppleSound.mm). Elsewhere, for tests on a computer: Qt's player and
+// plain folders, and no controls.
 #pragma once
 
 #include "app/AudiobookPlayer.h"
 
 #include <QString>
+#include <QUrl>
 
 #include <functional>
 
@@ -22,6 +24,10 @@ struct File {
 // The sound files of a folder, or of the part `below` it ("Emma (158)", or one file). False: it isn't there, or the app may
 // no longer read it. Takes a while with many files: called on a thread of its own.
 bool filesIn(const QString& folder, const QString& below, const std::function<bool(const File&)>& found);
+// The same for a folder that needs no asking.
+bool plainFilesIn(const QString& folder, const QString& below, const std::function<bool(const File&)>& found);
+// The system's own folder picker, where Qt's doesn't keep the right to read the folder (an iPad's). False: Qt's will do.
+bool pickFolder(std::function<void(const QUrl&)> picked);
 // The app may read a chosen folder also after the next start, until it is given up.
 void keepFolder(const QString& folder);
 void giveUpFolder(const QString& folder);

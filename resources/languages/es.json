@@ -236,6 +236,7 @@
  "GOOGLE ACCOUNT": "CUENTA DE GOOGLE",
  "SYNC": "SINCRONIZACIÓN",
  "Keep your books' places, highlights, notes, bookmarks, Word List, flashcards and reading statistics the same on all your devices, such as this computer and your phone. They are kept in a hidden folder of your own Google Drive that only Biblioglot can see. Your API keys stay on each device.": "Mantén por dónde vas en tus libros, los resaltados, las notas, los marcadores, la lista de palabras, las tarjetas y las estadísticas de lectura iguales en todos tus dispositivos, como este ordenador y tu teléfono. Se guardan en una carpeta oculta de tu propio Google Drive que solo Biblioglot puede ver. Tus claves de API se quedan en cada dispositivo.",
+ "Keep your books' places, highlights, notes, bookmarks, Word List, flashcards and reading statistics the same on all your devices, such as this phone and your computer. They are kept in a hidden folder of your own Google Drive that only Biblioglot can see. Your API keys stay on each device.": "Mantén por dónde vas en tus libros, los resaltados, las notas, los marcadores, la lista de palabras, las tarjetas y las estadísticas de lectura iguales en todos tus dispositivos, como este teléfono y tu ordenador. Se guardan en una carpeta oculta de tu propio Google Drive que solo Biblioglot puede ver. Tus claves de API se quedan en cada dispositivo.",
  "Sign In With Google": "Iniciar sesión con Google",
  "Opens Google's sign-in page in your browser": "Abre la página de inicio de sesión de Google en tu navegador",
  "Sign Out": "Cerrar sesión",

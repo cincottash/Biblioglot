@@ -55,6 +55,7 @@ Item {
                 objectName: "exportSave"
                 text: qsTr("Save to File…")
                 flat: true
+                visible: Qt.platform.os !== "ios"   // Share… has Save to Files there
                 Layout.bottomMargin: 12
                 onClicked: { saver.currentFile = "file:///" + tools.app.notebookFileName(formatBox.currentValue); saver.open() }
             }

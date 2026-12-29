@@ -30,6 +30,9 @@
 #include <QJniEnvironment>
 #include <QJniObject>
 #endif
+#ifdef Q_OS_IOS
+#include <CoreFoundation/CoreFoundation.h>
+#endif
 #ifdef Q_OS_WIN
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -129,6 +132,19 @@ QString decodeCodePage(const QByteArray& data, int cp, const QString& name)
         const QJniObject text("java/lang/String", "([BLjava/lang/String;)V", bytes, charset.object<jstring>());
         env->DeleteLocalRef(bytes);
         if (!env.checkAndClearExceptions() && text.isValid()) return text.toString();
+    }
+#endif
+#ifdef Q_OS_IOS
+    // Nor has Qt for iOS; Apple's own have them all.
+    const CFStringRef charset = n.toCFString();
+    const CFStringEncoding encoding = CFStringConvertIANACharSetNameToEncoding(charset);
+    CFRelease(charset);
+    if (encoding != kCFStringEncodingInvalidId) {
+        if (const CFStringRef text = CFStringCreateWithBytes(nullptr, reinterpret_cast<const UInt8*>(data.constData()), data.size(), encoding, false)) {
+            const QString out = QString::fromCFString(text);
+            CFRelease(text);
+            return out;
+        }
     }
 #endif
     // Elsewhere through Qt's converters (ICU), by name.

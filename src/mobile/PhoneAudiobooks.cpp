@@ -12,6 +12,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLocale>
+#include <QPointer>
 #include <QSaveFile>
 #include <QtConcurrent>
 
@@ -79,6 +80,9 @@ PhoneAudiobooks::PhoneAudiobooks(core::Library* library, const QString& dataFold
         qWarning("Audiobooks: the list can't be opened: %s", qPrintable(error));
         return;
     }
+#ifdef Q_OS_IOS
+    m_catalog->followHome(QDir::homePath());
+#endif
     readList();
     // What came to the folders since the last time, or went.
     for (const core::CatalogFolder& f : m_catalog->folders()) m_catalog->scan(f.id);
@@ -90,6 +94,14 @@ PhoneAudiobooks::~PhoneAudiobooks()
     delete m_player;   // keeps its place
     m_player = nullptr;
     m_pool.waitForDone();
+}
+
+bool PhoneAudiobooks::pickFolder()
+{
+    const QPointer<PhoneAudiobooks> here(this);
+    return phone_sound::pickFolder([here](const QUrl& folder) {
+        if (here) here->addFolder(folder);
+    });
 }
 
 void PhoneAudiobooks::addFolder(const QUrl& folder)
