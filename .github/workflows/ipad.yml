@@ -115,7 +115,7 @@ jobs:
           make -C mupdf -j4 OS=ios build=release OUT=build/ios CC="$cc" CXX="${cc/clang/clang++}" \
             AR="xcrun -sdk ${{ matrix.sdk }} ar" RANLIB="xcrun -sdk ${{ matrix.sdk }} ranlib" \
             html=no mujs=no brotli=no extract=no tofu=yes tofu_cjk=yes HAVE_X11=no HAVE_GLUT=no HAVE_CURL=no HAVE_LIBCRYPTO=no \
-            XCFLAGS="-DARCH_HAS_SSE=0" libs
+            XCFLAGS="-DARCH_HAS_SSE=0 -I$PWD/ios/include" libs
           find mupdf -mindepth 1 -maxdepth 1 ! -name include ! -name build -exec rm -rf {} +
           find mupdf/build/ios -type f ! -name '*.a' -delete
           ls -l mupdf/build/ios/*.a
