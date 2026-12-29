@@ -54,6 +54,13 @@ std::function<void()> g_pageClosed;
 namespace {
 __weak SFSafariViewController* g_page = nil;
 BiblioglotPageDelegate* g_pageDelegate = nil;
+UIBackgroundTaskIdentifier g_lastWork = UIBackgroundTaskInvalid;
+
+void endLastWork()
+{
+    if (g_lastWork == UIBackgroundTaskInvalid) return;
+    [UIApplication.sharedApplication endBackgroundTask:std::exchange(g_lastWork, UIBackgroundTaskInvalid)];
+}
 }
 
 namespace apple_system {
@@ -61,6 +68,17 @@ namespace apple_system {
 void prepareSound()
 {
     [AVAudioSession.sharedInstance setCategory:AVAudioSessionCategoryPlayback mode:AVAudioSessionModeSpokenAudio options:0 error:nil];
+}
+
+void finishAfterLeaving(bool left)
+{
+    if (!left) return endLastWork();
+    if (g_lastWork != UIBackgroundTaskInvalid) return;   // leaving comes in steps
+    g_lastWork = [UIApplication.sharedApplication beginBackgroundTaskWithName:@"Last sync" expirationHandler:^{ endLastWork(); }];
+    const UIBackgroundTaskIdentifier mine = g_lastWork;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 25 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+      if (g_lastWork == mine) endLastWork();
+    });
 }
 
 QString deviceName() { return QString::fromNSString(UIDevice.currentDevice.model); }

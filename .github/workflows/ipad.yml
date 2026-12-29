@@ -1,16 +1,25 @@
 # Builds the touch app for an iPad or iPhone on GitHub's Macs. "device" gives Biblioglot.ipa, not signed: Sideloadly or
 # AltStore sign it with the reader's own Apple account when they put it on. "simulator" starts the app on a pretend iPad and
 # takes pictures of its screens.
+#
+# build-apps.yml calls it for every pull request and release, only for the .ipa; run by hand, or for the branch ipad-app, it
+# takes the pictures too.
 name: iPad app
 
 on:
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+    secrets:
+      GOOGLE_CLIENT_ID:
+        required: false
+      GOOGLE_CLIENT_SECRET:
+        required: false
   workflow_dispatch:
   push:
     branches: [ipad-app]
-
-concurrency:
-  group: ipad-${{ github.sha }}
-  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -67,15 +76,18 @@ jobs:
 
   build:
     name: ${{ matrix.what }}
+    needs: translator
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { what: device, runner: macos-15, sdk: iphoneos, arch: arm64, target: arm64-apple-ios }
-          # Qt's libraries for the simulator are for Intel Macs.
-          - { what: simulator, runner: macos-15-intel, sdk: iphonesimulator, arch: x86_64, target: x86_64-apple-ios }
+        # Qt's libraries for the simulator are for Intel Macs.
+        include: >-
+          ${{ fromJSON(inputs.version
+          && '[{"what":"device","runner":"macos-15","sdk":"iphoneos","arch":"arm64"}]'
+          || '[{"what":"device","runner":"macos-15","sdk":"iphoneos","arch":"arm64"},
+               {"what":"simulator","runner":"macos-15-intel","sdk":"iphonesimulator","arch":"x86_64"}]') }}
     steps:
       - uses: actions/checkout@v4
 
@@ -134,7 +146,7 @@ jobs:
           host=$(dirname "$QT_ROOT_DIR")/macos
           ls "$host/bin" | head -n 5
           "$QT_ROOT_DIR/bin/qt-cmake" -S . -B build-ios -G Xcode -DQT_HOST_PATH="$host" \
-            -DCMAKE_OSX_DEPLOYMENT_TARGET="$IOS_MIN" -DRELEASE_VERSION=0.7.0-test.${{ github.run_number }} \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET="$IOS_MIN" -DRELEASE_VERSION=${{ inputs.version || format('0.7.0-test.{0}', github.run_number) }} \
             -DMUPDF_DIR="$PWD/mupdf" -DMUPDF_BUILD=build/ios -DCHMLIB_SOURCE_DIR="$PWD/chmlib/src" \
             -DGOOGLE_CLIENT_ID="$GOOGLE_CLIENT_ID" -DGOOGLE_CLIENT_SECRET="$GOOGLE_CLIENT_SECRET"
           for f in HAVE_MUPDF HAVE_CHMLIB HAVE_MULTIMEDIA HAVE_TEXT_TO_SPEECH; do
@@ -153,10 +165,18 @@ jobs:
           du -sh "$app"; ls -l "$app"
           plutil -p "$app/Info.plist" | head -n 60
 
+      - uses: actions/download-artifact@v4
+        if: matrix.what == 'device'
+        with:
+          name: translator-ios
+          path: translator
+
       - name: The .ipa
         if: matrix.what == 'device'
         run: |
-          mkdir -p dist Payload
+          mkdir -p dist Payload "$APP/Frameworks"
+          cp -R translator/biblioglot_translator.framework "$APP/Frameworks/"
+          chmod +x "$APP/Frameworks/biblioglot_translator.framework/biblioglot_translator"   # lost on the way between the jobs
           cp -R "$APP" Payload/
           zip -qry dist/Biblioglot.ipa Payload
           ls -l dist

@@ -1,5 +1,5 @@
 # Builds Biblioglot for Windows (a single Biblioglot.exe) and Linux (Biblioglot-x86_64.AppImage), and the phone app
-# for Android (an APK kept with the run only, for now).
+# for Android (an APK kept with the run only, for now) and for the iPad (Biblioglot.ipa, by ipad.yml).
 #
 # - Pull requests and manual runs: build both, check that each starts, and keep them as downloadable artifacts of
 #   the run for 14 days (nothing is published).
@@ -519,6 +519,16 @@ jobs:
           path: dist/Biblioglot-android-arm64-test.apk
           retention-days: 14
 
+  ipad:
+    name: iPad
+    needs: version
+    uses: ./.github/workflows/ipad.yml
+    with:
+      version: ${{ needs.version.outputs.version }}
+    secrets:
+      GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+      GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+
   release:
     name: Publish release
     # Every merge into main, and any v* tag pushed by hand. Pull requests and manual runs don't publish.
@@ -542,3 +552,17 @@ jobs:
           gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "Biblioglot $VERSION" --generate-notes \
             dist/Biblioglot.exe dist/Biblioglot-x86_64.AppImage
+
+  # A job of its own, so a slow or failed Mac build never holds back the release of the others.
+  release-ipad:
+    name: Add the iPad app to the release
+    needs: [version, release, ipad]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Biblioglot-ipad-device
+          path: ipad
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "v${{ needs.version.outputs.version }}" --repo "$GITHUB_REPOSITORY" ipad/dist/Biblioglot.ipa
