@@ -384,6 +384,16 @@ void SpeakSession::endTalk(const QString& problem)
     if (!problem.isEmpty()) setProblem(problem);
 }
 
+namespace {
+// A piece can end with the space before the next one; only the very first begins without one.
+void append(QString& text, const QString& piece)
+{
+    qsizetype from = 0;
+    while (text.isEmpty() && from < piece.size() && piece.at(from).isSpace()) ++from;
+    text += piece.sliced(from);
+}
+}  // namespace
+
 void SpeakSession::addHeard(const QString& piece)
 {
     m_silent.start();
@@ -394,8 +404,7 @@ void SpeakSession::addHeard(const QString& piece)
         m_turns.insert(m_mineAt, core::SpokenTurn{true, {}, {}, {}});
         if (m_theirsAt >= m_mineAt) ++m_theirsAt;
     }
-    QString& text = m_turns[m_mineAt].text;
-    text += text.isEmpty() ? piece.trimmed() : piece;
+    append(m_turns[m_mineAt].text, piece);
     placeTip(m_mineAt);
     emit changed();
 }
@@ -414,8 +423,7 @@ void SpeakSession::addSaid(const QString& piece)
         m_theirsAt = int(m_turns.size());
         m_turns << core::SpokenTurn{false, {}, {}, {}};
     }
-    QString& text = m_turns[m_theirsAt].text;
-    text += text.isEmpty() ? piece.trimmed() : piece;
+    append(m_turns[m_theirsAt].text, piece);
     emit changed();
 }
 

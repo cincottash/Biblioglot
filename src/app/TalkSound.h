@@ -80,6 +80,6 @@ public:
 
 private:
     int m_from, m_to;
-    double m_at = 0;      // where the next one is, in samples of what comes in
+    qint64 m_at = 0;      // where the next one is, in m_to-ths of a sample of what comes in
     QList<float> m_in;    // not used up yet
 };

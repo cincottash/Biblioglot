@@ -157,12 +157,11 @@ public:
         m_words->setTextFormat(Qt::PlainText);
         top->addWidget(m_words, 1);
         lay->addLayout(top);
-        if (mine) {
-            m_rule = new QFrame;
-            m_rule->setObjectName(QStringLiteral("Rule"));
-            m_rule->setFixedHeight(1);
-            lay->addWidget(m_rule);
-        } else {
+        m_rule = new QFrame;
+        m_rule->setObjectName(QStringLiteral("Rule"));
+        m_rule->setFixedHeight(1);
+        lay->addWidget(m_rule);
+        if (!mine) {
             m_hear = new QToolButton;
             m_hear->setObjectName(QStringLiteral("Icon"));
             m_hear->setFixedSize(30, 30);
@@ -186,8 +185,9 @@ public:
     {
         m_words->setText(t.text);
         m_under->setText(m_mine ? SpeakSession::noteHtml(t.note) : t.translation.isEmpty() ? QStringLiteral("…") : t.translation);
-        m_under->setVisible(m_mine ? !t.note.isEmpty() : t.meaning);
-        if (m_rule) m_rule->setVisible(!t.note.isEmpty());
+        const bool more = m_mine ? !t.note.isEmpty() : t.meaning;
+        m_under->setVisible(more);
+        m_rule->setVisible(more);
         if (m_hear) m_hear->setEnabled(!talking);   // the microphone would hear it
     }
 
@@ -201,7 +201,7 @@ protected:
 private:
     bool m_mine;
     QLabel *m_words, *m_under;
-    QFrame* m_rule = nullptr;
+    QFrame* m_rule;
     QToolButton* m_hear = nullptr;
 };
 

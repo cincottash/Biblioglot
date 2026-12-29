@@ -34,28 +34,27 @@ QByteArray RateChanger::through(const QByteArray& pcm16)
     if (m_from == m_to) return pcm16;
     const auto* in = reinterpret_cast<const qint16*>(pcm16.constData());
     for (qsizetype i = 0; i < pcm16.size() / 2; ++i) m_in << in[i] / 32768.0f;
-    const double step = double(m_from) / m_to;
     QByteArray out;
-    out.reserve(qsizetype(double(m_in.size()) / step) * 2 + 4);
+    out.reserve(m_in.size() * m_to / m_from * 2 + 4);
     // Downwards: the mean of the samples each one stands for (what is too high for the new rate would be heard as noise).
     // Upwards: between the two beside it.
-    while (m_at + std::max(step, 1.0) < double(m_in.size())) {
-        const auto k = qsizetype(m_at);
+    while (m_at + std::max(m_from, m_to) < m_in.size() * m_to) {
+        const auto k = qsizetype(m_at / m_to);
         double v = 0;
-        if (step > 1.0) {
-            const auto b = std::max(k + 1, qsizetype(m_at + step));
+        if (m_from > m_to) {
+            const auto b = std::max(k + 1, qsizetype((m_at + m_from) / m_to));
             for (qsizetype i = k; i < b; ++i) v += m_in[i];
             v /= double(b - k);
         } else {
-            v = m_in[k] + (m_in[k + 1] - m_in[k]) * (m_at - double(k));
+            v = m_in[k] + (m_in[k + 1] - m_in[k]) * double(m_at % m_to) / m_to;
         }
         const auto s = qint16(std::clamp(v, -1.0, 1.0) * 32767.0);
         out.append(reinterpret_cast<const char*>(&s), 2);
-        m_at += step;
+        m_at += m_from;
     }
-    const auto used = std::min(qsizetype(m_at), m_in.size());
+    const auto used = std::min(qsizetype(m_at / m_to), m_in.size());
     m_in.remove(0, used);
-    m_at -= double(used);
+    m_at -= qint64(used) * m_to;
     return out;
 }
 
