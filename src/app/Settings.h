@@ -61,6 +61,7 @@ struct Settings {
     QStringList statsOrder, statsHidden = {QStringLiteral("practice.reviews"), QStringLiteral("practice.cards")}, statsStyles, statsWide;
     int statsRangeDays = 30;
     bool statsLocked = false;
+    int statsLook = 2;   // the look the layout was made for: 2 since 2026-12-29 (cards in colors, with pictures of their own)
 
     // Flashcard animations (Practice > Animations, on the phone too; the owner's request, 2026-12-09: "animations when
     // flipping practice cards over to the other side, as well as when flipping to the next card, with options to change
@@ -171,6 +172,11 @@ struct Settings {
     // Practice > Translate: the engine it asks ("Gemini", "LM Studio", an offline one's name); empty: Automatic, the
     // order of Settings > Translation. Only there (the owner's request, 2026-11-29).
     QString practiceTranslateEngine;
+
+    // The phone's status and navigation bars as last seen ("left,top,right,bottom"), upright and turned sideways: known
+    // before the first picture, or the library starts under the clock and jumps down (MobileApp::recallInsets).
+    QString barsUpright;
+    QString barsSideways;
 
     // Practice (flashcards)
     // The side a card shows first: "recognize" (the book's language; you say the meaning) or "recall" (the meaning; you

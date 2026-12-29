@@ -58,6 +58,7 @@ void registerBundledFonts()
     if (done) return;
     done = true;
     for (const char* f : {"Literata-Regular", "Literata-Italic", "Literata-Bold", "Literata-BoldItalic", "AtkinsonHyperlegible-Regular",
-                          "AtkinsonHyperlegible-Italic", "AtkinsonHyperlegible-Bold", "AtkinsonHyperlegible-BoldItalic"})
+                          "AtkinsonHyperlegible-Italic", "AtkinsonHyperlegible-Bold", "AtkinsonHyperlegible-BoldItalic",
+                          "InterStats-Regular", "InterStats-Bold", "InterStatsHeavy-Regular"})   // (the statistics' figures)
         QFontDatabase::addApplicationFont(QStringLiteral(":/fonts/%1.ttf").arg(QLatin1String(f)));
 }

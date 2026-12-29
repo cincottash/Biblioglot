@@ -50,6 +50,7 @@
 #include <QDesktopServices>
 #include <QUrlQuery>
 #include <QGuiApplication>
+#include <QScreen>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QEventLoop>
@@ -981,11 +982,38 @@ QString MobileApp::version() const { return QStringLiteral(APP_VERSION); }
 void MobileApp::updateInsets()
 {
     android_system::setLightSystemBars(!pageColors().dark);
-    android_system::requestSystemBarInsets(this, [this](QMargins m) {
-        if (m == m_insets) return;
-        m_insets = m;
-        emit insetsChanged();
-    });
+    android_system::requestSystemBarInsets(this, [this](QMargins m) { takeInsets(m, screenSideways()); });
+}
+
+bool MobileApp::screenSideways()
+{
+    const QScreen* s = QGuiApplication::primaryScreen();
+    return s && s->size().width() > s->size().height();
+}
+
+void MobileApp::takeInsets(const QMargins& m, bool sideways)
+{
+    QString& kept = sideways ? m_settings.barsSideways : m_settings.barsUpright;
+    const QString now = QStringLiteral("%1,%2,%3,%4").arg(m.left()).arg(m.top()).arg(m.right()).arg(m.bottom());
+    if (kept != now) {
+        kept = now;
+        m_settingsTimer.start();
+    }
+    if (m == m_insets) return;
+    m_insets = m;
+    emit insetsChanged();
+}
+
+void MobileApp::recallInsets(bool sideways)
+{
+    const QStringList kept = (sideways ? m_settings.barsSideways : m_settings.barsUpright).split(QLatin1Char(','));
+    if (kept.size() != 4) return;
+    // Within reason, whatever the file says: a bar is never a quarter of a screen.
+    auto side = [&kept](int i) { return qBound(0, kept[i].toInt(), 120); };
+    const QMargins m(side(0), side(1), side(2), side(3));
+    if (m == m_insets) return;
+    m_insets = m;
+    emit insetsChanged();
 }
 
 void MobileApp::setFontScale(double scale)
@@ -1452,65 +1480,20 @@ void MobileApp::finishWelcome(const QString& reader, const QStringList& download
 
 // ---------------------------------------------------------------- Statistics
 
-namespace {
-QString duration(int seconds)
-{
-    const int minutes = seconds / 60;
-    if (minutes < 60) return QCoreApplication::translate("StatisticsView", "%1 min").arg(QLocale().toString(minutes));
-    return QCoreApplication::translate("StatisticsView", "%1 h %2 min").arg(QLocale().toString(minutes / 60)).arg(minutes % 60, 2, 10, QLatin1Char('0'));
-}
-}  // namespace
-
-QVariantMap MobileApp::statistics() const
-{
-    if (!m_library) return {};
-    // The open book's time so far counts too.
-    const_cast<MobileApp*>(this)->creditReading(false, 0);
-    const_cast<MobileApp*>(this)->flushReading();
-    const core::Statistics s = core::computeStatistics(m_library.get(), QDate::currentDate(), 30);
-    const QLocale loc;
-    QVariantList days, books;
-    for (const core::DayStats& d : s.days)
-        days << QVariantMap{{QStringLiteral("label"), loc.toString(d.day, QStringLiteral("d MMM"))},
-                            {QStringLiteral("minutes"), d.readingSeconds / 60.0},
-                            {QStringLiteral("words"), d.newWords},
-                            {QStringLiteral("reviews"), d.reviews}};
-    for (const core::BookStats& b : s.books)
-        books << QVariantMap{{QStringLiteral("id"), b.bookId},
-                             {QStringLiteral("title"), b.title.isEmpty() ? tr("(a removed book)") : b.title},
-                             {QStringLiteral("time"), duration(b.seconds)},
-                             {QStringLiteral("pages"), loc.toString(b.pages)},
-                             {QStringLiteral("words"), loc.toString(b.words)},
-                             {QStringLiteral("progress"), b.finished ? tr("Finished") : QStringLiteral("%1 %").arg(qRound(b.progress * 100))}};
-    return {{QStringLiteral("today"), duration(s.todaySeconds)},
-            {QStringLiteral("week"), duration(s.weekSeconds)},
-            {QStringLiteral("streak"), loc.toString(s.streak)},
-            {QStringLiteral("finished"), loc.toString(s.booksFinished)},
-            {QStringLiteral("words"), loc.toString(s.words)},
-            {QStringLiteral("learned"), loc.toString(s.cardsLearned)},
-            {QStringLiteral("reviewsToday"), loc.toString(s.reviewsToday)},
-            {QStringLiteral("retention"), s.retentionMonth < 0 ? QStringLiteral("–") : QStringLiteral("%1 %").arg(s.retentionMonth)},
-            {QStringLiteral("summary"),
-             tr("Best run: %1 days · Pages turned in the last 7 days: %2 · Books being read: %3 · All time: %4 · New words in the last 7 days: %5")
-                 .arg(loc.toString(s.bestStreak), loc.toString(s.pagesWeek), loc.toString(s.booksReading), duration(s.totalSeconds), loc.toString(s.wordsWeek))},
-            {QStringLiteral("empty"), s.totalSeconds == 0 && s.words == 0 && s.reviewsMonth == 0 && s.pagesWeek == 0},
-            {QStringLiteral("totalSeconds"), s.totalSeconds},
-            {QStringLiteral("days"), days},
-            {QStringLiteral("books"), books}};
-}
+bool MobileApp::statsEmpty() const { return core::nothingToCount(m_library.get()); }
 
 namespace {
 
-QVariantList stylesOf(const core::stats::Card& c)
+QVariantList styleChoices(const core::stats::Card& c)
 {
     QVariantList out;
-    for (const QString& s : core::stats::stylesFor(c.kind)) out << QVariantMap{{QStringLiteral("key"), s}, {QStringLiteral("name"), core::stats::styleName(s)}};
+    for (const QString& s : core::stats::stylesOf(c)) out << QVariantMap{{QStringLiteral("key"), s}, {QStringLiteral("name"), core::stats::styleName(s)}};
     return out;
 }
 
 }  // namespace
 
-QVariantList MobileApp::dashboard(int bookId) const
+QVariantList MobileApp::dashboard(int bookId, bool narrow, bool halves) const
 {
     // The open book's time so far counts too.
     if (m_library) {
@@ -1520,38 +1503,68 @@ QVariantList MobileApp::dashboard(int bookId) const
     core::stats::Range range;
     range.days = m_settings.statsRangeDays;
     range.bookId = bookId;
-    const QList<core::stats::Card> cards = core::stats::dashboard(m_library.get(), range, QDate::currentDate());
-    QStringList all;
-    for (const core::stats::Card& c : cards) all << c.id;
+    m_statsCards.clear();
+    for (const core::stats::Card& c : core::stats::dashboard(m_library.get(), range, m_statsToday ? m_statsToday() : QDate::currentDate(), &m_statsHeadline))
+        m_statsCards.insert(c.id, c);
     QVariantList out;
-    for (const QString& id : core::stats::orderedIds(m_settings.statsOrder, all)) {
-        if (m_settings.statsHidden.contains(id)) continue;
-        const core::stats::Card& c = cards[all.indexOf(id)];
+    for (const QString& id : core::stats::orderedIds(m_settings.statsOrder, core::stats::cardIds(true))) {
+        if (m_settings.statsHidden.contains(id) || !m_statsCards.contains(id)) continue;
+        const core::stats::Card& c = m_statsCards[id];
         QVariantMap m = core::stats::toVariant(c);
-        m.insert(QStringLiteral("chosen"), core::stats::chosenStyle(c, m_settings.statsStyles));
-        m.insert(QStringLiteral("styles"), stylesOf(c));
-        m.insert(QStringLiteral("wideNow"), core::stats::chosenWide(c, m_settings.statsWide));
+        const QString chosen = core::stats::chosenStyle(c, m_settings.statsStyles);
+        m.insert(QStringLiteral("chosen"), chosen);
+        m.insert(QStringLiteral("styles"), styleChoices(c));
+        m.insert(QStringLiteral("wideNow"), core::stats::chosenWide(c, m_settings.statsWide, narrow));
+        m.insert(QStringLiteral("halfFits"), !narrow || (halves && core::stats::fitsHalf(chosen)));
         out << m;
     }
     return out;
 }
 
-QVariantList MobileApp::dashboardChoices() const
+bool MobileApp::statsHalves(double width, double textScale) const { return core::stats::roomForHalves(width, textScale); }
+
+QVariantMap MobileApp::statsPlaces(const QStringList& ids, double width, double textScale) const
 {
-    const QList<core::stats::Card> cards = core::stats::dashboard(nullptr, core::stats::Range(), QDate::currentDate());
-    QStringList all;
-    for (const core::stats::Card& c : cards) all << c.id;
+    QList<core::stats::Placed> cards;
+    QStringList known;
+    const bool narrow = core::stats::isNarrow(width, true);
+    for (const QString& id : ids) {
+        const auto it = m_statsCards.constFind(id);
+        if (it == m_statsCards.cend()) continue;
+        known << id;
+        cards << core::stats::Placed{&*it, core::stats::chosenStyle(*it, m_settings.statsStyles), core::stats::chosenWide(*it, m_settings.statsWide, narrow),
+                                     core::stats::pairValue(m_settings.statsWide, id) == QLatin1String("0")};
+    }
+    const core::stats::Places at = core::stats::arrange(cards, qMax(1.0, width), true, textScale);
+    QVariantMap places;
+    for (int i = 0; i < known.size(); ++i)
+        places.insert(known[i], QVariantMap{{QStringLiteral("x"), at.rects[i].x()}, {QStringLiteral("y"), at.rects[i].y()},
+                                            {QStringLiteral("width"), at.rects[i].width()}, {QStringLiteral("height"), at.rects[i].height()}});
+    return {{QStringLiteral("places"), places}, {QStringLiteral("height"), at.height}};
+}
+
+QVariantMap MobileApp::statsColors(const QColor& page, const QColor& text, const QColor& muted, bool dark) const
+{
+    const core::stats::TileColors plain = core::stats::tileColors(QStringLiteral("plain"), {page, text, muted, dark});
+    return {{QStringLiteral("ground"), plain.ground}, {QStringLiteral("text"), plain.text}, {QStringLiteral("dim"), plain.dim},
+            {QStringLiteral("chosen"), plain.text},   {QStringLiteral("ink"), core::stats::inkOn(plain.text)},
+            {QStringLiteral("quiet"), core::stats::readableOn(muted, page, 4.5)}};
+}
+
+QVariantList MobileApp::dashboardChoices(bool narrow, bool halves) const
+{
     QVariantList out;
-    // In the default order, by group (as the desktop's Customize lists them).
-    for (const core::stats::Card& c : cards)
+    // By group (as the desktop's Customize lists them).
+    for (const core::stats::Card& c : core::stats::dashboard(nullptr, core::stats::Range(), QDate::currentDate()))
         out << QVariantMap{{QStringLiteral("id"), c.id},
                            {QStringLiteral("group"), c.group},
                            {QStringLiteral("title"), c.title},
                            {QStringLiteral("about"), c.about},
                            {QStringLiteral("shown"), !m_settings.statsHidden.contains(c.id)},
                            {QStringLiteral("chosen"), core::stats::chosenStyle(c, m_settings.statsStyles)},
-                           {QStringLiteral("styles"), stylesOf(c)},
-                           {QStringLiteral("wideNow"), core::stats::chosenWide(c, m_settings.statsWide)}};
+                           {QStringLiteral("styles"), styleChoices(c)},
+                           {QStringLiteral("wideNow"), core::stats::chosenWide(c, m_settings.statsWide, narrow)},
+                           {QStringLiteral("halfFits"), !narrow || (halves && core::stats::fitsHalf(core::stats::chosenStyle(c, m_settings.statsStyles)))}};
     return out;
 }
 
@@ -1580,9 +1593,7 @@ void MobileApp::setStatsCardWide(const QString& id, bool wide)
 void MobileApp::setStatsOrder(const QStringList& shown)
 {
     // The hidden cards keep their places among the others.
-    QStringList all;
-    for (const core::stats::Card& c : core::stats::dashboard(nullptr, core::stats::Range(), QDate::currentDate())) all << c.id;
-    QStringList order = core::stats::orderedIds(m_settings.statsOrder, all);
+    QStringList order = core::stats::orderedIds(m_settings.statsOrder, core::stats::cardIds(true));
     int k = 0;
     for (QString& id : order)
         if (!m_settings.statsHidden.contains(id) && k < shown.size()) id = shown[k++];
@@ -1592,9 +1603,7 @@ void MobileApp::setStatsOrder(const QStringList& shown)
 
 void MobileApp::moveStatsCard(const QString& id, bool toStart)
 {
-    QStringList all;
-    for (const core::stats::Card& c : core::stats::dashboard(nullptr, core::stats::Range(), QDate::currentDate())) all << c.id;
-    QStringList order = core::stats::orderedIds(m_settings.statsOrder, all);
+    QStringList order = core::stats::orderedIds(m_settings.statsOrder, core::stats::cardIds(true));
     if (!order.contains(id)) return;
     order.removeAll(id);
     toStart ? order.prepend(id) : order.append(id);
@@ -1606,8 +1615,7 @@ void MobileApp::moveStatsCard(const QString& id, bool toStart)
 void MobileApp::showAllStatsCards(bool shown)
 {
     m_settings.statsHidden.clear();
-    if (!shown)
-        for (const core::stats::Card& c : core::stats::dashboard(nullptr, core::stats::Range(), QDate::currentDate())) m_settings.statsHidden << c.id;
+    if (!shown) m_settings.statsHidden = core::stats::cardIds(true);
     saveSettings();
     emit statsLayoutChanged();
 }

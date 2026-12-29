@@ -1,5 +1,6 @@
 #include "Settings.h"
 
+#include "core/services/DashboardChart.h"
 #include "core/translate/LanguagePacks.h"
 
 #include <QCoreApplication>
@@ -54,6 +55,7 @@ void fields(Settings& s, F&& f)
     f("stats_wide", s.statsWide);
     f("stats_range_days", s.statsRangeDays);
     f("stats_locked", s.statsLocked);
+    f("stats_look", s.statsLook);
     f("library_sort", s.librarySort);
     f("library_sort_reversed", s.librarySortReversed);
     f("library_custom_order", s.libraryCustomOrder);
@@ -99,6 +101,8 @@ void fields(Settings& s, F&& f)
     f("practice_dock_pct", s.practiceDockPct);
     f("practice_dock_full", s.practiceDockFull);
     f("practice_translate_engine", s.practiceTranslateEngine);
+    f("bars_upright", s.barsUpright);
+    f("bars_sideways", s.barsSideways);
     f("translation_order", s.translationOrder);
     f("practice_directions", s.practiceDirections);
     f("practice_typed", s.practiceTyped);
@@ -224,6 +228,9 @@ bool Settings::load(const QString& path)
     // stays off.
     if (!o.contains(QLatin1String("practice_highlights_on_again"))) practiceHighlights = true;
     practiceHighlightsOnAgain = true;
+    // The statistics' cards were arranged for an earlier look: they lie as designed once more, what was hidden stays so.
+    if (o.value(QLatin1String("stats_look")).toInt(1) < 2) core::stats::freshLayout(statsOrder, statsStyles, statsWide);
+    statsLook = 2;
     // Keep values sane even if the file was edited by hand.
     look.clamp();
     readingSpeed = qBound(200, readingSpeed, 6000);

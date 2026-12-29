@@ -147,16 +147,19 @@ words, be renamed or deleted (its words stay). Decks sync between your devices, 
 
 ## Statistics
 
-![Statistics as cards: time read, days in a row, pages, a calendar of the year, days of the week, time of day, reading speed](../../.github/readme/statistics.png)
+![Statistics: a sentence that sums up the last 30 days, and colorful cards for today, the last 7 days, days in a row, the book being read, reading speed, the words looked up most, the month book by book, the hours of the day and flashcards](../../.github/readme/statistics.png)
 
-**Go ▸ Statistics** has 39 cards:
+**Go ▸ Statistics** sums up your reading in a sentence and shows the rest as cards:
 
-- **Reading:** time read, today, days in a row, pages, a calendar of the year, days of the week, time of day, reading speed and
-  the time by book, language, device and author.
-- **Books** finished, being read and added.
-- **Words:** words, new words, lookups, the most looked up and the newest; flashcards gone through.
-- **Highlights** and their colors; answers by engine; your devices.
+- **Today**, in three rings: time, pages and new words beside a usual reading day (the average of the last 30 days). **Last 7
+  Days** and **Days in a Row** are next to it.
+- **Now Reading:** the last books, how far you are and about how long is left.
+- **Reading:** speed in words a minute, the month with each day in the color of the book read, the hours of the day on a clock, the
+  last 12 months, pages, and the time by book, language, device and author.
+- **Words:** the most looked up and the newest, new words, lookups. **Flashcards:** how many you went through, and on how many of
+  the last 7, 30 and 90 days.
+- **Highlights**, with one of them to read again; books finished and added; answers by engine; your devices.
 
-They cover the last 7, 30, 90 or 365 days or all time, for every book or one. Drag a card to move it (on the phone, hold it),
-show it as bars, a line, an area, a number, a table or a donut, make it wide or hide it (its menu, or Customize), and click it
-for a large chart and every figure. Lock the Cards keeps them in place.
+They cover the last 7, 30 or 90 days, a year or all time, for every book or one. There are 42 cards: drag one to move it (on the
+phone, hold it), show it another way (bars, a line, an area, a number, a table or a donut), make it wide or hide it (its menu, or
+Customize), and click it for a larger picture and every figure. Lock the Cards keeps them in place.

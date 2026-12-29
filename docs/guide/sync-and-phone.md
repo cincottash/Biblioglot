@@ -72,7 +72,7 @@ closed testing on Google Play.
   above the book (on its left when the phone is on its side). While any of the three is open there, a swipe doesn't turn the
   book's page (a tap still selects a word); the lock in the panel's header, or **Lock the Page While Practicing** in Settings,
   turns that off.
-- **Statistics:** the same cards as on the computer; hold one to move it, tap it to open it.
+- **Statistics:** the same cards as on the computer. Tap one to open it; hold it to move it, or let it go for its menu.
 - **Back** goes back a screen; pull down in the library to refresh and sync.
 
 ### Audiobooks on the phone

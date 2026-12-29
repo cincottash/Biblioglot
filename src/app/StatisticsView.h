@@ -1,10 +1,11 @@
 // Statistics (Go > Statistics): a dashboard of cards (the owner's request, 2026-12-07: "stats on just about every single
 // thing ... lots of options to choose what is displayed and how ... an interactive dashboard where I can drill into
-// various cards ... which I can move around with animations"). Every card of core::stats::dashboard(): over the last
-// 7, 30, 90 or 365 days or all time, for every book or one. Cards are dragged into any order (the others slide out of
-// the way, as Red Dawn's cards do), made wide or narrow, hidden, shown as bars, a line, an area, a number, a table, a
-// donut... (each card's menu, or Customize for all of them), and opened: a large chart with its axis, the other ways
-// to show it, and every figure in a table. The layout is kept in the settings; Lock Cards stops the dragging.
+// various cards ... which I can move around with animations"; its colors and pictures: the look chosen on 2026-12-29). A
+// sentence sums the days up; under it every card of core::stats::dashboard(): over the last 7, 30, 90 or 365 days or all
+// time, for every book or one. Cards are dragged into any order (the others slide out of the way, as Red Dawn's cards
+// do), made wide or narrow, hidden, shown as bars, a line, an area, a number, a table, a donut... (each card's menu, or
+// Customize for all of them), and opened: a large picture, the other ways to show it, and every figure in a table. The
+// layout is kept in the settings; Lock Cards stops the dragging.
 #pragma once
 
 #include "Settings.h"
@@ -22,6 +23,8 @@
 
 #include <functional>
 
+class QBoxLayout;
+class QButtonGroup;
 class QCheckBox;
 class QComboBox;
 class QLabel;
@@ -34,9 +37,9 @@ class QToolButton;
 class QTreeWidget;
 class QVBoxLayout;
 
-// One card on the dashboard: its title, its menu (how it is shown, wide or narrow, hide, open) and its chart. A click
-// opens it; dragging it moves it (the grid does that).
-class StatTile : public QFrame {
+// One card on the dashboard, drawn by its chart; its menu (how it is shown, wide or narrow, hide, open) comes up in the
+// corner with the pointer on it, and with a right-click. A click opens it; dragging it moves it (the grid does that).
+class StatTile : public QWidget {
     Q_OBJECT
 public:
     explicit StatTile(QWidget* parent = nullptr);
@@ -49,32 +52,41 @@ public:
 signals:
     void menuRequested(const QPoint& global);
 
+protected:
+    void enterEvent(QEnterEvent* e) override;
+    void leaveEvent(QEvent* e) override;
+    void resizeEvent(QResizeEvent* e) override;
+
 private:
-    QLabel* m_title;
+    void colorMenu();
+
+    Theme m_theme = Theme::midnight();
     QToolButton* m_menu;
     StatChart* m_chart;
 };
 
-// The cards in rows as wide as the window allows, each one or two columns wide, in the order chosen. Unless locked, a
-// card is dragged with the pointer: a see-through copy follows it, an outlined spot shows where it will land and the
-// other cards slide out of its way (moves at most 60 times a second); near the top or bottom the page scrolls.
+// The cards in rows as wide as the window allows, each as wide as what it shows needs (core::stats::arrange), in the
+// order chosen. Unless locked, a card is dragged with the pointer: a see-through copy follows it, an outlined spot shows
+// where it will land and the other cards slide out of its way (moves at most 60 times a second); near the top or bottom
+// the page scrolls.
 class CardGrid : public QWidget {
     Q_OBJECT
 public:
     explicit CardGrid(QWidget* parent = nullptr);
     void setTheme(const Theme& t);
-    // The cards shown, in order, and how many columns each spans (1 or 2). Cards no longer shown are hidden (not
-    // deleted: the view owns them).
-    void setTiles(const QList<StatTile*>& tiles, const QList<int>& spans, bool animate);
+    // The cards shown, in order, and which of them are wide. Cards no longer shown are hidden (not deleted: the view
+    // owns them).
+    void setTiles(const QList<StatTile*>& tiles, const QList<bool>& wide, bool animate);
     void setLocked(bool on) { m_locked = on; }
     bool locked() const { return m_locked; }
     QStringList order() const;
     int columns() const { return m_columns; }
     QRect slotOf(StatTile* t) const;              // where a card sits (or will, once it has slid there)
+    bool hasHeightForWidth() const override { return true; }
+    int heightForWidth(int w) const override;
+    QSize sizeHint() const override { return {900, heightForWidth(900)}; }
+    QSize minimumSizeHint() const override { return {240, 0}; }
     bool dragging() const { return m_drag != nullptr; }
-    static constexpr int kTileHeight = 214;
-    static constexpr int kGap = 12;
-    static constexpr int kMinTileWidth = 250;
     static constexpr int kSlideMs = 180;
 
 signals:
@@ -90,6 +102,7 @@ protected:
 
 private:
     void watch(QWidget* w);
+    core::stats::Places places(int w) const;
     void relayout(bool animate);
     void startDrag();
     void dragStep();               // the throttled move: the spot follows the pointer, the others slide
@@ -98,16 +111,19 @@ private:
 
     Theme m_theme = Theme::midnight();
     QList<StatTile*> m_tiles;
-    QList<int> m_spans;
+    QList<bool> m_wide;
     QList<QRect> m_rects;          // m_tiles' places
+    mutable QHash<int, int> m_heights;   // width -> height, for the cards as they are
     int m_columns = 1;
     bool m_locked = false;
     QHash<QWidget*, QPointer<QPropertyAnimation>> m_anims;
     // The drag: the card pressed, where (global), the point inside it; the card moving, its see-through copy, the
-    // pointer's last place (global) and the place of the last move (so a wide card doesn't flip back and forth).
+    // pointer's last place (global), the place of the last move and the card that came under the pointer by it (so
+    // cards of different sizes don't flip back and forth).
     QPointer<StatTile> m_press;
     QPoint m_pressGlobal, m_pressOffset;
     StatTile* m_drag = nullptr;
+    StatTile* m_under = nullptr;
     QLabel* m_ghost = nullptr;
     QPoint m_pointer, m_lastMove;
     QStringList m_orderBefore;
@@ -121,7 +137,6 @@ public:
     void setTheme(const Theme& t);
     void setToday(std::function<QDate()> today) { m_today = std::move(today); }   // tests
     void refresh();
-    const core::Statistics& stats() const { return m_stats; }
 
     // The cards (tests and the phone's twin): every card computed, by id; its tile; the one opened (empty: none).
     const core::stats::Card* card(const QString& id) const;
@@ -131,6 +146,7 @@ public:
     void openCard(const QString& id);
     void closeCard();
     QString openedCard() const { return m_opened; }
+    QString headline() const { return m_headlineText; }   // the sentence over the cards, its figures in <b>
     StatChart* openedChart() const { return m_bigChart; }
     // The choices (the toolbar's and Customize's; tests use them directly too).
     void setRangeDays(int days);
@@ -155,9 +171,12 @@ signals:
 
 protected:
     void keyPressEvent(QKeyEvent* e) override;
+    bool eventFilter(QObject* o, QEvent* e) override;
 
 private:
     QStringList orderedIds() const;
+    void fitPage();                // the page's margins, by the room there is
+    void showHeadline();
     void placeTiles(bool animate);
     void fillDetail();
     void fillCustomize();
@@ -169,7 +188,6 @@ private:
     core::Library* m_library;
     Settings& m_settings;
     std::function<QDate()> m_today;
-    core::Statistics m_stats;
     QList<core::stats::Card> m_cards;
     QList<core::stats::Card> m_defaults;   // every card without figures: titles, kinds, the default order
     QHash<QString, StatTile*> m_tileById;
@@ -178,8 +196,15 @@ private:
     bool m_filling = false;
 
     QToolButton* m_back;
-    QComboBox* m_range;
+    QWidget* m_bar;
+    QLabel* m_heading;
+    QWidget* m_ranges;             // 7 Days, 30 Days, 90 Days, Year, All
+    QButtonGroup* m_range;
     QComboBox* m_book;
+    QString m_headlineText;
+    QLabel* m_headline;
+    QBoxLayout* m_body;            // the page: the sentence, the cards
+    QBoxLayout* m_detailBody;
     QToolButton* m_lock;
     QToolButton* m_customize;
     QStackedWidget* m_pages;
