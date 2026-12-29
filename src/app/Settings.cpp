@@ -98,7 +98,6 @@ void fields(Settings& s, F&& f)
     f("card_sheet_pct", s.cardSheetPct);
     f("look_sheet_pct", s.lookSheetPct);
     f("narrow_margins", s.narrowMargins);
-
     f("practice_dock_pct", s.practiceDockPct);
     f("practice_dock_full", s.practiceDockFull);
     f("practice_translate_engine", s.practiceTranslateEngine);
