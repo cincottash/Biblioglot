@@ -61,6 +61,8 @@ void requestSystemBarInsets(QObject* context, std::function<void(QMargins)> done
     });
 }
 
+void hideStartBackground() { QNativeInterface::QAndroidApplication::hideSplashScreen(120); }
+
 void setLightSystemBars(bool light)
 {
     if (!hasInsetsApi()) return;
