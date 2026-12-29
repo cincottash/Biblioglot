@@ -28,7 +28,7 @@ shot() {   # <name> <arguments>...
   local data="$PWD/data-$name"
   rm -rf "$data"
   xcrun simctl launch --terminate-running-process --stdout="$PWD/$out/$name.txt" --stderr="$PWD/$out/$name.err.txt" "$pad" "$id" "$@" --data-folder "$data" || failed=1
-  sleep "${WAIT:-9}"
+  sleep "${WAIT:-14}"
   xcrun simctl io "$pad" screenshot "$out/$name.png" 2> /dev/null
   if ! xcrun simctl spawn "$pad" launchctl list | grep -q "$id"; then echo "$name: the app isn't running any more"; failed=1; fi
   head -c 1500 "$out/$name.err.txt" 2> /dev/null
@@ -43,6 +43,7 @@ shot settings --screenshot x --screen settings
 shot words --screenshot x --screen words
 shot guide --screenshot x --screen guide
 shot conversation --screenshot x --screen conversation
+shot stats --screenshot x --screen stats
 xcrun simctl spawn "$pad" log show --last 6m --predicate 'process == "Biblioglot" AND messageType >= 16' --style compact 2> /dev/null | tail -n 40 > "$out/log.txt"
 ls "$HOME/Library/Logs/DiagnosticReports" 2> /dev/null | grep -i biblioglot && cp "$HOME/Library/Logs/DiagnosticReports"/Biblioglot* "$out/" 
 xcrun simctl shutdown "$pad"

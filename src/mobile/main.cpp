@@ -293,9 +293,7 @@ int main(int argc, char** argv)
         }
     }
     const QString screen = cli.value(QStringLiteral("screen"));
-    if (screen == QLatin1String("settings") || screen == QLatin1String("menu") || screen == QLatin1String("words") ||
-        screen == QLatin1String("practice") || screen == QLatin1String("stats") || screen == QLatin1String("guide") ||
-        screen == QLatin1String("welcome"))
+    if (!screen.isEmpty() && screen != QLatin1String("library") && screen != QLatin1String("reader"))
         QMetaObject::invokeMethod(window, "showScreen", Q_ARG(QVariant, screen));
     if (cli.isSet(QStringLiteral("part")))
         QMetaObject::invokeMethod(window, "showScreen", Q_ARG(QVariant, QStringLiteral("part:") + cli.value(QStringLiteral("part"))));
