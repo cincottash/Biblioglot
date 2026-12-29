@@ -143,7 +143,7 @@ jobs:
           signing=$([ "${{ matrix.sdk }}" = iphoneos ] && echo "CODE_SIGNING_ALLOWED=NO" || echo "CODE_SIGN_IDENTITY=-")
           set -o pipefail
           cmake --build build-ios --config Release --target freereader_mobile -- -sdk ${{ matrix.sdk }} \
-            ARCHS=${{ matrix.arch }} ONLY_ACTIVE_ARCH=NO "$signing" > build.log 2>&1 || {
+            ARCHS=${{ matrix.arch }} ONLY_ACTIVE_ARCH=NO "$signing" -IDEBuildingContinueBuildingAfterErrors=YES > build.log 2>&1 || {
               grep -nE "error:|Undefined symbols|ld: |duplicate symbol" build.log | sort -u -k2 | head -n 80
               grep -A12 "Undefined symbols" build.log | head -n 60
               tail -n 30 build.log; exit 1; }

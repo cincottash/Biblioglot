@@ -226,6 +226,9 @@ if(CHMLIB_SOURCE_DIR AND EXISTS "${CHMLIB_SOURCE_DIR}/chm_lib.c")
     add_library(chmlib_local STATIC "${CHMLIB_SOURCE_DIR}/chm_lib.c" "${CHMLIB_SOURCE_DIR}/lzx.c")
     set_target_properties(chmlib_local PROPERTIES POSITION_INDEPENDENT_CODE ON)
     target_compile_definitions(chmlib_local PRIVATE CHM_MT CHM_USE_PREAD CHM_USE_IO64)
+    if(APPLE)   # its pread() is the 64-bit one, and there is no pread64()
+        target_compile_definitions(chmlib_local PRIVATE pread64=pread)
+    endif()
     target_compile_options(chmlib_local PRIVATE -w)   # old C: its warnings aren't ours
     if(NOT WIN32)
         target_compile_options(chmlib_local PRIVATE -include strings.h)   # ffs(), which it uses undeclared
