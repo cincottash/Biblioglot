@@ -42,7 +42,7 @@ ApplicationWindow {
     palette.dark: appTheme.accent
     palette.brightText: appTheme.accentText
     palette.mid: appTheme.line
-    palette.midlight: appTheme.surface
+    palette.midlight: appTheme.track
     palette.light: appTheme.pop
     palette.highlight: appTheme.accent
     palette.highlightedText: appTheme.accentText
