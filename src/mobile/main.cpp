@@ -11,6 +11,8 @@
 #include "BookPage.h"
 #include "MobileApp.h"
 
+#include "app/InterfaceLanguage.h"
+
 #include "app/Appearance.h"
 #include "core/format/FormatPlugin.h"
 #include "core/services/Library.h"
@@ -181,6 +183,7 @@ int main(int argc, char** argv)
     QFont ui = QGuiApplication::font();
 #ifdef Q_OS_IOS
     apple_system::prepareSound();   // (its font is Apple's own already)
+    setDeviceWord(apple_system::deviceName());
 #else
     ui.setFamilies({QStringLiteral("Roboto"), QStringLiteral("Segoe UI"), QStringLiteral("Noto Sans"), QStringLiteral("Atkinson Hyperlegible")});
 #endif
