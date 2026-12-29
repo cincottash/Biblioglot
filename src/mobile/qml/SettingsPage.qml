@@ -614,21 +614,26 @@ Page {
                 Repeater {
                     // A voice for each language (the phone's choice unless one is picked); Test says a sentence with it.
                     model: settings.app.voiceLanguages()
-                    delegate: RowLayout {
+                    // Its name above the list: a voice's own name is long.
+                    delegate: ColumnLayout {
                         required property var modelData
                         Layout.fillWidth: true
-                        Label { text: qsTr("%1 Voice").arg(modelData.name); color: settings.theme.fg; Layout.preferredWidth: 100; wrapMode: Text.Wrap }
-                        ComboBox {
-                            objectName: "voice-" + modelData.code
+                        spacing: 2
+                        Label { text: qsTr("%1 Voice").arg(modelData.name); color: settings.theme.fg }
+                        RowLayout {
                             Layout.fillWidth: true
-                            textRole: "detail"
-                            valueRole: "name"
-                            // Again once the phone's voices are known (read after the screen opens).
-                            model: { settings.app.voicesRevision; return settings.app.voicesFor(modelData.code) }
-                            currentIndex: { const v = settings.app.voiceFor(modelData.code); for (let i = 0; i < count; ++i) if (model[i].name === v) return i; return 0 }
-                            onActivated: (i) => settings.app.setVoice(modelData.code, model[i].name)
+                            ComboBox {
+                                objectName: "voice-" + modelData.code
+                                Layout.fillWidth: true
+                                textRole: "detail"
+                                valueRole: "name"
+                                // Again once the phone's voices are known (read after the screen opens).
+                                model: { settings.app.voicesRevision; return settings.app.voicesFor(modelData.code) }
+                                currentIndex: { const v = settings.app.voiceFor(modelData.code); for (let i = 0; i < count; ++i) if (model[i].name === v) return i; return 0 }
+                                onActivated: (i) => settings.app.setVoice(modelData.code, model[i].name)
+                            }
+                            Button { objectName: "testVoice-" + modelData.code; text: qsTr("Test"); onClicked: settings.app.testVoice(modelData.code) }
                         }
-                        Button { objectName: "testVoice-" + modelData.code; text: qsTr("Test"); onClicked: settings.app.testVoice(modelData.code) }
                     }
                 }
                 Note { text: qsTr("More voices (free): the phone's Settings › General management › Text-to-speech.") }
