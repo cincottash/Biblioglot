@@ -1,14 +1,14 @@
 // Speak, in Practice (the owner's request, 2026-12-28: "Add an Ai i can talk to in order to practice my pronunciation";
 // both ways chosen from the previews): Repeat After Me, a sentence from the Word List said aloud with the unclear words
-// marked and what to change, and Conversation, talking about what is being read. The microphone button starts and ends
-// each recording. What it shows is SpeakSession's, one for the whole app.
+// marked and what to change, and Conversation, talking live about what is being read. The microphone button starts and
+// ends each recording, and the conversation. What it shows is SpeakSession's, one for the whole app.
 #pragma once
 
 #include "SpeakSession.h"
 #include "Theme.h"
 
 #include <QPointer>
-#include <QStringList>
+#include <QList>
 #include <QWidget>
 
 class QFrame;
@@ -38,10 +38,12 @@ protected:
 
 private:
     class MicButton;
+    class Bubble;
     QWidget* buildRepeat();
     QWidget* buildTalk();
     void refresh();
     void fillTalk();
+    void showMic();
 
     QPointer<SpeakSession> m_session;
     Theme m_theme = Theme::midnight();
@@ -62,7 +64,11 @@ private:
     QLabel* m_resultNotes;
     QVBoxLayout* m_bubbles;
     QPushButton* m_startOver;
-    QStringList m_shownTurns; // the conversation as the bubbles have it
+    QFrame* m_talkIntro;      // before the first word
+    QList<core::SpokenTurn> m_shownTurns;   // the conversation as the bubbles have it
+    QList<Bubble*> m_shown;
+    bool m_shownTalking = false;
+    bool m_newest = true;     // its newest words stay in view
     QLabel* m_problem;
     QPushButton* m_settings;
     MicButton* m_mic;

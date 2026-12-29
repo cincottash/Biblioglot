@@ -68,18 +68,21 @@ Whether highlighted and looked-up words join the Word List is in **Settings ▸ 
 ## Speak
 
 A section of Practice; on the phone, **Speak** on the Practice page. It needs a [Gemini key](translating.md#setting-up-gemini)
-and a microphone. Click the round button (or press <kbd>Space</kbd>), talk, and click it again; it stops by itself after 30
-seconds.
+and a microphone. The round button (or <kbd>Space</kbd>) starts and stops it.
 
-- **Repeat After Me** shows a sentence from your Word List (**Hear It** reads it aloud). Say it: Gemini writes down what it
-  hears without knowing the sentence, and the words that came out as other ones, or not at all, are marked, with how they
-  sounded and what to change. **Hear Me** plays your recording. A foreign accent is fine as long as the words are understood.
-  A single sound between two similar words ("pero" for "perro") can go unnoticed.
-- **Conversation** talks with you about the book you are reading. Each answer of yours is shown as it was heard, with one
-  thing to fix, and the reply is read aloud; click it to see what it means.
+- **Repeat After Me** shows a sentence from your Word List (**Hear It** reads it aloud). Click the button, say it, and click
+  again: Gemini writes down what it hears without knowing the sentence, and the words that came out as other ones, or not at
+  all, are marked, with how they sounded and what to change. **Hear Me** plays your recording. A foreign accent is fine as long
+  as the words are understood. A single sound between two similar words ("pero" for "perro") can go unnoticed.
+- **Conversation** is a live talk, as on the phone: click once and speak whenever you like, about the book you are reading or
+  anything else. Gemini answers aloud at once, and stops when you break in. What you both say is written down as you talk, with
+  a tip under a word of yours that was hard to understand; click Gemini's words to see what they mean. Click the button again
+  to end it; it also ends when you leave Speak, or when nobody speaks for a minute and a half. On a computer, headphones help
+  Gemini hear you while it speaks.
 
-Your recordings go to Google's Gemini with your own key, a small part of a cent each on a paid plan. Biblioglot doesn't keep
-them. Nothing of a book you keep offline is sent.
+What you say goes to Google's Gemini with your own key. On a paid plan a sentence costs a small part of a cent, and a minute of
+conversation a few cents (Google counts what it remembers of the talk again with every answer). Biblioglot doesn't keep your
+voice. Nothing of a book you keep offline is sent.
 
 ## The Word List
 

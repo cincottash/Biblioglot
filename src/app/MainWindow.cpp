@@ -192,8 +192,8 @@ MainWindow::MainWindow(Settings& settings, core::Library* library, bool interact
     m_practiceSide->setInteractive(interactive);
     m_practiceSide->setTranslator(m_translator);
     m_reader->setPracticeView(m_practiceSide);
-    // Speak: one for both, so a conversation goes on when the panel becomes the whole window. It is read aloud with the
-    // reader's voices, which are quiet while the microphone listens.
+    // Speak: one for both, so a conversation goes on when the panel becomes the whole window. Its sentences are read aloud
+    // with the reader's voices, which are quiet while the microphone listens.
     m_speak = new SpeakSession(this);
     m_speak->setMouse(true);
     m_speak->setWordLog(m_words.get());
@@ -217,7 +217,7 @@ MainWindow::MainWindow(Settings& settings, core::Library* library, bool interact
         if (m_audio) m_audio->giveWay(speaking);
     });
     connect(m_speak, &SpeakSession::changed, this, [this] {
-        if (m_audio && (m_speak->state() == SpeakSession::Recording || m_speak->isPlaying())) m_audio->pause();
+        if (m_audio && (m_speak->state() == SpeakSession::Recording || m_speak->isPlaying() || m_speak->isTalking())) m_audio->pause();
     });
     // The Word List's Dictionary (right-click a word): the same dictionaries as the reader's, and its voice.
     for (PracticeView* v : {m_practice, m_practiceSide}) {

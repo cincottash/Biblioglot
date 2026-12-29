@@ -1,15 +1,19 @@
 // Speak (core/practice/Speaking.h) as the screens show it: the sentence to say and how it went (Repeat After Me), the
-// conversation so far, the microphone button's state, and what went wrong. One for the whole app, shared by the
-// computer's and the phone's: a conversation started beside the book goes on in the whole window.
+// conversation (live: one press begins it, the other ends it; what both say is written down as it comes), the microphone
+// button's state, and what went wrong. One for the whole app, shared by the computer's and the phone's: a conversation
+// started beside the book goes on in the whole window.
 #pragma once
 
+#include "TalkSound.h"
 #include "VoiceRecorder.h"
 
+#include "core/practice/LiveTalk.h"
 #include "core/practice/Speaking.h"
 
 #include <QColor>
 #include <QObject>
 #include <QSet>
+#include <QTimer>
 
 #include <functional>
 #include <optional>
@@ -23,7 +27,7 @@ class SpeakSession : public QObject {
     Q_OBJECT
 public:
     enum Mode { Repeat, Conversation };
-    enum State { Ready, Recording, Asking };
+    enum State { Ready, Recording, Asking, Connecting, Listening, Speaking };   // the last three: the live conversation
 
     explicit SpeakSession(QObject* parent = nullptr);
 
@@ -40,18 +44,21 @@ public:
 
     // The screen is shown: the Word List's sentences read again. The one showing stays.
     void open();
-    // The screen is left: a recording under way is dropped; an answer still coming is kept, but not read aloud. One
+    // The screen is left: a recording under way is dropped, and the conversation ends once no screen shows it. One
     // leave() for each open(): the screen beside the book can open before the whole window's closes.
     void leave();
-    // Another app is in front (the phone): as when left, until it is back.
+    // Another app is in front (the phone): nothing is recorded, and the conversation hears nothing; it ends when that
+    // lasts (a look at a notification doesn't end it).
     void setAway(bool away);
 
     QString language() const { return m_language; }   // the one spoken: the other of the reader's two
     Mode mode() const { return m_mode; }
     void setMode(Mode m);
     State state() const;
-    double level() const { return m_recorder->level(); }   // 0 to 1, while recording
-    // The microphone button: records, then sends what was said; while it is being checked, gives that up.
+    bool isTalking() const { return m_talking; }   // the live conversation is on
+    double level() const { return m_talking ? m_sound->level() : m_recorder->level(); }   // 0 to 1: whoever speaks now
+    // The microphone button. Repeat After Me: records, then sends what was said; while it is being checked, gives that up.
+    // Conversation: begins it, or ends it.
     void toggle();
     QString buttonText() const;   // what the microphone button does now
     void setMouse(bool on) { m_mouse = on; }   // "Click and Say It" (the computer), not "Tap"
@@ -75,13 +82,19 @@ public:
 
     // Conversation.
     const QList<core::SpokenTurn>& turns() const { return m_turns; }
-    // What to change in one of mine, its word in bold ("río: start with a rolled r."); "Clear." when nothing is.
+    // How to say a word of mine better, the word in bold ("río: start with a rolled r."); empty when there is nothing.
     static QString noteHtml(const QString& note);
     void startOver();
-    void hearTurn(int i);
+    void hearTurn(int i);         // not while talking: the microphone would hear it
+    void toggleMeaning(int i);    // of the other side's words: asked for the first time
 
     VoiceRecorder* recorder() const { return m_recorder; }
     core::SpeakCoach* coach() const { return m_coach; }
+    core::LiveTalk* live() const { return m_live; }
+    TalkSound* talkSound() const { return m_sound; }
+    static constexpr int kSilentMs = 90000;   // nobody says anything for this long: the conversation ends (it costs money)
+    static constexpr int kAwayMs = 6000;
+    void setTalkTimesForTests(int silentMs, int awayMs) { m_silent.setInterval(silentMs); m_grace.setInterval(awayMs); }
     void setSeedForTests(quint32 seed) { m_seed = seed; m_seeded = true; }   // 0: the Word List's own order
 
 signals:
@@ -94,6 +107,15 @@ private:
     void collect(bool keepCurrent);
     void send();
     void quiet();   // no recording, no recording played
+    core::SpeakTopic topic() const;
+    void beginTalk();
+    void connectTalk();
+    void endTalk(const QString& problem = {});
+    void addHeard(const QString& piece);
+    void addSaid(const QString& piece);
+    void placeTip(int mine);
+    void closeTurns(bool brokenOff);
+    void askMeanings();
     QList<core::WordEntry> words() const;  // the spoken language's, without those of books kept offline; newest first
     // The words whose sentences may still go to Gemini: in the list, their book not kept offline since.
     QSet<int> allowed() const;
@@ -112,6 +134,15 @@ private:
     std::optional<core::SpokenCheck> m_check;
     QByteArray m_mine;                      // the recording Hear Me plays: this sentence's
     QList<core::SpokenTurn> m_turns;
+    core::LiveTalk* m_live;
+    TalkSound* m_sound;
+    QString m_key;
+    bool m_talking = false;
+    bool m_opening = false;                 // the other side's hello
+    QString m_tip;                          // how to say a word of mine that isn't written down yet
+    int m_mineAt = -1, m_theirsAt = -1;     // the turns still being written down
+    QTimer m_silent, m_grace;
+    QStringList m_wanted;                   // what is being translated: the first one now
     quint32 m_seed = 0;
     bool m_seeded = false;
 };

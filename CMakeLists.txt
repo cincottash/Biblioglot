@@ -37,7 +37,8 @@ if(ANDROID)
 endif()
 option(BUILD_MOBILE "Build the touch app (Qt Quick)" OFF)
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Sql Concurrent Network Gui)
+# (WebSockets: Speak's live conversation.)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Sql Concurrent Network Gui WebSockets)
 if(NOT ANDROID)
     find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets Svg)
 endif()
@@ -150,6 +151,7 @@ add_library(freereader_core STATIC
     src/core/practice/Answer.cpp
     src/core/practice/Session.cpp
     src/core/practice/Speaking.cpp
+    src/core/practice/LiveTalk.cpp
     src/core/translate/Translation.cpp
     src/core/translate/AiProviders.cpp
     src/core/translate/TranslationService.cpp
@@ -174,7 +176,7 @@ if(GOOGLE_CLIENT_ID)
 endif()
 target_compile_definitions(freereader_core PUBLIC APP_NAME="${APP_NAME}" APP_DISPLAY_NAME="${APP_DISPLAY_NAME}" APP_ORG="${APP_ORG}"
     APP_VERSION="${APP_VERSION}")
-target_link_libraries(freereader_core PUBLIC Qt6::Gui Qt6::Sql Qt6::Concurrent Qt6::Network ZLIB::ZLIB)
+target_link_libraries(freereader_core PUBLIC Qt6::Gui Qt6::Sql Qt6::Concurrent Qt6::Network Qt6::WebSockets ZLIB::ZLIB)
 if(WIN32)
     target_link_libraries(freereader_core PUBLIC advapi32)   # Credential Manager
 endif()

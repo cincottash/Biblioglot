@@ -76,22 +76,9 @@ QScrollArea* column(QWidget* inside)
     return scroll;
 }
 
-// One side's words in the conversation. The other side's: a click shows what they mean.
-class Bubble : public QFrame {
-public:
-    std::function<void()> clicked;
-
-protected:
-    void mouseReleaseEvent(QMouseEvent* e) override
-    {
-        QFrame::mouseReleaseEvent(e);
-        if (clicked) clicked();
-    }
-};
-
 }  // namespace
 
-// The round button, with a ring around it that grows with the voice while it listens. Space presses it.
+// The round button, with a ring around it that grows with the voice while it listens or talks. Space presses it.
 class SpeakTool::MicButton : public QAbstractButton {
 public:
     static constexpr int kFace = 68, kRing = 12;
@@ -135,7 +122,7 @@ protected:
         p.setBrush(!isEnabled() ? m_theme.line : underMouse() || isDown() ? m_theme.accentHover : m_theme.accent);
         p.drawEllipse(middle, r, r);
         const QColor ink = isEnabled() ? m_theme.accentFg : m_theme.muted;
-        if (m_recording) {   // a square: ends the recording
+        if (m_recording) {   // a square: ends the recording, or the conversation
             p.setBrush(ink);
             p.drawRoundedRect(QRectF(middle.x() - 11, middle.y() - 11, 22, 22), 5, 5);
         } else if (m_asking) {   // three dots: it is being listened to
@@ -150,6 +137,72 @@ private:
     Theme m_theme = Theme::midnight();
     bool m_recording = false, m_asking = false;
     double m_level = 0;
+};
+
+// One side's words in the conversation, growing while they are said. The other side's: a click shows what they mean.
+class SpeakTool::Bubble : public QFrame {
+public:
+    std::function<void()> clicked, hear;
+
+    Bubble(bool mine, const Theme& theme) : m_mine(mine)
+    {
+        setProperty("testId", mine ? "speakMine" : "speakTheirs");
+        setObjectName(mine ? QStringLiteral("SpeakMine") : QStringLiteral("TranslateResult"));
+        auto* lay = new QVBoxLayout(this);
+        lay->setContentsMargins(14, 10, 14, 10);
+        lay->setSpacing(6);
+        auto* top = new QHBoxLayout;
+        top->setSpacing(6);
+        m_words = wrapped("speakBubbleText", 16);
+        m_words->setTextFormat(Qt::PlainText);
+        top->addWidget(m_words, 1);
+        lay->addLayout(top);
+        m_rule = new QFrame;
+        m_rule->setObjectName(QStringLiteral("Rule"));
+        m_rule->setFixedHeight(1);
+        lay->addWidget(m_rule);
+        if (!mine) {
+            m_hear = new QToolButton;
+            m_hear->setObjectName(QStringLiteral("Icon"));
+            m_hear->setFixedSize(30, 30);
+            m_hear->setIconSize(QSize(16, 16));
+            m_hear->setIcon(icons::icon("speaker", theme.muted));
+            m_hear->setToolTip(SpeakTool::tr("Hear It"));
+            m_hear->setCursor(Qt::PointingHandCursor);
+            m_hear->setFocusPolicy(Qt::NoFocus);
+            m_hear->setProperty("testId", "speakHearTurn");
+            connect(m_hear, &QToolButton::clicked, this, [this] { if (hear) hear(); });
+            top->addWidget(m_hear, 0, Qt::AlignTop);
+            setCursor(Qt::PointingHandCursor);
+            setToolTip(SpeakTool::tr("Click to See What It Means"));
+        }
+        m_under = wrapped(mine ? "speakBubbleNote" : "speakBubbleMeaning", 13, mine ? nullptr : "Muted");
+        m_under->setTextFormat(mine ? Qt::RichText : Qt::PlainText);
+        lay->addWidget(m_under);
+    }
+    bool isMine() const { return m_mine; }
+    void fill(const core::SpokenTurn& t, bool talking)
+    {
+        m_words->setText(t.text);
+        m_under->setText(m_mine ? SpeakSession::noteHtml(t.note) : t.translation.isEmpty() ? QStringLiteral("…") : t.translation);
+        const bool more = m_mine ? !t.note.isEmpty() : t.meaning;
+        m_under->setVisible(more);
+        m_rule->setVisible(more);
+        if (m_hear) m_hear->setEnabled(!talking);   // the microphone would hear it
+    }
+
+protected:
+    void mouseReleaseEvent(QMouseEvent* e) override
+    {
+        QFrame::mouseReleaseEvent(e);
+        if (clicked) clicked();
+    }
+
+private:
+    bool m_mine;
+    QLabel *m_words, *m_under;
+    QFrame* m_rule;
+    QToolButton* m_hear = nullptr;
 };
 
 SpeakTool::SpeakTool(QWidget* parent) : QWidget(parent)
@@ -169,6 +222,10 @@ SpeakTool::SpeakTool(QWidget* parent) : QWidget(parent)
     m_pages = new QStackedWidget;
     m_repeatScroll = column(buildRepeat());
     m_talkScroll = column(buildTalk());
+    connect(m_talkScroll->verticalScrollBar(), &QScrollBar::actionTriggered, this, [this] {   // by hand: a wheel, a drag
+        const QScrollBar* bar = m_talkScroll->verticalScrollBar();
+        m_newest = bar->sliderPosition() > bar->maximum() - 40;
+    });
     m_pages->addWidget(m_repeatScroll);
     m_pages->addWidget(m_talkScroll);
     lay->addWidget(m_pages, 1);
@@ -188,7 +245,6 @@ SpeakTool::SpeakTool(QWidget* parent) : QWidget(parent)
     lay->addWidget(m_micText);
     m_privacy = wrapped("speakPrivacy", 11, "Muted");
     m_privacy->setAlignment(Qt::AlignHCenter);
-    m_privacy->setText(tr("Your recordings go to Google's Gemini to be checked. Biblioglot doesn't keep them."));
     lay->addWidget(m_privacy);
     connect(m_mic, &QAbstractButton::clicked, this, [this] {
         if (m_session) m_session->toggle();
@@ -272,6 +328,22 @@ QWidget* SpeakTool::buildTalk()
     auto* lay = new QVBoxLayout(page);
     lay->setContentsMargins(0, 4, 0, 4);
     lay->setSpacing(12);
+    QVBoxLayout* in = nullptr;
+    m_talkIntro = card(&in);
+    m_talkIntro->setProperty("testId", "speakTalkIntro");
+    QLabel* title = wrapped("speakTalkTitle", 18);
+    QFont strong = title->font();
+    strong.setWeight(QFont::DemiBold);
+    title->setFont(strong);
+    title->setText(tr("A Live Conversation"));
+    QLabel* how = wrapped("speakTalkHow", 15);
+    how->setText(tr("Talk with Gemini as on the phone: it answers at once, and you can break in at any time. What you both say is written here."));
+    QLabel* cost = wrapped("speakTalkCost", 13, "Muted");
+    cost->setText(tr("With a paid Gemini key, a minute costs a few cents. Headphones help it hear you while it speaks."));
+    in->addWidget(title);
+    in->addWidget(how);
+    in->addWidget(cost);
+    lay->addWidget(m_talkIntro);
     m_bubbles = new QVBoxLayout;
     m_bubbles->setSpacing(12);
     lay->addLayout(m_bubbles);
@@ -292,7 +364,7 @@ void SpeakTool::setSession(SpeakSession* session)
     if (session) {
         connect(session, &SpeakSession::changed, this, &SpeakTool::refresh);
         connect(session, &SpeakSession::levelChanged, this, [this] {
-            if (isVisible()) m_mic->show(m_theme, m_session->state() == SpeakSession::Recording, false, m_session->level());
+            if (isVisible()) showMic();
         });
     }
     refresh();
@@ -303,7 +375,12 @@ void SpeakTool::setTheme(const Theme& t)
     m_theme = t;
     m_modes->setTheme(t);
     m_resultIcon->setPixmap(icons::icon("check", t.accent, 20).pixmap(20, 20));
-    m_shownTurns.clear();   // the bubbles take the theme's colors
+    while (QLayoutItem* i = m_bubbles->takeAt(0)) {   // the bubbles take the theme's colors
+        delete i->widget();
+        delete i;
+    }
+    m_shownTurns.clear();
+    m_shown.clear();
     refresh();
 }
 
@@ -318,7 +395,7 @@ void SpeakTool::showEvent(QShowEvent* e)
     QWidget::showEvent(e);
     if (m_session) m_session->open();
     refresh();
-    m_mic->setFocus();   // Space starts and ends a recording
+    m_mic->setFocus();   // Space starts and ends a recording or the conversation
 }
 
 void SpeakTool::hideEvent(QHideEvent* e)
@@ -362,7 +439,7 @@ void SpeakTool::refresh()
 
     // Conversation.
     fillTalk();
-    m_startOver->setVisible(s && s->turns().size() > 1 && state != SpeakSession::Recording);
+    m_startOver->setVisible(s && !s->turns().isEmpty() && !s->isTalking());
 
     // The button and what is under it.
     const QString problem = !missing.isEmpty() ? missing : s ? s->problem() : QString();
@@ -370,20 +447,33 @@ void SpeakTool::refresh()
     m_problem->setVisible(!problem.isEmpty());
     m_settings->setVisible(!missing.isEmpty());
     m_mic->setEnabled(s && missing.isEmpty());
-    m_mic->show(m_theme, state == SpeakSession::Recording, state == SpeakSession::Asking, s ? s->level() : 0);
+    showMic();
     m_micText->setText(s ? s->buttonText() : QString());
     m_mic->setToolTip(m_micText->text());
     m_mic->setAccessibleName(m_micText->text());
+    m_privacy->setText(talk ? tr("While you talk, what the microphone hears goes to Google's Gemini. Biblioglot doesn't keep it.")
+                            : tr("Your recordings go to Google's Gemini to be checked. Biblioglot doesn't keep them."));
+}
+
+void SpeakTool::showMic()
+{
+    const SpeakSession::State state = m_session ? m_session->state() : SpeakSession::Ready;
+    const bool waits = state == SpeakSession::Asking || state == SpeakSession::Connecting;
+    m_mic->show(m_theme, state != SpeakSession::Ready && !waits, waits, m_session ? m_session->level() : 0);
 }
 
 void SpeakTool::fillTalk()
 {
     const QList<core::SpokenTurn> turns = m_session ? m_session->turns() : QList<core::SpokenTurn>();
-    QStringList said;
-    for (const core::SpokenTurn& t : turns) said << t.text;
-    if (said == m_shownTurns) return;
-    m_shownTurns = said;
-    while (QLayoutItem* i = m_bubbles->takeAt(0)) {
+    const bool talking = m_session && m_session->isTalking();
+    m_talkIntro->setVisible(turns.isEmpty());
+    if (turns == m_shownTurns && talking == m_shownTalking) return;
+    // Only what changed: while the two talk, a word or two several times a second.
+    int same = 0;
+    while (same < turns.size() && same < m_shownTurns.size() && turns[same].mine == m_shownTurns[same].mine) ++same;
+    m_shown.resize(same);
+    while (m_bubbles->count() > same) {
+        QLayoutItem* i = m_bubbles->takeAt(m_bubbles->count() - 1);
         if (QWidget* w = i->widget()) {
             w->hide();
             w->deleteLater();
@@ -392,55 +482,19 @@ void SpeakTool::fillTalk()
     }
     for (int k = 0; k < turns.size(); ++k) {
         const core::SpokenTurn& t = turns[k];
+        if (k < same) {
+            if (t != m_shownTurns[k] || talking != m_shownTalking) m_shown[k]->fill(t, talking);
+            continue;
+        }
         auto* row = new QWidget;
         auto* rl = new QHBoxLayout(row);
         rl->setContentsMargins(0, 0, 0, 0);
-        auto* b = new Bubble;
-        b->setProperty("testId", t.mine ? "speakMine" : "speakTheirs");
-        b->setObjectName(t.mine ? QStringLiteral("SpeakMine") : QStringLiteral("TranslateResult"));
-        auto* bl = new QVBoxLayout(b);
-        bl->setContentsMargins(14, 10, 14, 10);
-        bl->setSpacing(6);
-        QLabel* words = wrapped("speakBubbleText", 16);
-        words->setText(t.text);
-        words->setTextFormat(Qt::PlainText);
-        if (t.mine) {
-            bl->addWidget(words);
-            auto* rule = new QFrame;
-            rule->setObjectName(QStringLiteral("Rule"));
-            rule->setFixedHeight(1);
-            bl->addWidget(rule);
-            QLabel* note = wrapped("speakBubbleNote", 13);
-            note->setTextFormat(Qt::RichText);
-            note->setText(SpeakSession::noteHtml(t.note));
-            bl->addWidget(note);
-        } else {
-            auto* top = new QHBoxLayout;
-            top->setSpacing(6);
-            top->addWidget(words, 1);
-            auto* hear = new QToolButton;
-            hear->setObjectName(QStringLiteral("Icon"));
-            hear->setFixedSize(30, 30);
-            hear->setIconSize(QSize(16, 16));
-            hear->setIcon(icons::icon("speaker", m_theme.muted));
-            hear->setToolTip(tr("Hear It"));
-            hear->setCursor(Qt::PointingHandCursor);
-            hear->setFocusPolicy(Qt::NoFocus);
-            hear->setProperty("testId", "speakHearTurn");
-            connect(hear, &QToolButton::clicked, this, [this, k] {
-                if (m_session) m_session->hearTurn(k);
-            });
-            top->addWidget(hear, 0, Qt::AlignTop);
-            bl->addLayout(top);
-            if (!t.translation.isEmpty()) {
-                QLabel* meaning = wrapped("speakBubbleMeaning", 13, "Muted");
-                meaning->setText(t.translation);
-                meaning->hide();
-                bl->addWidget(meaning);
-                b->setCursor(Qt::PointingHandCursor);
-                b->setToolTip(tr("Click to See What It Means"));
-                b->clicked = [meaning] { meaning->setVisible(meaning->isHidden()); };
-            }
+        auto* b = new Bubble(t.mine, m_theme);
+        b->fill(t, talking);
+        m_shown << b;
+        if (!t.mine) {
+            b->hear = [this, k] { if (m_session) m_session->hearTurn(k); };
+            b->clicked = [this, k] { if (m_session) m_session->toggleMeaning(k); };
         }
         // Mine on the right, theirs on the left, each at most four fifths wide.
         if (t.mine) rl->addStretch(1);
@@ -448,10 +502,14 @@ void SpeakTool::fillTalk()
         if (!t.mine) rl->addStretch(1);
         m_bubbles->addWidget(row);
     }
+    m_shownTurns = turns;
+    m_shownTalking = talking;
+    if (!m_newest) return;   // earlier ones are being read
     // The newest one in view, once it is laid out.
     QTimer::singleShot(0, this, [this] {
         if (QWidget* w = m_talkScroll->widget(); w && w->layout()) w->layout()->activate();
         QScrollBar* bar = m_talkScroll->verticalScrollBar();
         bar->setValue(bar->maximum());
+        m_newest = true;
     });
 }
