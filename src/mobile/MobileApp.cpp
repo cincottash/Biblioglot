@@ -65,6 +65,9 @@
 #ifdef Q_OS_ANDROID
 #include <QJniObject>
 #endif
+#ifdef Q_OS_IOS
+#include "AppleSystem.h"
+#endif
 #include <cmath>
 #ifdef HAVE_TEXT_TO_SPEECH
 #include <QTextToSpeech>
@@ -297,6 +300,9 @@ MobileApp::MobileApp(const QString& dataFolder, QObject* parent) : QObject(paren
         m_library.reset();
         setMessage(tr("The library can't be opened: %1").arg(err));
     }
+#ifdef Q_OS_IOS
+    if (m_library) m_library->followHome(QDir::homePath());   // before anything reads where a book is
+#endif
     m_model = new BookListModel(m_library.get(), this);
     m_model->setCustomRanks(m_settings.customRanks());
     m_model->setReversed(m_settings.librarySortReversed);
@@ -543,17 +549,33 @@ MobileApp::MobileApp(const QString& dataFolder, QObject* parent) : QObject(paren
     m_desktopAccount = new core::google::DesktopSignIn(m_net, this);
     m_account = m_desktopAccount;
     connect(m_desktopAccount, &core::google::DesktopSignIn::signInFinished, this, [this](bool ok, const QString& error) {
+#ifdef Q_OS_IOS
+        apple_system::closePage();
+#endif
         m_syncProblem = ok ? QString() : error;
         announce(&MobileApp::syncChanged);
         if (ok) syncNow();
     });
+#ifdef Q_OS_IOS
+    const QString platform = QStringLiteral("ios");
+    QString name = apple_system::deviceName();
+#else
     const QString platform = QStringLiteral("phone-test");
     QString name;
+#endif
 #endif
     if (!m_settings.syncDeviceName.trimmed().isEmpty()) name = m_settings.syncDeviceName.trimmed();
     if (name.isEmpty()) name = tr("Phone");
     m_openBrowser = [this](const QUrl& url) {
-        if (!m_quiet) QDesktopServices::openUrl(url);
+        if (m_quiet) return;
+#ifdef Q_OS_IOS
+        apple_system::openPage(url, [this] {   // closed by hand: no sign-in
+            m_desktopAccount->cancelSignIn();
+            announce(&MobileApp::syncChanged);
+        });
+#else
+        QDesktopServices::openUrl(url);
+#endif
     };
     m_drive = new core::google::DriveAppFolder(m_net, m_account, this);
     m_sync = new core::SyncController(m_library.get(), m_drive, this);
@@ -798,7 +820,9 @@ void MobileApp::exitApp()
         return;
     }
 #endif
+#ifndef Q_OS_IOS   // an iPad's apps don't end themselves
     QCoreApplication::quit();
+#endif
 }
 
 void MobileApp::haptic(const QString& kind)
@@ -809,6 +833,9 @@ void MobileApp::haptic(const QString& kind)
     if (activity.isValid())
         QJniObject::callStaticMethod<void>("org/cincottash/freereader/Haptics", "feedback", "(Landroid/app/Activity;Ljava/lang/String;)V",
                                            activity.object(), QJniObject::fromString(kind).object<jstring>());
+#endif
+#ifdef Q_OS_IOS
+    apple_system::haptic(kind);
 #endif
 }
 
@@ -1873,8 +1900,8 @@ bool MobileApp::isMissing(int bookId) const
 
 QStringList MobileApp::bookFilters() const
 {
-#ifdef Q_OS_ANDROID
-    // Android's picker turns name filters into file types and greys out the ones it doesn't know (.cbz, .cbr,
+#if defined(Q_OS_ANDROID) || defined(Q_OS_IOS)
+    // Android's picker (and an iPad's) turns name filters into file types and greys out the ones it doesn't know (.cbz, .cbr,
     // .azw3…): every file can be picked, and the format is read from its bytes.
     return {tr("All Files (*)")};
 #endif

@@ -30,16 +30,18 @@ if(STATIC_BUILD AND MINGW)
     set(CMAKE_CXX_STANDARD_LIBRARIES "${CMAKE_CXX_STANDARD_LIBRARIES} -lbz2 -lbrotlidec -lbrotlicommon -lws2_32 -lcrypt32 -liphlpapi -lbcrypt")
 endif()
 
-# The touch app (Qt Quick) for phones and tablets; Android builds only that one. On desktops it can be built too,
-# for testing (-DBUILD_MOBILE=ON).
-if(ANDROID)
+# The touch app (Qt Quick) for phones and tablets; Android and iOS (iPad) builds only that one. On desktops it can be
+# built too, for testing (-DBUILD_MOBILE=ON).
+set(TOUCH_ONLY OFF)
+if(ANDROID OR IOS)
+    set(TOUCH_ONLY ON)
     set(BUILD_MOBILE ON)
 endif()
 option(BUILD_MOBILE "Build the touch app (Qt Quick)" OFF)
 
 # (WebSockets: Speak's live conversation.)
 find_package(Qt6 6.5 REQUIRED COMPONENTS Sql Concurrent Network Gui WebSockets)
-if(NOT ANDROID)
+if(NOT TOUCH_ONLY)
     find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets Svg)
 endif()
 # Spoken pronunciation in the translation pop-up, when this Qt has the module.
@@ -49,7 +51,7 @@ find_package(Qt6 QUIET COMPONENTS Multimedia)
 find_package(ZLIB REQUIRED)
 # 7-Zip and RAR comics (CB7, CBR) through libarchive, when it is there (desktop builds); without it they get a
 # plain message.
-if(NOT ANDROID)
+if(NOT TOUCH_ONLY)
     find_package(PkgConfig QUIET)
     if(PkgConfig_FOUND)
         pkg_check_modules(LIBARCHIVE QUIET libarchive)
@@ -69,8 +71,8 @@ endif()
 set(MUPDF_DIR "" CACHE PATH "MuPDF source folder, built with 'make libs' (PDF and XPS)")
 set(MUPDF_BUILD "build/freereader" CACHE STRING "MuPDF's build folder, inside MUPDF_DIR")
 # MuPDF built with the system's FreeType, libjpeg and zlib (USE_SYSTEM_...=yes; the desktops), or with its own
-# copies of everything (Android). Its HTML part is left out (html=no), so it needs no HarfBuzz.
-if(ANDROID)
+# copies of everything (Android, iOS). Its HTML part is left out (html=no), so it needs no HarfBuzz.
+if(TOUCH_ONLY)
     option(MUPDF_SYSTEM_LIBS "MuPDF was built with the system's FreeType, libjpeg and zlib" OFF)
 else()
     option(MUPDF_SYSTEM_LIBS "MuPDF was built with the system's FreeType, libjpeg and zlib" ON)
@@ -129,6 +131,7 @@ add_library(freereader_core STATIC
     src/core/services/BookEngine.cpp
     src/core/services/Importer.cpp
     src/core/services/Library.cpp
+    src/core/services/MovedHome.cpp
     src/core/services/Secrets.cpp
     src/core/services/WordLog.cpp
     src/core/services/Annotations.cpp
@@ -179,6 +182,8 @@ target_compile_definitions(freereader_core PUBLIC APP_NAME="${APP_NAME}" APP_DIS
 target_link_libraries(freereader_core PUBLIC Qt6::Gui Qt6::Sql Qt6::Concurrent Qt6::Network Qt6::WebSockets ZLIB::ZLIB)
 if(WIN32)
     target_link_libraries(freereader_core PUBLIC advapi32)   # Credential Manager
+elseif(IOS)
+    target_link_libraries(freereader_core PUBLIC "-framework Security" "-framework CoreFoundation")   # the Keychain
 endif()
 if(LIBARCHIVE_FOUND)
     target_compile_definitions(freereader_core PRIVATE HAVE_LIBARCHIVE)
@@ -214,7 +219,7 @@ if(DJVU_FOUND)
     endif()
     message(STATUS "DjVuLibre ${DJVU_VERSION}: DjVu books")
 endif()
-# Without a system chmlib (Android): its source (chm_lib.c, lzx.c; LGPL-2.1), built here.
+# Without a system chmlib (Android, iOS): its source (chm_lib.c, lzx.c; LGPL-2.1), built here.
 set(CHMLIB_SOURCE_DIR "" CACHE PATH "chmlib's source folder (chm_lib.c, lzx.c), for builds without a system chmlib")
 if(CHMLIB_SOURCE_DIR AND EXISTS "${CHMLIB_SOURCE_DIR}/chm_lib.c")
     enable_language(C)
@@ -260,7 +265,7 @@ if(BUILD_MOBILE)
     add_subdirectory(src/mobile)
 endif()
 
-if(NOT ANDROID)
+if(NOT TOUCH_ONLY)
 # The screens (everything but main.cpp), in a library so local whole-app tests can link them.
 file(GLOB UI_SOURCES CONFIGURE_DEPENDS src/app/*.cpp)
 list(REMOVE_ITEM UI_SOURCES "${CMAKE_SOURCE_DIR}/src/app/main.cpp")
@@ -363,11 +368,11 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
 endif()
 
 install(TARGETS app RUNTIME DESTINATION bin)
-endif()   # NOT ANDROID
+endif()   # NOT TOUCH_ONLY
 
 # Local tests (kept out of the repository).
 option(BUILD_LOCAL_TESTS "Build the local tests when the tests folder exists" ON)
-if(BUILD_LOCAL_TESTS AND NOT ANDROID AND EXISTS "${CMAKE_SOURCE_DIR}/tests/CMakeLists.txt")
+if(BUILD_LOCAL_TESTS AND NOT TOUCH_ONLY AND EXISTS "${CMAKE_SOURCE_DIR}/tests/CMakeLists.txt")
     enable_testing()
     add_subdirectory(tests)
 endif()
