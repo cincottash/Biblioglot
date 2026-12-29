@@ -46,8 +46,10 @@ jobs:
           git -C bergamot fetch --quiet --depth 1 https://github.com/browsermt/bergamot-translator "$BERGAMOT_COMMIT"
           git -C bergamot checkout --quiet FETCH_HEAD
           git -C bergamot submodule update --init --recursive --depth 1 --quiet
+          # PCRE2 without its "JIT": an iPad runs no code made while the app runs.
+          sed -i '' 's/DPCRE2_SUPPORT_JIT=ON/DPCRE2_SUPPORT_JIT=OFF/' bergamot/3rd_party/ssplit-cpp/cmake/FindPCRE2.cmake
           cmake -S src/translator -B build-translator -G Ninja -DCMAKE_BUILD_TYPE=Release -DBERGAMOT_SOURCE_DIR="$PWD/bergamot" \
-            -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_SYSTEM_PROCESSOR=arm64 -DCMAKE_OSX_SYSROOT=iphoneos -DCMAKE_OSX_DEPLOYMENT_TARGET="$IOS_MIN"
+            -DCMAKE_TOOLCHAIN_FILE="$PWD/src/translator/ios.cmake"
           cmake --build build-translator --target biblioglot_translator
           mkdir translator
           cp -R build-translator/biblioglot_translator.framework translator/

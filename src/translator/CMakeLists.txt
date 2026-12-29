@@ -7,8 +7,8 @@
 #
 # The app is then configured with -DFREEREADER_ANDROID_TRANSLATOR_DIR=<folder holding <abi>/libbiblioglot_translator.so>.
 #
-# For an iPad or iPhone, on a Mac: -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_DEPLOYMENT_TARGET=17.0 instead of Android's settings; the
-# framework it makes goes into the app's Frameworks folder (.github/workflows/ipad.yml).
+# For an iPad or iPhone, on a Mac: -DCMAKE_TOOLCHAIN_FILE=src/translator/ios.cmake (its full path) instead of Android's
+# settings; the framework it makes goes into the app's Frameworks folder (.github/workflows/ipad.yml).
 cmake_minimum_required(VERSION 3.21)
 project(biblioglot_translator CXX C)
 
