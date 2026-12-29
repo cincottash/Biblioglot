@@ -57,9 +57,9 @@ Biblioglot --check-translation result.txt
 
 ## Credits
 
-- **Fonts:** [Literata](https://github.com/googlefonts/literata) (The Literata Project Authors) and
-  [Atkinson Hyperlegible](https://www.brailleinstitute.org/freefont/) (Braille Institute of America), both under the SIL Open Font
-  License (`resources/fonts`).
+- **Fonts:** [Literata](https://github.com/googlefonts/literata) (The Literata Project Authors),
+  [Atkinson Hyperlegible](https://www.brailleinstitute.org/freefont/) (Braille Institute of America) and, for the statistics,
+  [Inter](https://github.com/rsms/inter) (The Inter Project Authors), all under the SIL Open Font License (`resources/fonts`).
 - **Hyphenation patterns** from the [hyph-utf8](https://github.com/hyphenation/tex-hyphen) project for Spanish, English, French,
   German, Italian and Portuguese, each under its own free license (`resources/hyphenation`).
 - **Book formats:** [MuPDF](https://mupdf.com) (Artifex, AGPL-3.0) for PDF and XPS, [DjVuLibre](https://djvu.sourceforge.net)

@@ -61,6 +61,7 @@ struct Settings {
     QStringList statsOrder, statsHidden = {QStringLiteral("practice.reviews"), QStringLiteral("practice.cards")}, statsStyles, statsWide;
     int statsRangeDays = 30;
     bool statsLocked = false;
+    int statsLook = 2;   // the look the layout was made for: 2 since 2026-12-29 (cards in colors, with pictures of their own)
 
     // Flashcard animations (Practice > Animations, on the phone too; the owner's request, 2026-12-09: "animations when
     // flipping practice cards over to the other side, as well as when flipping to the next card, with options to change
