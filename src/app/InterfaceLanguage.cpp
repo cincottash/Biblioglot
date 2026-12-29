@@ -6,6 +6,9 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLocale>
+#include <QRegularExpression>
+
+#include <utility>
 
 bool JsonTranslator::loadFile(const QString& path, QString* error)
 {
@@ -50,6 +53,42 @@ QString JsonTranslator::translate(const char*, const char* sourceText, const cha
 
 namespace {
 QString g_interface = QStringLiteral("en");
+JsonTranslator* g_installed = nullptr;   // none: English
+
+// On an iPad: every text that speaks of the phone, in the app's language, with "iPad" there.
+class DeviceWords : public QTranslator {
+public:
+    explicit DeviceWords(const QString& device) : m_device(device) {}
+    bool isEmpty() const override { return false; }
+    QString translate(const char* context, const char* sourceText, const char* disambiguation, int n) const override
+    {
+        const QString english = QString::fromUtf8(sourceText);
+        static const QRegularExpression phone(QStringLiteral("\\b[Pp]hone\\b"));
+        // ("Talk as on the phone": a call, on an iPad too.)
+        if (!english.contains(phone) || english.contains(QLatin1String("as on the phone"))) return {};
+        QString s = g_installed ? g_installed->translate(context, sourceText, disambiguation, n) : QString();
+        if (s.isEmpty()) s = english;
+        static const QRegularExpression word(QStringLiteral("\\b([Pp]hone|[Tt]eléfono)\\b"), QRegularExpression::UseUnicodePropertiesOption);
+        s.replace(word, m_device);
+        // Android's settings and Apple's have other names.
+        s.replace(QStringLiteral("General management › Text-to-speech"), QStringLiteral("Accessibility › Read & Speak › Voices"));
+        s.replace(QStringLiteral("Administración general › Texto a voz"), QStringLiteral("Accesibilidad (las voces para leer en voz alta)"));
+        s.replace(QStringLiteral("key store"), QStringLiteral("Keychain"));
+        s.replace(QStringLiteral("almacén de claves"), QStringLiteral("llavero"));
+        return s;
+    }
+
+private:
+    const QString m_device;
+};
+DeviceWords* g_device = nullptr;
+
+void askDeviceFirst()   // the translator installed last is asked first
+{
+    if (!g_device) return;
+    QCoreApplication::removeTranslator(g_device);
+    QCoreApplication::installTranslator(g_device);
+}
 
 // Numbers and dates in the app's language: this computer's own format when it is in that language (a Mexican or a
 // British setup keeps its own), else the language's usual one ("1.180" and "30,6 MB" in Spanish).
@@ -63,15 +102,20 @@ void useNumbersOf(const QString& code)
 
 QString interfaceLanguage() { return g_interface; }
 
+void setDeviceWord(const QString& device)
+{
+    delete std::exchange(g_device, device.isEmpty() ? nullptr : new DeviceWords(device));   // (a deleted one uninstalls itself)
+    askDeviceFirst();
+}
+
 bool installInterfaceLanguage(const QString& code, const QString& dataFolder)
 {
     // The one installed before goes first (English: back to the app's own text).
-    static JsonTranslator* installed = nullptr;
     static QTranslator* qtOwn = nullptr;   // Qt's own text (Yes, No, Copy, Paste), when the build has it
-    if (installed) {
-        QCoreApplication::removeTranslator(installed);
-        delete installed;
-        installed = nullptr;
+    if (g_installed) {
+        QCoreApplication::removeTranslator(g_installed);
+        delete g_installed;
+        g_installed = nullptr;
     }
     if (qtOwn) {
         QCoreApplication::removeTranslator(qtOwn);
@@ -101,7 +145,8 @@ bool installInterfaceLanguage(const QString& code, const QString& dataFolder)
         return false;
     }
     QCoreApplication::installTranslator(t);
-    installed = t;
+    g_installed = t;
+    askDeviceFirst();
     g_interface = code;
     useNumbersOf(code);
     return true;

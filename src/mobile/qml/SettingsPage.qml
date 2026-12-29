@@ -637,7 +637,7 @@ Page {
             // ---- Sync with the user's own Google Drive (as the desktop's Settings > Sync).
             Group { id: groupSync; objectName: "settingsSync"; text: qsTr("Sync") }
             Note {
-                text: qsTr("Keep your books' places, highlights, notes, bookmarks, Word List, flashcards and reading statistics the same on all your devices, such as this computer and your phone. They are kept in a hidden folder of your own Google Drive that only Biblioglot can see. Your API keys stay on each device.")
+                text: qsTr("Keep your books' places, highlights, notes, bookmarks, Word List, flashcards and reading statistics the same on all your devices, such as this phone and your computer. They are kept in a hidden folder of your own Google Drive that only Biblioglot can see. Your API keys stay on each device.")
             }
             Section { text: qsTr("GOOGLE ACCOUNT") }
             Card {

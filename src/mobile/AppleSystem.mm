@@ -63,7 +63,7 @@ void prepareSound()
     [AVAudioSession.sharedInstance setCategory:AVAudioSessionCategoryPlayback mode:AVAudioSessionModeSpokenAudio options:0 error:nil];
 }
 
-QString deviceName() { return QString::fromNSString(UIDevice.currentDevice.name); }
+QString deviceName() { return QString::fromNSString(UIDevice.currentDevice.model); }
 
 void openPage(const QUrl& url, std::function<void()> closed)
 {
