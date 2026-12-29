@@ -57,9 +57,11 @@ jobs:
           git -C bergamot submodule update --init --recursive --depth 1 --quiet
           # PCRE2 without its "JIT": an iPad runs no code made while the app runs.
           sed -i '' 's/DPCRE2_SUPPORT_JIT=ON/DPCRE2_SUPPORT_JIT=OFF/' bergamot/3rd_party/ssplit-cpp/cmake/FindPCRE2.cmake
+          # Newer compilers warn about more of Marian's code, which makes every warning an error.
+          sed -i '' 's/-Wall; -Werror;/-Wall;/' bergamot/3rd_party/marian-dev/CMakeLists.txt
           cmake -S src/translator -B build-translator -G Ninja -DCMAKE_BUILD_TYPE=Release -DBERGAMOT_SOURCE_DIR="$PWD/bergamot" \
             -DCMAKE_TOOLCHAIN_FILE="$PWD/src/translator/ios.cmake"
-          cmake --build build-translator --target biblioglot_translator
+          cmake --build build-translator --target biblioglot_translator -- -k 0
           mkdir translator
           cp -R build-translator/biblioglot_translator.framework translator/
       - run: |
