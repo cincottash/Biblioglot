@@ -10,6 +10,8 @@ QtObject {
     readonly property color line: colors.line !== undefined ? colors.line : "#DDD5C6"
     readonly property color surface: colors.surface !== undefined ? colors.surface : "#F1ECE1"
     readonly property color pop: colors.pop !== undefined ? colors.pop : "#FFFFFF"
+    // The rest of a slider's or a progress bar's track: to be seen on a card and on a sheet.
+    readonly property color track: Qt.rgba(surface.r + (fg.r - surface.r) * 0.2, surface.g + (fg.g - surface.g) * 0.2, surface.b + (fg.b - surface.b) * 0.2, 1)
     readonly property bool dark: colors.dark === true
     // Text on the accent: dark on a light accent (the dark themes' amber), white on a dark one (the mock-ups of
     // 2026-12-16: white on amber was hard to read).
