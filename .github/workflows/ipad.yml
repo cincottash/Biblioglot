@@ -61,6 +61,8 @@ jobs:
           sed -i '' 's/DPCRE2_SUPPORT_JIT=ON/DPCRE2_SUPPORT_JIT=OFF/' bergamot/3rd_party/ssplit-cpp/cmake/FindPCRE2.cmake
           # Newer compilers warn about more of Marian's code, which makes every warning an error.
           sed -i '' 's/-Wall; -Werror;/-Wall;/' bergamot/3rd_party/marian-dev/CMakeLists.txt
+          # Its list of Apple's processors ends before arm64.
+          sed -i '' 's/^target_architecture(CMAKE_TARGET_ARCHITECTURES)/set(CMAKE_TARGET_ARCHITECTURES arm)/' bergamot/3rd_party/marian-dev/CMakeLists.txt
           # Its zlib takes every Apple system for the Mac OS of 1999, which had no fdopen().
           sed -i '' 's/defined(TARGET_OS_MAC)/0/' bergamot/3rd_party/marian-dev/src/3rd_party/zlib/zutil.h
           cmake -S src/translator -B build-translator -G Ninja -DCMAKE_BUILD_TYPE=Release -DBERGAMOT_SOURCE_DIR="$PWD/bergamot" \
