@@ -98,11 +98,12 @@ void fields(Settings& s, F&& f)
     f("card_sheet_pct", s.cardSheetPct);
     f("look_sheet_pct", s.lookSheetPct);
     f("narrow_margins", s.narrowMargins);
-    f("bars_upright", s.barsUpright);
-    f("bars_sideways", s.barsSideways);
+
     f("practice_dock_pct", s.practiceDockPct);
     f("practice_dock_full", s.practiceDockFull);
     f("practice_translate_engine", s.practiceTranslateEngine);
+    f("bars_upright", s.barsUpright);
+    f("bars_sideways", s.barsSideways);
     f("translation_order", s.translationOrder);
     f("practice_directions", s.practiceDirections);
     f("practice_typed", s.practiceTyped);

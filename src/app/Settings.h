@@ -166,16 +166,17 @@ struct Settings {
     // dragged down again, it takes the height it is let go at.
     bool practiceDockFull = false;
     bool narrowMargins = false;   // the phone's narrower default margins were set (once)
-    // The phone's status and navigation bars as last seen ("left,top,right,bottom"), upright and turned sideways: known
-    // before the first picture, or the library starts under the clock and jumps down (MobileApp::recallInsets).
-    QString barsUpright;
-    QString barsSideways;
     int lookSheetPct = 0;   // Text and Layout on the phone (0: half the screen)
     int cardSheetPct = 0;   // the Dictionary card (0: as tall as its entry, at most 70%; dragged since 2026-12-10)
 
     // Practice > Translate: the engine it asks ("Gemini", "LM Studio", an offline one's name); empty: Automatic, the
     // order of Settings > Translation. Only there (the owner's request, 2026-11-29).
     QString practiceTranslateEngine;
+
+    // The phone's status and navigation bars as last seen ("left,top,right,bottom"), upright and turned sideways: known
+    // before the first picture, or the library starts under the clock and jumps down (MobileApp::recallInsets).
+    QString barsUpright;
+    QString barsSideways;
 
     // Practice (flashcards)
     // The side a card shows first: "recognize" (the book's language; you say the meaning) or "recall" (the meaning; you
