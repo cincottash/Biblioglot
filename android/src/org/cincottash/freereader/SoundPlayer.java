@@ -46,6 +46,7 @@ public class SoundPlayer {
     private static boolean pausedByOthers;         // a call, another app: goes on when they are done
     private static AudioFocusRequest focus;
     private static boolean hasFocus, listensForHeadphones;
+    private static PowerManager.WakeLock awake;
 
     // For Android's own controls.
     static MediaSession session;
@@ -142,6 +143,7 @@ public class SoundPlayer {
     public static void close() {
         main.post(() -> {
             wanted = false;
+            pausedByOthers = false;
             drop();
             leaveFocus();
             if (session != null) {
@@ -194,8 +196,11 @@ public class SoundPlayer {
 
     // With the screen off the phone would sleep between two files, before the app has begun the next one: awake for that long.
     private static void stayAwake() {
-        PowerManager power = (PowerManager) app.getSystemService(Context.POWER_SERVICE);
-        power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Biblioglot:next").acquire(10000);
+        if (awake == null) {
+            awake = ((PowerManager) app.getSystemService(Context.POWER_SERVICE)).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Biblioglot:next");
+            awake.setReferenceCounted(false);
+        }
+        awake.acquire(10000);
     }
 
     private static void applySpeed() {
@@ -260,13 +265,17 @@ public class SoundPlayer {
                                 onAsked("play", 0);
                             }
                         } else {
-                            boolean forNow = change != AudioManager.AUDIOFOCUS_LOSS;
-                            if (!forNow) hasFocus = false;
+                            hasFocus = false;   // Play during a call asks again, and is told no
                             if (!wanted) return;
                             hold();   // at once; the app follows
                             onAsked("pause", 0);
-                            // After the pause the app sends (which forgets it).
-                            main.postDelayed(() -> pausedByOthers = forNow && !wanted, 300);
+                            if (change == AudioManager.AUDIOFOCUS_LOSS) return;
+                            // After the pause the app sends (which forgets it). A short sound may be over by then.
+                            main.postDelayed(() -> {
+                                if (wanted || player == null) return;
+                                if (hasFocus) onAsked("play", 0);
+                                else pausedByOthers = true;
+                            }, 300);
                         }
                     }, main)
                     .build();
