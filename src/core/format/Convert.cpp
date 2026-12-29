@@ -10,6 +10,7 @@
 #include <QRegularExpression>
 #include <QSet>
 #include <QStringDecoder>
+#include <QUrl>
 
 #ifdef HAVE_WEBP
 #include <webp/decode.h>
@@ -345,6 +346,48 @@ QImage decodeImage(const QByteArray& data, QSize* natural, int maxHeight)
     }
 #endif
     return img;
+}
+
+QString coverAmong(const QStringList& names)
+{
+    static const QStringList pictures{QStringLiteral("jpg"), QStringLiteral("jpeg"), QStringLiteral("png"), QStringLiteral("webp"), QStringLiteral("gif")};
+    static const QRegularExpression word(QStringLiteral("(?:^|[^a-z])cover(?:page)?(?:$|[^a-z])"));
+    QString best;
+    int bestRank = 100;
+    for (const QString& n : names) {
+        const QFileInfo fi(n);
+        if (n.startsWith(QLatin1String("__MACOSX/")) || !pictures.contains(fi.suffix().toLower())) continue;
+        const QString name = fi.completeBaseName().toLower();
+        // "cover" itself, one that has it as a word, one that only begins or ends with it ("bookcover"); never the back's.
+        if (!name.contains(QLatin1String("cover")) || name.contains(QLatin1String("back")) || name.contains(QLatin1String("thumb"))) continue;
+        const int rank = name == QLatin1String("cover") ? 0 : word.match(name).hasMatch() ? 1 : name.startsWith(QLatin1String("cover")) || name.endsWith(QLatin1String("cover")) ? 2 : 3;
+        if (rank < bestRank) {
+            best = n;
+            bestRank = rank;
+        }
+    }
+    return bestRank <= 2 ? best : QString();
+}
+
+QString coverOfPage(const QByteArray& head, const QString& page)
+{
+    static const QRegularExpression link(QStringLiteral("<link\\b[^>]*>"), QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression rel(QStringLiteral("\\brel\\s*=\\s*[\"']?(coverpage|icon)\\b"), QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression cover(QStringLiteral("\\btype\\s*=\\s*[\"']?image/(?:x-)?cover\\b"), QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression href(QStringLiteral("\\bhref\\s*=\\s*(?:\"([^\"]+)\"|'([^']+)')"), QRegularExpression::CaseInsensitiveOption);
+    const QString text = QString::fromUtf8(head);
+    for (auto it = link.globalMatch(text); it.hasNext();) {
+        const QString tag = it.next().captured();
+        const auto kind = rel.match(tag);
+        // An icon is the browser tab's little picture, unless it says it is the cover.
+        if (!kind.hasMatch() || (kind.captured(1).compare(QLatin1String("icon"), Qt::CaseInsensitive) == 0 && !cover.match(tag).hasMatch())) continue;
+        const auto to = href.match(tag);
+        const QString path = QUrl::fromPercentEncoding((to.captured(1) + to.captured(2)).toUtf8()).trimmed();
+        if (path.isEmpty() || path.contains(QLatin1Char(':'))) continue;
+        const QString in = QFileInfo(page).path();
+        return QDir::cleanPath(in == QLatin1String(".") ? path : in + QLatin1Char('/') + path);
+    }
+    return {};
 }
 
 QByteArray coverPng(const QImage& image, int maxSide)

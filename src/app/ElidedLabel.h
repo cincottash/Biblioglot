@@ -9,7 +9,7 @@
 
 class ElidedLabel : public QLabel {
 public:
-    explicit ElidedLabel(QWidget* parent = nullptr) : QLabel(parent)
+    explicit ElidedLabel(QWidget* parent = nullptr, Qt::TextElideMode mode = Qt::ElideRight) : QLabel(parent), m_mode(mode)
     {
         setProperty("elides", true);   // layout checks: shortened on purpose
         setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
@@ -22,7 +22,7 @@ protected:
     {
         QPainter p(this);
         const QRect r = contentsRect();
-        const QString shown = fontMetrics().elidedText(text(), Qt::ElideRight, r.width());
+        const QString shown = fontMetrics().elidedText(text(), m_mode, r.width());
         style()->drawItemText(&p, r, int(alignment()), palette(), isEnabled(), shown, foregroundRole());
     }
     void resizeEvent(QResizeEvent* e) override
@@ -30,4 +30,7 @@ protected:
         QLabel::resizeEvent(e);
         setToolTip(isElided() ? text() : QString());
     }
+
+private:
+    Qt::TextElideMode m_mode;
 };

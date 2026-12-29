@@ -1,5 +1,6 @@
 #include "LocalCatalog.h"
 
+#include "GutenbergFacts.h"
 #include "Library.h"
 #include "MovedHome.h"
 
@@ -368,6 +369,7 @@ void LocalCatalog::scan(qint64 folderId)
             [this, folderId, r, stopped] {
                 --m_running;
                 m_looks.remove(folderId, stopped);
+                if (r.outcome == CatalogScan::Done && !r.gutenbergList.isEmpty()) gutenberg()->readCatalog(r.gutenbergList);
                 emit scanned(folderId, r);
             },
             Qt::QueuedConnection);
@@ -416,7 +418,7 @@ CatalogScan LocalCatalog::look(const QString& databaseFile, qint64 folderId, con
         list = readGutenbergList(listFile);
         if (!list.isEmpty()) stamp = QStringLiteral("%1|%2").arg(fi.size()).arg(fi.lastModified(QTimeZone::UTC).toSecsSinceEpoch());
     }
-    r.gutenbergList = !list.isEmpty();
+    if (!list.isEmpty()) r.gutenbergList = listFile;
 
     struct Known {
         qint64 id = 0, size = 0, modified = 0;
@@ -751,6 +753,30 @@ QList<CatalogItem> LocalCatalog::items(const QList<qint64>& ids) const
 
 CatalogItem LocalCatalog::item(qint64 id) const { return items({id}).value(0); }
 
+QList<LocalCatalog::Brief> LocalCatalog::briefs(int kind) const
+{
+    QList<Brief> out;
+    if (!m_open) return out;
+    QSqlQuery q(QSqlDatabase::database(m_connection));
+    q.setForwardOnly(true);
+    // The index holds all that is asked for: no item's own row is read.
+    if (!q.exec(QStringLiteral("SELECT id, folder_id, number, language FROM items INDEXED BY items_newest WHERE number>=0 AND kind=%1").arg(kind))) return out;
+    out.reserve(80000);
+    QHash<QString, QString> once;   // the few languages, each kept once
+    while (q.next()) {
+        const QString language = q.value(3).toString();
+        out << Brief{q.value(0).toLongLong(), q.value(1).toLongLong(), q.value(2).toInt(), *once.insert(language, once.value(language, language))};
+    }
+    return out;
+}
+
+GutenbergFacts* LocalCatalog::gutenberg() const
+{
+    if (!m_gutenberg)
+        m_gutenberg = new GutenbergFacts(QFileInfo(m_file).absoluteDir().filePath(QStringLiteral("gutenberg-list.sqlite")), const_cast<LocalCatalog*>(this));
+    return m_gutenberg;
+}
+
 QList<QPair<QString, int>> LocalCatalog::languages(int kind, qint64 folder) const
 {
     QList<QPair<QString, int>> out;
@@ -959,29 +985,10 @@ LocalCatalog::Name LocalCatalog::fromFileName(const QString& name)
 QString LocalCatalog::authorFromList(const QString& authors)
 {
     static const QRegularExpression role(QStringLiteral("\\s*\\[([^\\]]*)\\]\\s*$"));
-    static const QRegularExpression spelledOut(QStringLiteral("\\s*\\([^)]*\\)"));
-    static const QRegularExpression digit(QStringLiteral("\\d"));
-    static const QRegularExpression generation(QStringLiteral("^(?:Jr\\.?|Sr\\.?|I{1,3}|IV|V)$"));
-    auto person = [&](QString s) {
-        s.remove(spelledOut);
-        QStringList parts;
-        const QStringList all = s.split(QLatin1Char(','));
-        for (qsizetype i = 0; i < all.size(); ++i) {
-            const QString p = all.at(i).trimmed();
-            if (!p.isEmpty() && (i == 0 || !p.contains(digit))) parts << p;   // without the years of a life
-        }
-        if (parts.size() < 2) return parts.value(0);
-        // "Leonardo, da Vinci" and "Thomas, à Kempis" are in their order already.
-        if (parts.at(1).at(0).isLower()) return parts.at(0) + QLatin1Char(' ') + parts.at(1);
-        QString n = parts.at(1) + QLatin1Char(' ') + parts.at(0);
-        for (qsizetype i = 2; i < parts.size(); ++i)
-            if (generation.match(parts.at(i)).hasMatch()) n += QLatin1Char(' ') + parts.at(i);
-        return n;
-    };
     QStringList writers, others;
     for (const QString& one : authors.split(QLatin1Char(';'), Qt::SkipEmptyParts)) {
         const auto m = role.match(one);
-        const QString n = person(m.hasMatch() ? one.left(m.capturedStart()) : one);
+        const QString n = GutenbergFacts::personName(m.hasMatch() ? one.left(m.capturedStart()) : one);
         if (n.isEmpty()) continue;
         const bool writer = !m.hasMatch() || m.captured(1).compare(QLatin1String("author"), Qt::CaseInsensitive) == 0;
         (writer ? writers : others) << n;
@@ -996,58 +1003,22 @@ QHash<int, LocalCatalog::Row> LocalCatalog::readGutenbergList(const QString& fil
     if (!f.open(QIODevice::ReadOnly)) return out;
     const QString s = QString::fromUtf8(f.readAll());
     f.close();
-    // Comma-separated values: a field in quotes can hold commas, line breaks and doubled quotes.
-    QStringList fields;
-    QString field;
     int columnNumber = -1, columnTitle = -1, columnLanguage = -1, columnAuthors = -1;
-    bool header = true;
-    auto row = [&] {
-        fields << field;
-        field.clear();
-        if (header) {
-            header = false;
+    GutenbergFacts::readCsv(s, [&](const QStringList& fields) {
+        if (columnNumber < 0) {
             columnNumber = int(fields.indexOf(QStringLiteral("Text#")));
             columnTitle = int(fields.indexOf(QStringLiteral("Title")));
             columnLanguage = int(fields.indexOf(QStringLiteral("Language")));
             columnAuthors = int(fields.indexOf(QStringLiteral("Authors")));
-        } else if (const int number = fields.value(columnNumber).toInt(); number > 0) {
+            return columnNumber >= 0;   // else another kind of file with that name
+        }
+        if (const int number = fields.value(columnNumber).toInt(); number > 0) {
             // A title's first line; the rest is its subtitle.
             out.insert(number, {fields.value(columnTitle).section(QLatin1Char('\n'), 0, 0).simplified(), authorFromList(fields.value(columnAuthors)),
                                 fields.value(columnLanguage).section(QLatin1Char(';'), 0, 0).trimmed().toLower()});
         }
-        fields.clear();
-    };
-    qsizetype i = s.startsWith(QChar(0xFEFF)) ? 1 : 0;
-    bool quoted = false;
-    for (qsizetype plain = i; i <= s.size(); ++i) {
-        const QChar c = i < s.size() ? s.at(i) : QChar(QLatin1Char('\n'));
-        if (quoted) {
-            if (i == s.size()) break;   // cut off inside a quote
-            if (c != QLatin1Char('"')) continue;
-            field += QStringView(s).mid(plain, i - plain);
-            if (i + 1 < s.size() && s.at(i + 1) == QLatin1Char('"')) {
-                field += QLatin1Char('"');
-                ++i;
-            } else {
-                quoted = false;
-            }
-            plain = i + 1;
-        } else if (c == QLatin1Char('"')) {
-            field += QStringView(s).mid(plain, i - plain);
-            quoted = true;
-            plain = i + 1;
-        } else if (c == QLatin1Char(',') || c == QLatin1Char('\n') || c == QLatin1Char('\r')) {
-            field += QStringView(s).mid(plain, i - plain);
-            plain = i + 1;
-            if (c == QLatin1Char(',')) {
-                fields << field;
-                field.clear();
-            } else if (c == QLatin1Char('\n') && (!fields.isEmpty() || !field.isEmpty())) {
-                row();
-                if (columnNumber < 0) return {};   // another kind of file with that name
-            }
-        }
-    }
+        return true;
+    });
     return out;
 }
 

@@ -48,7 +48,8 @@ the Limited Use requirements.
   Without a key, nothing is recorded or sent.
 - **Downloads (optional).** When you tap Download in Settings, Biblioglot downloads the dictionary or the offline
   translator's file from Biblioglot's page on GitHub. GitHub sees the request like any web download (your IP
-  address); nothing else is sent.
+  address); nothing else is sent. On the desktop, Get Full List downloads Project Gutenberg's list of all its books
+  from gutenberg.org in the same way; it never tells which books you have.
 - **Links you tap.** "Get a Free Key", "Full Definition" (Wiktionary) and "Report" open your web browser. "Report"
   opens a pre-filled issue on Biblioglot's GitHub page with the selected text and the answer being reported; nothing
   is sent unless you choose to submit it there, and what you submit is public on GitHub.

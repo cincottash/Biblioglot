@@ -102,7 +102,35 @@ QString displayName(const QString& code)
     static const QHash<QString, const char*> names = {
         {QStringLiteral("en"), QT_TRANSLATE_NOOP("LanguagePacks", "English")}, {QStringLiteral("es"), QT_TRANSLATE_NOOP("LanguagePacks", "Spanish")},
         {QStringLiteral("fr"), QT_TRANSLATE_NOOP("LanguagePacks", "French")},  {QStringLiteral("de"), QT_TRANSLATE_NOOP("LanguagePacks", "German")},
-        {QStringLiteral("it"), QT_TRANSLATE_NOOP("LanguagePacks", "Italian")}, {QStringLiteral("pt"), QT_TRANSLATE_NOOP("LanguagePacks", "Portuguese")}};
+        {QStringLiteral("it"), QT_TRANSLATE_NOOP("LanguagePacks", "Italian")}, {QStringLiteral("pt"), QT_TRANSLATE_NOOP("LanguagePacks", "Portuguese")},
+        // Those of Project Gutenberg's other books, some of which Qt has no name for.
+        {QStringLiteral("af"), QT_TRANSLATE_NOOP("LanguagePacks", "Afrikaans")}, {QStringLiteral("ar"), QT_TRANSLATE_NOOP("LanguagePacks", "Arabic")},
+        {QStringLiteral("arp"), QT_TRANSLATE_NOOP("LanguagePacks", "Arapaho")}, {QStringLiteral("bg"), QT_TRANSLATE_NOOP("LanguagePacks", "Bulgarian")},
+        {QStringLiteral("bo"), QT_TRANSLATE_NOOP("LanguagePacks", "Tibetan")}, {QStringLiteral("br"), QT_TRANSLATE_NOOP("LanguagePacks", "Breton")},
+        {QStringLiteral("ca"), QT_TRANSLATE_NOOP("LanguagePacks", "Catalan")}, {QStringLiteral("ceb"), QT_TRANSLATE_NOOP("LanguagePacks", "Cebuano")},
+        {QStringLiteral("cs"), QT_TRANSLATE_NOOP("LanguagePacks", "Czech")}, {QStringLiteral("cy"), QT_TRANSLATE_NOOP("LanguagePacks", "Welsh")},
+        {QStringLiteral("da"), QT_TRANSLATE_NOOP("LanguagePacks", "Danish")}, {QStringLiteral("el"), QT_TRANSLATE_NOOP("LanguagePacks", "Greek")},
+        {QStringLiteral("enm"), QT_TRANSLATE_NOOP("LanguagePacks", "Middle English")}, {QStringLiteral("eo"), QT_TRANSLATE_NOOP("LanguagePacks", "Esperanto")},
+        {QStringLiteral("et"), QT_TRANSLATE_NOOP("LanguagePacks", "Estonian")}, {QStringLiteral("fa"), QT_TRANSLATE_NOOP("LanguagePacks", "Persian")},
+        {QStringLiteral("fi"), QT_TRANSLATE_NOOP("LanguagePacks", "Finnish")}, {QStringLiteral("fur"), QT_TRANSLATE_NOOP("LanguagePacks", "Friulian")},
+        {QStringLiteral("fy"), QT_TRANSLATE_NOOP("LanguagePacks", "Frisian")}, {QStringLiteral("ga"), QT_TRANSLATE_NOOP("LanguagePacks", "Irish")},
+        {QStringLiteral("gl"), QT_TRANSLATE_NOOP("LanguagePacks", "Galician")}, {QStringLiteral("gla"), QT_TRANSLATE_NOOP("LanguagePacks", "Scottish Gaelic")},
+        {QStringLiteral("he"), QT_TRANSLATE_NOOP("LanguagePacks", "Hebrew")}, {QStringLiteral("hu"), QT_TRANSLATE_NOOP("LanguagePacks", "Hungarian")},
+        {QStringLiteral("ia"), QT_TRANSLATE_NOOP("LanguagePacks", "Interlingua")}, {QStringLiteral("ilo"), QT_TRANSLATE_NOOP("LanguagePacks", "Ilocano")},
+        {QStringLiteral("is"), QT_TRANSLATE_NOOP("LanguagePacks", "Icelandic")}, {QStringLiteral("iu"), QT_TRANSLATE_NOOP("LanguagePacks", "Inuktitut")},
+        {QStringLiteral("ja"), QT_TRANSLATE_NOOP("LanguagePacks", "Japanese")}, {QStringLiteral("ko"), QT_TRANSLATE_NOOP("LanguagePacks", "Korean")},
+        {QStringLiteral("la"), QT_TRANSLATE_NOOP("LanguagePacks", "Latin")}, {QStringLiteral("mi"), QT_TRANSLATE_NOOP("LanguagePacks", "Maori")},
+        {QStringLiteral("myn"), QT_TRANSLATE_NOOP("LanguagePacks", "Mayan")}, {QStringLiteral("nah"), QT_TRANSLATE_NOOP("LanguagePacks", "Nahuatl")},
+        {QStringLiteral("nap"), QT_TRANSLATE_NOOP("LanguagePacks", "Neapolitan")}, {QStringLiteral("nl"), QT_TRANSLATE_NOOP("LanguagePacks", "Dutch")},
+        {QStringLiteral("no"), QT_TRANSLATE_NOOP("LanguagePacks", "Norwegian")}, {QStringLiteral("oc"), QT_TRANSLATE_NOOP("LanguagePacks", "Occitan")},
+        {QStringLiteral("oji"), QT_TRANSLATE_NOOP("LanguagePacks", "Ojibwe")}, {QStringLiteral("pl"), QT_TRANSLATE_NOOP("LanguagePacks", "Polish")},
+        {QStringLiteral("rmq"), QT_TRANSLATE_NOOP("LanguagePacks", "Caló")}, {QStringLiteral("ro"), QT_TRANSLATE_NOOP("LanguagePacks", "Romanian")},
+        {QStringLiteral("ru"), QT_TRANSLATE_NOOP("LanguagePacks", "Russian")}, {QStringLiteral("sa"), QT_TRANSLATE_NOOP("LanguagePacks", "Sanskrit")},
+        {QStringLiteral("sco"), QT_TRANSLATE_NOOP("LanguagePacks", "Scots")}, {QStringLiteral("sl"), QT_TRANSLATE_NOOP("LanguagePacks", "Slovenian")},
+        {QStringLiteral("sr"), QT_TRANSLATE_NOOP("LanguagePacks", "Serbian")}, {QStringLiteral("sv"), QT_TRANSLATE_NOOP("LanguagePacks", "Swedish")},
+        {QStringLiteral("te"), QT_TRANSLATE_NOOP("LanguagePacks", "Telugu")}, {QStringLiteral("tl"), QT_TRANSLATE_NOOP("LanguagePacks", "Tagalog")},
+        {QStringLiteral("tr"), QT_TRANSLATE_NOOP("LanguagePacks", "Turkish")}, {QStringLiteral("uk"), QT_TRANSLATE_NOOP("LanguagePacks", "Ukrainian")},
+        {QStringLiteral("zh"), QT_TRANSLATE_NOOP("LanguagePacks", "Chinese")}};
     const QString base = code.section(QLatin1Char('-'), 0, 0).toLower();
     if (const auto it = names.constFind(base); it != names.constEnd()) return tr(it.value());
     return englishName(base);

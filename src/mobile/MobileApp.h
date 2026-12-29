@@ -389,7 +389,10 @@ public:
     Q_INVOKABLE void setInCollection(int collectionId, int bookId, bool on);
     // Add Books From Library (as on the desktop; the owner's request, 2026-12-29): the books that aren't in the collection
     // yet, from A to Z {id, title, author, hasCover}, and those picked added in one go; the library shows it then.
-    Q_INVOKABLE QVariantList booksToPick(int collectionId, const QString& search) const;
+    Q_INVOKABLE QVariantList booksToPick(int collectionId, const QString& search, const QString& language = {}, const QString& status = {}) const;
+    // Its filters: "languages" ({key: "es", name, count}) and "statuses" ("notstarted", "reading", "finished"), of the books
+    // that aren't in the collection; "none" is the language of a book that names none.
+    Q_INVOKABLE QVariantMap pickFilters(int collectionId) const;
     Q_INVOKABLE void addBooksToCollection(int collectionId, const QVariantList& bookIds);
     Q_INVOKABLE void setFinished(int bookId, bool finished);
     // Edit Details…: a book's title and author (title, author), and new ones (false for an empty title).

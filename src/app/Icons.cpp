@@ -17,6 +17,7 @@ const QHash<QString, QString>& shapes()
     static const QHash<QString, QString> s = {
         {"back", "<path d='M15 5l-7 7 7 7'/>"},
         {"search", "<circle cx='11' cy='11' r='6.5'/><path d='M16 16l4.5 4.5'/>"},
+        {"info", "<circle cx='12' cy='12' r='8.5'/><path d='M12 11.2v5M12 7.9h.01'/>"},
         {"toc", "<path d='M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01'/>"},
         {"bookmark", "<path d='M7 4h10v16l-5-4-5 4z'/>"},
         // Go to Latest Bookmark: a bookmark with an arrow on it.

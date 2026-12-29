@@ -1,10 +1,15 @@
 #include "LibraryRows.h"
 
+#include "Theme.h"
+
 #include "core/translate/LanguagePacks.h"
 
 #include <QDir>
 #include <QLocale>
 #include <QMimeData>
+#include <QPainter>
+#include <QPainterPath>
+#include <QTextOption>
 
 #include <algorithm>
 #include <cmath>
@@ -32,11 +37,68 @@ QString languageName(const QString& code)
 {
     const QString c = primaryLanguage(code);
     if (c.isEmpty()) return QObject::tr("Unknown Language");
-    const QLocale loc(c);
-    return loc.language() == QLocale::C ? c : core::languages::displayTitle(c);   // in the app's language
+    const QString name = core::languages::displayTitle(c);   // in the app's language
+    return name.compare(c, Qt::CaseInsensitive) == 0 ? c : name;
 }
 
 }  // namespace librarytext
+
+namespace {
+
+// A drawn cover's words, whole: in smaller letters when they need more room, and with the end left out ("…") when even
+// the smallest don't fit ("The Life and Strange Surprising Adventures of Robinson Crusoe, of York, Mariner…").
+void drawFitted(QPainter* p, const QRectF& box, Qt::Alignment vertical, QFont font, int largest, int smallest, const QString& text)
+{
+    QTextOption top(Qt::AlignLeft | Qt::AlignTop);
+    top.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);   // a word wider than the cover goes on in the next line
+    const auto fits = [&](const QString& s) {
+        p->setFont(font);
+        return p->boundingRect(QRectF(0, 0, box.width(), 10000), s, top).height() <= box.height() + 0.5;
+    };
+    // No word broken in two while smaller letters can hold it whole ("Frankenstein;").
+    const auto wordsFit = [&] {
+        const QFontMetricsF fm(font);
+        for (const QString& word : text.split(QLatin1Char(' '), Qt::SkipEmptyParts))
+            if (fm.horizontalAdvance(word) > box.width()) return false;
+        return true;
+    };
+    font.setPixelSize(largest);
+    while (font.pixelSize() > smallest && !(wordsFit() && fits(text))) font.setPixelSize(font.pixelSize() - 1);
+    QString shown = text;
+    if (!fits(shown)) {
+        // The longest beginning that fits, cut at a word.
+        int low = 0, high = int(shown.size());
+        while (low + 1 < high) {
+            const int middle = (low + high) / 2;
+            (fits(text.left(middle).trimmed() + QChar(0x2026)) ? low : high) = middle;
+        }
+        shown = text.left(low);
+        if (const int space = int(shown.lastIndexOf(QLatin1Char(' '))); space > shown.size() / 2) shown.truncate(space);
+        shown = shown.trimmed() + QChar(0x2026);
+    }
+    p->setFont(font);
+    QTextOption there = top;
+    there.setAlignment(Qt::AlignLeft | vertical);
+    p->drawText(box, shown, there);
+}
+
+}  // namespace
+
+void drawnCover(QPainter* p, const QRectF& at, const QString& title, const QString& author, const Theme& theme, double scale)
+{
+    const int hue = int(qHash(title) % 360);
+    const QColor c = QColor::fromHsl(hue, 70, theme.dark ? 70 : 170);
+    QPainterPath path;
+    path.addRoundedRect(at, 4, 4);
+    p->fillPath(path, c);
+    p->fillRect(QRectF(at.left() + 10, at.top(), 2, at.height()), c.lighter(130));
+    p->setPen(theme.dark ? QColor(0xF2, 0xEE, 0xE6) : QColor(0x1E, 0x1B, 0x16));
+    QFont f(QStringLiteral("Literata"));
+    f.setWeight(QFont::DemiBold);
+    drawFitted(p, at.adjusted(20, 22, -12, -50), Qt::AlignTop, f, qMax(9, qRound(17 * scale)), qMax(8, qRound(11 * scale)), title);
+    f.setWeight(QFont::Normal);
+    drawFitted(p, QRectF(at.left() + 20, at.bottom() - 46, at.width() - 32, 32), Qt::AlignBottom, f, qMax(8, qRound(12 * scale)), qMax(7, qRound(9 * scale)), author);
+}
 
 LibraryRows::LibraryRows(QAbstractItemModel* books, QObject* parent) : QAbstractTableModel(parent), m_books(books), m_pages(kPagesKept)
 {
@@ -109,7 +171,7 @@ void LibraryRows::show(Shown shown)
     for (qsizetype k = 0; k < items.size(); ++k) {
         while (shown.merged && next < shown.books.size() && places.at(next) <= k) addBook();
         const qint64 id = items.at(k);
-        if (!shown.without.contains(id) && !ahead.contains(id)) rows << -int(id);
+        if (!shown.without.contains(id) && !ahead.contains(id) && (!shown.accept || shown.accept(-int(id)))) rows << -int(id);
     }
     if (shown.behind) addFirst();
     while (next < shown.books.size()) addBook();
@@ -165,6 +227,7 @@ QVariant LibraryRows::data(const QModelIndex& index, int role) const
     case RoleStarted: return m_heard.contains(-qint64(id));
     default: break;
     }
+    if (role == RoleFile) return m_audio ? QString() : itemAt(row).path;
     if (role != Qt::DisplayRole && role != Qt::ToolTipRole && role != RoleAuthor && role != RoleLang) return {};
     if (role == Qt::DisplayRole && index.column() >= 3) {
         const auto h = m_heard.constFind(-qint64(id));

@@ -1,6 +1,8 @@
 #include "LibraryView.h"
 
 #include "AddFolderDialog.h"
+#include "BookInfoDialog.h"
+#include "CoverFeed.h"
 #include "ElidedLabel.h"
 #include "Icons.h"
 #include "LibraryRows.h"
@@ -9,6 +11,7 @@
 
 #include "core/format/FormatPlugin.h"
 #include "core/services/BookFiles.h"
+#include "core/services/GutenbergFacts.h"
 #include "core/services/Importer.h"
 #include "core/services/LocalCatalog.h"
 
@@ -505,43 +508,6 @@ protected:
 
 namespace {
 
-// A drawn cover's words, whole: in smaller letters when they need more room, and with the end left out ("…") when even
-// the smallest don't fit ("The Life and Strange Surprising Adventures of Robinson Crusoe, of York, Mariner…").
-void drawFitted(QPainter* p, const QRectF& box, Qt::Alignment vertical, QFont font, int largest, int smallest, const QString& text)
-{
-    QTextOption top(Qt::AlignLeft | Qt::AlignTop);
-    top.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);   // a word wider than the cover goes on in the next line
-    const auto fits = [&](const QString& s) {
-        p->setFont(font);
-        return p->boundingRect(QRectF(0, 0, box.width(), 10000), s, top).height() <= box.height() + 0.5;
-    };
-    // No word broken in two while smaller letters can hold it whole ("Frankenstein;").
-    const auto wordsFit = [&] {
-        const QFontMetricsF fm(font);
-        for (const QString& word : text.split(QLatin1Char(' '), Qt::SkipEmptyParts))
-            if (fm.horizontalAdvance(word) > box.width()) return false;
-        return true;
-    };
-    font.setPixelSize(largest);
-    while (font.pixelSize() > smallest && !(wordsFit() && fits(text))) font.setPixelSize(font.pixelSize() - 1);
-    QString shown = text;
-    if (!fits(shown)) {
-        // The longest beginning that fits, cut at a word.
-        int low = 0, high = int(shown.size());
-        while (low + 1 < high) {
-            const int middle = (low + high) / 2;
-            (fits(text.left(middle).trimmed() + QChar(0x2026)) ? low : high) = middle;
-        }
-        shown = text.left(low);
-        if (const int space = int(shown.lastIndexOf(QLatin1Char(' '))); space > shown.size() / 2) shown.truncate(space);
-        shown = shown.trimmed() + QChar(0x2026);
-    }
-    p->setFont(font);
-    QTextOption there = top;
-    there.setAlignment(Qt::AlignLeft | vertical);
-    p->drawText(box, shown, there);
-}
-
 // A cover tile: the cover (or one drawn from the title), the title, the author, and progress.
 class CoverDelegate : public QStyledItemDelegate {
 public:
@@ -568,6 +534,15 @@ public:
     }
 
     LibrarySlides* slides = nullptr;
+    CoverFeed* feed = nullptr;   // for a book the library has no cover of: the one inside its file
+
+    // The cover's place in a tile (an audiobook's is square, as a record's).
+    QRectF coverRect(const QRect& tile, bool audio) const
+    {
+        QRectF r(tile.left() + (tileW() - coverW()) / 2.0, tile.top() + 10, coverW(), coverH());
+        if (audio) r.setTop(r.bottom() - coverW());
+        return r;
+    }
 
     void paint(QPainter* p, const QStyleOptionViewItem& opt, const QModelIndex& i) const override
     {
@@ -594,9 +569,9 @@ public:
         const QString onDrive = i.data(RoleOnDrive).toString();
         const QString title = i.data(Qt::DisplayRole).toString(), author = i.data(RoleAuthor).toString();
         const int kW = tileW();
-        QRectF coverRect(r.left() + (kW - coverW()) / 2.0, r.top() + 10, coverW(), coverH());
-        if (audio) coverRect.setTop(coverRect.bottom() - coverW());   // square, as a record's
-        const QImage img = i.data(RoleHasCover).toBool() ? cover(i.data(RoleId).toInt()) : QImage();
+        const QRectF coverRect = this->coverRect(r, audio);
+        QImage img = i.data(RoleHasCover).toBool() ? cover(i.data(RoleId).toInt()) : QImage();
+        if (img.isNull() && feed && !audio && !missing && onDrive.isEmpty()) img = feed->cover(i, qRound(coverH() * p->device()->devicePixelRatioF()));
         if (missing) p->setOpacity(0.35);
         else if (!onDrive.isEmpty()) p->setOpacity(0.6);   // not here yet: a little faded
         if (!img.isNull()) {
@@ -612,20 +587,7 @@ public:
             p->setBrush(Qt::NoBrush);
             p->drawRoundedRect(ir.adjusted(0.5, 0.5, -0.5, -0.5), 4, 4);
         } else {
-            // A cover drawn from the title, in a color that stays the same for each book.
-            const int hue = int(qHash(title) % 360);
-            QColor c = QColor::fromHsl(hue, 70, theme->dark ? 70 : 170);
-            QPainterPath path;
-            path.addRoundedRect(coverRect, 4, 4);
-            p->fillPath(path, c);
-            p->fillRect(QRectF(coverRect.left() + 10, coverRect.top(), 2, coverRect.height()), c.lighter(130));
-            p->setPen(theme->dark ? QColor(0xF2, 0xEE, 0xE6) : QColor(0x1E, 0x1B, 0x16));
-            QFont f(QStringLiteral("Literata"));
-            f.setWeight(QFont::DemiBold);
-            drawFitted(p, coverRect.adjusted(20, 22, -12, -50), Qt::AlignTop, f, qMax(9, qRound(17 * scale)), qMax(8, qRound(11 * scale)), title);
-            f.setWeight(QFont::Normal);
-            drawFitted(p, QRectF(coverRect.left() + 20, coverRect.bottom() - 46, coverRect.width() - 32, 32), Qt::AlignBottom, f,
-                       qMax(8, qRound(12 * scale)), qMax(7, qRound(9 * scale)), author);
+            drawnCover(p, coverRect, title, author, *theme, scale);
         }
         p->setOpacity(1);
 
@@ -872,7 +834,7 @@ LibraryView::LibraryView(core::Library* library, Settings& settings, QWidget* pa
         return cancel;
     };
     m_cancelAdding = withCancel(m_message, "cancelAdding");
-    m_scanLine = new QLabel;
+    m_scanLine = new ElidedLabel(nullptr, Qt::ElideMiddle);   // a folder's long path never widens the window; the count at its end stays
     m_scanLine->setObjectName(QStringLiteral("Muted"));
     m_scanLine->setProperty("testId", "scanLine");
     m_scanLine->setTextFormat(Qt::PlainText);
@@ -900,6 +862,21 @@ LibraryView::LibraryView(core::Library* library, Settings& settings, QWidget* pa
     m_grid->setItemDelegate(m_coverDelegate);
     m_grid->viewport()->installEventFilter(this);
     static_cast<CoverDelegate*>(m_coverDelegate)->scale = m_settings.libraryZoomPct / 100.0;
+    // The covers of the folders' books, out of their files (the owner's request, 2026-12-29: "i wish my gutenberg books had
+    // covers"): only those on the screen, never written to the disk.
+    static_cast<CoverDelegate*>(m_coverDelegate)->feed = new CoverFeed(m_grid);
+    // Details, on the cover under the mouse.
+    m_details = new QToolButton(m_grid->viewport());
+    m_details->setFixedSize(30, 30);
+    m_details->setIconSize({20, 20});
+    m_details->setCursor(Qt::PointingHandCursor);
+    m_details->setFocusPolicy(Qt::NoFocus);
+    m_details->setToolTip(tr("Details"));
+    m_details->setAccessibleName(tr("Details"));
+    m_details->setProperty("testId", "coverDetails");
+    m_details->hide();
+    connect(m_details, &QToolButton::clicked, this, [this] { showDetails(m_detailsFor); });
+    connect(m_grid->verticalScrollBar(), &QScrollBar::valueChanged, m_details, &QWidget::hide);
     // Books dragged from here go to a collection on the left, or to another place among the books (the Custom sort:
     // the drops are handled in eventFilter, never by the view or the model).
     m_grid->setDragEnabled(true);
@@ -1133,6 +1110,9 @@ void LibraryView::setTheme(const Theme& t)
     m_latestBookmark->setIcon(icons::icon("bookmarkGo", t.fg));
     m_listButton->setIcon(icons::icon("list", t.fg));
     m_dropLine->setStyleSheet(QStringLiteral("background: %1; border-radius: 2px;").arg(t.accent.name()));
+    m_details->setIcon(icons::icon("info", t.fg, 20));
+    m_details->setStyleSheet(QStringLiteral("QToolButton { background: %1; border: 1px solid %2; border-radius: 15px; padding: 0; } QToolButton:hover { border-color: %3; background: %4; }")
+                                 .arg(t.surface.name(), t.line.name(), t.accent.name(), t.pop.name()));
     if (auto* d = dynamic_cast<CoverDelegate*>(m_grid->itemDelegate())) d->covers.clear();
     m_grid->viewport()->update();
     m_filters->viewport()->update();
@@ -1211,6 +1191,7 @@ void LibraryView::refresh()
     m_books = m_library ? m_library->books(m_files && (!m_driveAvailable || m_driveAvailable())) : QList<core::LibraryBook>();
     m_members = m_library ? m_library->collectionMembers() : QHash<int, QSet<int>>();
     if (auto* d = dynamic_cast<CoverDelegate*>(m_grid->itemDelegate())) d->covers.clear();
+    m_details->hide();
     // The place in a long list is kept: the first book on the screen stays there.
     QAbstractItemView* view = shownView();
     const int scrolled = view->verticalScrollBar()->value();
@@ -1228,7 +1209,9 @@ void LibraryView::refresh()
         it->setData(b.progress, RoleProgress);
         it->setData(b.finished(), RoleFinished);
         it->setData(b.progress > 0.0005, RoleStarted);
-        it->setData(!onlyOnDrive(b.path) && !QFileInfo::exists(b.path), RoleMissing);
+        const bool missing = !onlyOnDrive(b.path) && !QFileInfo::exists(b.path);
+        it->setData(missing, RoleMissing);
+        if (!missing && !onlyOnDrive(b.path)) it->setData(b.path, RoleFile);
         it->setData(driveLabel(b), RoleOnDrive);
         it->setData(primaryLanguage(b.language), RoleLang);
         it->setData(folded(title + QLatin1Char(' ') + b.author), RoleSearch);
@@ -1254,7 +1237,7 @@ void LibraryView::refresh()
     updateShow();
     updateRows();
     updateContinue();
-    if (m_picking) m_picking->leaveOut(m_members.value(m_pickingFor), m_pickingFor, m_folders->opened);   // its rows were made again too
+    if (m_picking) m_picking->leaveOut(m_members.value(m_pickingFor), m_pickingFor, m_folders->rowOf);   // its rows were made again too
     if (first && view->model() == m_rows)
         if (const int row = m_rows->rowOf(first); row >= 0) {
             view->scrollTo(m_rows->index(row, 0), QAbstractItemView::PositionAtTop);
@@ -1769,7 +1752,7 @@ PickBooksDialog* LibraryView::pickBooksFor(int collectionId)
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     dialog->setCovers([this](int id) { return m_library ? m_library->cover(id) : QByteArray(); });
     // What is in it already isn't offered again.
-    dialog->leaveOut(m_members.value(collectionId), collectionId, m_folders->opened);
+    dialog->leaveOut(m_members.value(collectionId), collectionId, m_folders->rowOf);
     connect(dialog, &QDialog::accepted, this, [this, dialog, collectionId] {
         m_picking = nullptr;
         addToCollection(collectionId, dialog->picked());
@@ -1943,6 +1926,7 @@ void LibraryView::showBookMenu(const QPoint& globalPos, const QModelIndex& index
     const bool onDrive = onlyOnDrive(b->path);
     const bool missing = !onDrive && !QFileInfo::exists(b->path);
     if (!missing) menu.addAction(onDrive ? tr("Download and Open") : tr("Open"), this, [this, id] { openBookById(id); });
+    if (ids.size() == 1) menu.addAction(tr("Details"), this, [this, id] { showDetails(id); });
     if (missing)
         menu.addAction(tr("Locate File…"), this, [this, id] {
             const QString f = QFileDialog::getOpenFileName(this, tr("Locate Book File"), m_settings.lastFolder, tr("E-books (*.epub)"));
@@ -1950,19 +1934,7 @@ void LibraryView::showBookMenu(const QPoint& globalPos, const QModelIndex& index
         });
     else if (!onDrive)
         menu.addAction(tr("Show File in Folder"), this, [b] { QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(b->path).absolutePath())); });
-    QMenu* add = menu.addMenu(tr("Add to Collection"));
-    if (m_library)
-        for (const core::Collection& c : m_library->collections()) add->addAction(c.name, this, [this, c, ids] { addToCollection(c.id, ids); });
-    if (!add->isEmpty()) add->addSeparator();
-    add->addAction(tr("New Collection…"), this, [this, ids] {
-        if (!m_prompt) return;
-        m_prompt(tr("New Collection"), tr("Collection name"), [this, ids](const QString& name) -> QString {
-            const int c = m_library ? m_library->createCollection(name) : 0;
-            if (!c) return name.trimmed().isEmpty() ? tr("Type a name for the collection.") : tr("There is already a collection called \"%1\".").arg(name.trimmed());
-            addToCollection(c, ids);
-            return {};
-        });
-    });
+    fillCollections(menu.addMenu(tr("Add to Collection")), ids);
     if (m_filter.startsWith(QLatin1String("collection:"))) {
         const int c = m_filter.mid(11).toInt();
         menu.addAction(tr("Remove from This Collection"), this, [this, c, ids] { removeFromCollection(c, ids); });
@@ -1982,6 +1954,93 @@ void LibraryView::showBookMenu(const QPoint& globalPos, const QModelIndex& index
         refresh();
     });
     menu.exec(globalPos);
+}
+
+void LibraryView::fillCollections(QMenu* menu, const QList<int>& ids, BookInfoDialog* details)
+{
+    if (m_library)
+        for (const core::Collection& c : m_library->collections())
+            menu->addAction(c.name, this, [this, c, ids, details] {
+                addToCollection(c.id, ids);
+                if (details) details->say(tr("Added to \"%1\".").arg(c.name));
+            });
+    if (!menu->isEmpty()) menu->addSeparator();
+    menu->addAction(tr("New Collection…"), this, [this, ids, details] {
+        if (!m_prompt) return;
+        if (details) details->reject();   // its name is asked for in the library
+        m_prompt(tr("New Collection"), tr("Collection name"), [this, ids](const QString& name) -> QString {
+            const int c = m_library ? m_library->createCollection(name) : 0;
+            if (!c) return name.trimmed().isEmpty() ? tr("Type a name for the collection.") : tr("There is already a collection called \"%1\".").arg(name.trimmed());
+            addToCollection(c, ids);
+            return {};
+        });
+    });
+}
+
+BookInfo LibraryView::infoOf(int id) const
+{
+    BookInfo out;
+    qint64 item = id < 0 ? -qint64(id) : 0;   // a folder's
+    if (const core::LibraryBook* b = bookById(id); b && id > 0) {
+        out.id = id;
+        out.title = b->title.isEmpty() ? QFileInfo(b->path).completeBaseName() : b->title;
+        out.author = b->author;
+        out.language = primaryLanguage(b->language);
+        out.progress = b->finished() ? tr("Finished")
+                       : b->progress > 0.0005 ? QLocale().toString(int(std::floor(b->progress * 100 + 1e-6))) + QStringLiteral("%")
+                                              : tr("Not Started");
+        out.added = QLocale().toString(b->added.toLocalTime().date(), QLocale::ShortFormat);
+        if (!onlyOnDrive(b->path) && QFileInfo::exists(b->path)) out.path = b->path;
+        if (b->hasCover) out.cover.loadFromData(m_library->cover(id));
+        item = m_folders->rowOf.key(id, 0);
+    }
+    if (!item || !m_catalog) return out;
+    const core::CatalogItem i = m_catalog->item(item);
+    if (!i.id || i.kind == core::CatalogItem::Audiobook) return out;
+    if (!out.id) {
+        out.id = id;
+        out.title = i.title;
+        out.author = i.author;
+        out.language = primaryLanguage(i.language);
+        if (QFileInfo::exists(i.path)) out.path = i.path;
+    }
+    if (i.number > 0) {
+        out.gutenberg = m_catalog->gutenberg()->book(i.number);
+        out.gutenberg.number = i.number;   // also when their list doesn't know it
+    }
+    return out;
+}
+
+BookInfoDialog* LibraryView::showDetails(int id)
+{
+    const BookInfo info = infoOf(id);
+    if (!info.id) return nullptr;
+    m_details->hide();
+    core::GutenbergFacts* facts = m_catalog && !m_folders->list.isEmpty() ? m_catalog->gutenberg() : nullptr;
+    auto* dialog = new BookInfoDialog(info, facts, m_theme, window());
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setCollections([this, dialog, id](QMenu* menu) { fillCollections(menu, {id}, dialog); });
+    connect(dialog, &BookInfoDialog::openRequested, this, &LibraryView::openBookById);
+    if (facts)
+        connect(facts, &core::GutenbergFacts::changed, dialog, [this, dialog, id] {
+            if (const BookInfo now = infoOf(id); now.id) dialog->setInfo(now);
+        });
+    dialog->open();
+    return dialog;
+}
+
+void LibraryView::placeDetailsButton(const QModelIndex& index)
+{
+    if (!index.isValid() || index.data(RoleAudio).toBool() || m_dragging) {
+        m_details->hide();
+        return;
+    }
+    // In the cover's lower corner, on the right.
+    const QRectF cover = static_cast<CoverDelegate*>(m_coverDelegate)->coverRect(m_grid->visualRect(index), false);
+    m_detailsFor = index.data(RoleId).toInt();
+    m_details->move(int(cover.right()) - m_details->width() - 6, int(cover.bottom()) - m_details->height() - 6);
+    m_details->show();
+    m_details->raise();
 }
 
 QDialog* LibraryView::editDetails(int id)
@@ -2278,7 +2337,9 @@ bool LibraryView::eventFilter(QObject* watched, QEvent* e)
         const bool onBook = m_grid->indexAt(at).isValid() && m_grid->visualRect(m_grid->indexAt(at)).contains(at);
         const Qt::CursorShape want = onBook ? Qt::PointingHandCursor : Qt::ArrowCursor;
         if (m_grid->viewport()->cursor().shape() != want) m_grid->viewport()->setCursor(want);
+        placeDetailsButton(onBook && !(QApplication::mouseButtons() & Qt::LeftButton) ? m_grid->indexAt(at) : QModelIndex());
     }
+    if (watched == m_grid->viewport() && (e->type() == QEvent::Leave || e->type() == QEvent::Resize)) m_details->hide();
     // Ctrl+wheel over the covers: bigger or smaller covers (10 % a step).
     if (watched == m_grid->viewport() && e->type() == QEvent::Wheel) {
         auto* w = static_cast<QWheelEvent*>(e);
@@ -2652,6 +2713,7 @@ void LibraryView::removeLocalFolder(const QString& dir)
                 m_scanning.remove(f.id);
                 m_catalog->removeFolder(f.id);
             }
+    if (m_catalog && m_catalog->folders().isEmpty()) m_catalog->gutenberg()->clear();   // what was known about their books
     refresh();
     emit localFoldersChanged();
 }
@@ -2728,6 +2790,7 @@ void LibraryView::showFolderItemMenu(const QPoint& globalPos, const QList<int>& 
     QMenu menu(this);
     menu.setProperty("testId", "folderBookMenu");
     menu.addAction(tr("Open"), this, [this, id] { openBookById(id); });
+    if (i.id && !audio && ids.size() == 1) menu.addAction(tr("Details"), this, [this, id] { showDetails(id); });
     if (i.id)
         menu.addAction(audio ? tr("Show Files in Folder") : tr("Show File in Folder"), this, [i] {
             const QFileInfo fi(i.path);
@@ -2753,19 +2816,7 @@ void LibraryView::showFolderItemMenu(const QPoint& globalPos, const QList<int>& 
                 refresh();
             });
     } else {
-        QMenu* add = menu.addMenu(tr("Add to Collection"));
-        if (m_library)
-            for (const core::Collection& c : m_library->collections()) add->addAction(c.name, this, [this, c, ids] { addToCollection(c.id, ids); });
-        if (!add->isEmpty()) add->addSeparator();
-        add->addAction(tr("New Collection…"), this, [this, ids] {
-            if (!m_prompt) return;
-            m_prompt(tr("New Collection"), tr("Collection name"), [this, ids](const QString& name) -> QString {
-                const int c = m_library ? m_library->createCollection(name) : 0;
-                if (!c) return name.trimmed().isEmpty() ? tr("Type a name for the collection.") : tr("There is already a collection called \"%1\".").arg(name.trimmed());
-                addToCollection(c, ids);
-                return {};
-            });
-        });
+        fillCollections(menu.addMenu(tr("Add to Collection")), ids);
         if (const int c = shownCollection()) menu.addAction(tr("Remove from This Collection"), this, [this, c, ids] { removeFromCollection(c, ids); });
         menu.addSeparator();
         menu.addAction(ids.size() == 1 ? tr("Sync This Book") : tr("Sync These Books"), this, [this, ids] { syncBooks(ids); });
