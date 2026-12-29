@@ -231,9 +231,9 @@ class MobileApp : public QObject {
     // practiceSentenceFront, practicePassages, practiceDirections.
     Q_PROPERTY(QVariantMap options READ options NOTIFY optionsChanged)
     // Speak (Practice > Speak: src/app/SpeakSession.h, the desktop's): {mode ("repeat" or "talk"), state ("ready",
-    // "recording" or "asking"), button (what the microphone does now), problem, missing (a key; empty: usable), word,
+    // "recording" or "asking"; of the live conversation "connecting", "listening" or "speaking"), talking, button (what the microphone does now), problem, missing (a key; empty: usable), word,
     // own (one of the app's own sentences), sentence (rich text, the unclear words marked), translation, checked, title,
-    // clear, notes, canHearMe, playing, turns [{mine, text, note, translation}]}. The level of the voice on its own: it
+    // clear, notes, canHearMe, playing, turns [{mine, text, note, translation, meaning}]}. The level of the voice on its own: it
     // changes many times a second.
     // The audiobooks: their list and the one that plays (PhoneAudiobooks.h).
     Q_PROPERTY(PhoneAudiobooks* audio READ audio CONSTANT)
@@ -292,6 +292,7 @@ public:
     Q_INVOKABLE void hearSpeakSentence();
     Q_INVOKABLE void hearMySpeaking();     // the recording played; again: stops
     Q_INVOKABLE void hearSpeakTurn(int index);
+    Q_INVOKABLE void toggleSpeakMeaning(int index);
     Q_INVOKABLE void startSpeakOver();
     class SpeakSession* speakSession() const { return m_speak; }   // tests
     PhoneAudiobooks* audio() const { return m_audio; }

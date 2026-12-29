@@ -162,11 +162,6 @@ QList<SpeakSentence> starterSentences(const QString& language, const QString& re
     return out;
 }
 
-QString conversationOpening(const QString& language)
-{
-    return language == QLatin1String("en") ? QStringLiteral("Hi! What are you reading now?") : QString::fromUtf8("¡Hola! ¿Qué estás leyendo ahora?");
-}
-
 int SpokenCheck::clearWords() const
 {
     return int(std::count_if(words.begin(), words.end(), [](const SpokenWord& w) { return w.clear; }));
@@ -464,24 +459,30 @@ void SpeakCoach::addTips(SpokenCheck& check, const QJsonObject& answer)
     }
 }
 
-QString SpeakCoach::talkSystemPrompt(const SpeakTopic& topic, const QString& to)
+QString SpeakCoach::talkSystemPrompt(const SpeakTopic& topic, const QList<SpokenTurn>& before, const QString& to)
 {
     const QString spoken = languages::englishName(topic.language), mine = languages::englishName(to);
-    QString p = QStringLiteral("You are a good friend of the learner's, a native speaker of %1, and the two of you are talking out loud. The learner's own language "
-                               "is %2; they talk with you to get better at %1. Talk the way friends do: react to what they just said, have opinions and small "
+    QString p = QStringLiteral("You are a good friend of the learner's, a native speaker of %1, and the two of you are talking out loud, as on the phone. The "
+                               "learner's own language is %2; they talk with you to get better at %1, so speak %1, clearly and a little slower than with "
+                               "other friends. Talk the way friends do: react to what they just said, have opinions and small "
                                "stories of your own, joke, remember what was said before, go where they want to go, and answer whatever they ask, about "
                                "anything. One to three sentences. A question only when you are curious, never one that could follow any answer. "
                                "Follow their level: simple words while they struggle, richer ones as they manage. "
-                               "The recording can be noisy or cut off, and their accent strong: work out what they most likely mean from what you two are talking "
+                               "The line can be noisy or cut off, and their accent strong: work out what they most likely mean from what you two are talking "
                                "about, and go on. Only when you really can't tell, say what you did understand and ask about the rest. "
-                               "Asked something in %2, or stuck for a word, they get the %1 for it in your answer.").arg(spoken, mine);
+                               "Asked something in %2, or stuck for a word, they get the %1 for it in your answer. "
+                               "When a word was hard to understand because of how they said it, call show_tip for it, once, and talk on without a word about "
+                               "it: they read it while you talk. A foreign accent needs no tip.").arg(spoken, mine);
     if (!topic.bookTitle.isEmpty()) {
         p += QStringLiteral(" The learner is reading «%1»%2.").arg(topic.bookTitle, topic.bookAuthor.isEmpty() ? QString() : QStringLiteral(" by ") + topic.bookAuthor);
         p += QStringLiteral(" Never tell how its story goes on.");
     }
     if (!topic.words.isEmpty())
         p += QStringLiteral(" Words the learner saved lately, to use when one fits: %1.").arg(topic.words.join(QStringLiteral(", ")));
-    p += QStringLiteral(" Your words are read aloud by a computer voice: no emoji, no lists, no formatting. Answer only with the requested JSON object.");
+    if (!before.isEmpty()) {
+        p += QStringLiteral("\n\nWhat you two said so far:");
+        for (const SpokenTurn& t : before.mid(qMax(0, int(before.size()) - kTurnsKept))) p += (t.mine ? QStringLiteral("\nLearner: ") : QStringLiteral("\nYou: ")) + t.text;
+    }
     return p;
 }
 
@@ -527,47 +528,21 @@ void SpeakCoach::check(const QString& sentence, const QString& language, const Q
     ask(listen);
 }
 
-void SpeakCoach::answer(const SpeakTopic& topic, const QList<SpokenTurn>& before, const QByteArray& pcm, Answered done)
+void SpeakCoach::translate(const QString& said, const QString& language, std::function<void(const QString&, const QString&)> done)
 {
-    const QString to = languages::readerLanguage();
-    const QString spoken = languages::englishName(topic.language), mine = languages::englishName(to);
-    QJsonArray contents;
-    // The conversation so far, in words (only the last recording is sent). Gemini's side comes after a question, so the
-    // opening is asked for first.
-    contents.append(message("user", {textPart(QStringLiteral("Start the conversation."))}));
-    for (const SpokenTurn& t : before.mid(qMax(0, int(before.size()) - kTurnsKept)))
-        contents.append(message(t.mine ? "user" : "model", {textPart(t.text)}));
-    QString p = QStringLiteral("The learner's answer is in this recording. Fill in this JSON:\n"
-                               "- speech: false when nobody speaks in it (silence, noise), otherwise true.\n"
-                               "- heard: what the learner said, in the words they meant. Where a sound isn't clear, take the words that fit what you two are "
-                               "talking about; keep their own mistakes of grammar, and words of %2 they mixed in.\n").arg(spoken, mine);
-    p += QStringLiteral("- note: the one thing most worth fixing in how it was said (a sound, a stress; or a mistake of grammar when the "
-                        "pronunciation was clear), as one short sentence in %1 that starts with the %2 word it is about and a colon; \"\" when "
-                        "everything was clear and right. A foreign accent is fine.\n").arg(mine, spoken);
-    p += QStringLiteral("- reply: what you say next, in %1.\n"
-                        "- reply_translation: your reply in %2.\n").arg(spoken, mine);
-    contents.append(message("user", {soundPart(louder(pcm)), textPart(p)}));
-    const QJsonObject schema = object({{QStringLiteral("speech"), type("boolean")}, {QStringLiteral("heard"), type("string")},
-                                       {QStringLiteral("note"), type("string")}, {QStringLiteral("reply"), type("string")},
-                                       {QStringLiteral("reply_translation"), type("string")}});
-    const QJsonObject body{{QStringLiteral("systemInstruction"), QJsonObject{{QStringLiteral("parts"), QJsonArray{textPart(talkSystemPrompt(topic, to))}}}},
-                           {QStringLiteral("contents"), contents}};
+    const QString to = languages::englishName(languages::readerLanguage());
     Question q;
-    q.model = QString::fromLatin1(kTalkModel);
-    q.other = QString::fromLatin1(kTalkOther);
-    q.thinking = QStringLiteral("low");
-    q.hedgeMs = kHedgeTalkMs;
-    q.maxTokens = 2048;   // its thinking counts too
-    q.body = body;
-    q.schema = schema;
+    q.model = checkModel();
+    q.other = q.model.contains(QLatin1String("lite")) ? QStringLiteral("gemini-3.5-flash") : QStringLiteral("gemini-3.5-flash-lite");
+    q.quiet = true;
+    q.body = {{QStringLiteral("systemInstruction"), QJsonObject{{QStringLiteral("parts"), QJsonArray{textPart(QStringLiteral("You translate what was said in a "
+                  "conversation, as it would be said in the other language. Answer only with the requested JSON object."))}}}},
+              {QStringLiteral("contents"), QJsonArray{message("user", {textPart(QStringLiteral("From %1 into %2. Fill in this JSON:\n- translation: the text in %2.\n\n%3")
+                                                                                       .arg(languages::englishName(language), to, said))})}}};
+    q.schema = object({{QStringLiteral("translation"), type("string")}});
     q.done = [done](const QJsonObject& answer, const QString& problem) {
-        if (!problem.isEmpty()) return done({}, {}, problem);
-        SpokenTurn mine{true, text(answer, "heard"), text(answer, "note"), {}};
-        SpokenTurn reply{false, text(answer, "reply"), {}, text(answer, "reply_translation")};
-        if (!answer.value(QLatin1String("speech")).toBool(true) || mine.text.isEmpty())
-            return done({}, {}, tr("Nothing was heard. Try again a little closer to the microphone."));
-        if (reply.text.isEmpty()) return done({}, {}, tr("Gemini gave no usable answer. Try again."));
-        done(mine, reply, {});
+        const QString t = text(answer, "translation");
+        done(t, !problem.isEmpty() ? problem : t.isEmpty() ? tr("Gemini gave no usable answer. Try again.") : QString());
     };
     ask(q);
 }
@@ -609,10 +584,10 @@ void SpeakCoach::send(const std::shared_ptr<Question>& q, const QString& model)
     req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
     req.setRawHeader("x-goog-api-key", m_key.toUtf8());
     req.setTransferTimeout(kTimeoutMs);
-    QJsonObject gen{{QStringLiteral("responseMimeType"), QStringLiteral("application/json")}, {QStringLiteral("maxOutputTokens"), q->maxTokens}};
+    QJsonObject gen{{QStringLiteral("responseMimeType"), QStringLiteral("application/json")}, {QStringLiteral("maxOutputTokens"), 1024}};
     if (!q->simple) {
         gen[QLatin1String("responseJsonSchema")] = q->schema;
-        gen[QLatin1String("thinkingConfig")] = QJsonObject{{QStringLiteral("thinkingLevel"), q->thinking}};
+        gen[QLatin1String("thinkingConfig")] = QJsonObject{{QStringLiteral("thinkingLevel"), QStringLiteral("minimal")}};
     }
     QJsonObject whole = q->body;
     whole[QLatin1String("generationConfig")] = gen;
@@ -624,7 +599,7 @@ void SpeakCoach::send(const std::shared_ptr<Question>& q, const QString& model)
     ++q->running;
     m_replies << reply;
     const QString next = model == q->model ? q->other : q->model;
-    QTimer::singleShot(s_hedgeMs > 0 ? s_hedgeMs : q->hedgeMs, reply, [this, q, reply, next] {
+    QTimer::singleShot(s_hedgeMs > 0 ? s_hedgeMs : kHedgeMs, reply, [this, q, reply, next] {
         if (q->number == m_question && reply->isRunning() && q->running == 1 && q->tries < kMaxTries) send(q, next);
     });
     connect(reply, &QNetworkReply::finished, this, [this, q, reply, model, next] {

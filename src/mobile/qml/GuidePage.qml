@@ -52,7 +52,7 @@ Page {
             qsTr("Show %1 Alongside (the menu's bottom bar) is a work in progress for now: the button says so. It will show each paragraph of the page in your language, under the page or beside it on a tablet.").arg(guide.app.alongsideText.title || "") ] },
         { title: qsTr("Practice"), lines: [
             qsTr("Every word you translate or highlight joins the Word List. Practice shows them as flashcards, with the same schedule as the desktop. In the library, the Practice button opens Flashcards, the Word List or Translate; while reading, the menu's Practice opens them under the book."),
-            qsTr("Speak, in Practice: say a sentence from your Word List and see which words weren't clear and how to say them, or have a conversation about what you are reading. Tap the microphone, talk, and tap it again. Gemini listens (it needs your Gemini key)."),
+            qsTr("Speak, in Practice: say a sentence from your Word List and see which words weren't clear and how to say them, or have a live conversation about what you are reading: tap the microphone and talk as on the phone. Gemini listens (it needs your Gemini key)."),
             qsTr("On a card: tap it to turn it over and back; tap left of it for the card before, right of it for the next, or swipe it. The ⋮ beside the star: Practice Menu, Restart, End Session."),
             qsTr("Under the book, drag the bar at the top of the cards for more cards or more page; drag or flick it all the way up for the whole screen. While Practice, the Word List or Translate is open there, a swipe doesn't turn the book's page."),
             qsTr("The lock in the practice panel's header keeps the page from turning; tap it to let the page turn, and again to lock it."),

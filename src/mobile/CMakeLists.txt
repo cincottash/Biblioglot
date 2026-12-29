@@ -23,6 +23,7 @@ qt_add_executable(freereader_mobile
     ../app/ThemeData.cpp
     ../app/InterfaceLanguage.cpp
     ../app/SpeakSession.cpp
+    ../app/TalkSound.cpp
     ../app/VoiceRecorder.cpp
 )
 set_target_properties(freereader_mobile PROPERTIES OUTPUT_NAME FreeReaderMobile)
@@ -111,7 +112,8 @@ qt_add_qml_module(biblioglot_style
 )
 target_link_libraries(biblioglot_style PRIVATE Qt6::Quick Qt6::QuickControls2)
 target_link_libraries(freereader_mobile PRIVATE biblioglot_styleplugin)
-# Speak: the microphone, and the recording played back (../app/VoiceRecorder.cpp). Sound in and out is in the module
+# Speak: the microphone, and the recording played back (../app/VoiceRecorder.cpp; on a computer the live conversation's
+# sound too: ../app/TalkSound.cpp). Sound in and out is in the module
 # itself; it needs none of the media plugins left out below.
 find_package(Qt6 QUIET COMPONENTS Multimedia)
 if(TARGET Qt6::Multimedia)

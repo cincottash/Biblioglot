@@ -1,7 +1,7 @@
 // Speak (Practice > Speak; the owner's request, 2026-12-28: "Add an Ai i can talk to in order to practice my
 // pronunciation", both ways chosen from the previews): Repeat After Me, a sentence from the Word List said aloud with the
-// unclear words marked and what to change, and Conversation, talking about what is being read. The microphone button
-// starts and ends each recording. The same as the desktop's (src/app/SpeakSession.h).
+// unclear words marked and what to change, and Conversation, talking live about what is being read. The microphone button
+// starts and ends each recording, and the conversation. The same as the desktop's (src/app/SpeakSession.h).
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -16,12 +16,26 @@ Page {
     readonly property var p: app ? app.speakPractice : ({})
     readonly property bool talk: p.mode === "talk"
     readonly property bool recording: p.state === "recording"
+    readonly property bool talking: p.talking === true
+    readonly property string whereItGoes: talk ? qsTr("While you talk, what the microphone hears goes to Google's Gemini. Biblioglot doesn't keep it.")
+                                               : qsTr("Your recordings go to Google's Gemini to be checked. Biblioglot doesn't keep them.")
     readonly property bool wide: width > height   // sideways: the microphone beside the words, not under them
     // Without a key the microphone does nothing: on a small phone with large text it leaves its room to the sentence.
     readonly property bool noRoomForMic: (p.missing || "").length > 0 && height < (wide ? 380 : 600) * theme.fontScale
-    property var meanings: ({})                   // the other side's words whose meaning is shown, by their number
+    // The conversation grows word by word while the two talk: only the turn that changed is drawn again.
+    readonly property var said: p.turns || []
+    onSaidChanged: takeTurns()
+    ListModel { id: turns }
+    function takeTurns() {
+        if (turns.count > said.length) turns.remove(said.length, turns.count - said.length)
+        for (let i = 0; i < said.length; ++i) {
+            const now = i < turns.count ? turns.get(i) : null, next = said[i]
+            if (!now) turns.append(next)
+            else if (["mine", "text", "note", "translation", "meaning"].some(k => now[k] !== next[k])) turns.set(i, next)
+        }
+    }
 
-    Component.onCompleted: app.openSpeak()
+    Component.onCompleted: { app.openSpeak(); takeTurns() }
     Component.onDestruction: if (app) app.leaveSpeak()
 
     background: Rectangle { color: page.theme.bg }
@@ -128,11 +142,14 @@ Page {
             clip: true
             boundsBehavior: Flickable.StopAtBounds
             contentHeight: words.height + 32
-            // The newest words of the conversation in view.
-            readonly property int turnCount: page.talk ? (page.p.turns || []).length : 0
-            onTurnCountChanged: Qt.callLater(toEnd)
-            onHeightChanged: if (page.talk) Qt.callLater(toEnd)
-            function toEnd() { if (page.talk) contentY = Math.max(0, contentHeight - height) }
+            // The newest words of the conversation in view, unless earlier ones are being read.
+            property bool newest: true
+            readonly property bool talk: page.talk
+            onTalkChanged: { newest = true; Qt.callLater(toEnd) }
+            onMovementEnded: newest = contentY > contentHeight - height - 48
+            onContentHeightChanged: Qt.callLater(toEnd)
+            onHeightChanged: Qt.callLater(toEnd)
+            function toEnd() { if (talk && newest) contentY = Math.max(0, contentHeight - height) }
 
             Column {
                 id: words
@@ -225,14 +242,44 @@ Page {
                 }
 
                 // ---- Conversation: mine on the right, the other side's on the left (a tap shows what it means).
+                Box {
+                    objectName: "speakTalkIntro"
+                    visible: page.talk && turns.count === 0
+                    Label {
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        text: qsTr("A Live Conversation")
+                        font.pixelSize: page.theme.px(18)
+                        font.weight: Font.DemiBold
+                        color: page.theme.fg
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        text: qsTr("Talk with Gemini as on the phone: it answers at once, and you can break in at any time. What you both say is written here.")
+                        font.pixelSize: page.theme.body
+                        lineHeight: 1.2
+                        color: page.theme.fg
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        text: qsTr("With a paid Gemini key, a minute costs a few cents.")
+                        font.pixelSize: page.theme.small
+                        color: page.theme.muted
+                    }
+                }
                 Repeater {
-                    model: page.talk ? (page.p.turns || []) : []
+                    model: turns
                     delegate: Item {
                         id: turn
-                        required property var modelData
                         required property int index
-                        readonly property bool mine: modelData.mine === true
-                        readonly property bool meaning: !mine && page.meanings[index] === modelData.text
+                        required property bool mine
+                        required property string text
+                        required property string note
+                        required property string translation
+                        required property bool meaning
+                        visible: page.talk
                         width: words.width
                         height: bubble.height
                         Rectangle {
@@ -241,18 +288,14 @@ Page {
                             readonly property real most: turn.width * 0.82
                             anchors.right: turn.mine ? parent.right : undefined
                             anchors.left: turn.mine ? undefined : parent.left
-                            width: Math.min(most, Math.max(said.implicitWidth, note.visible ? note.implicitWidth : 0) + 28 + (turn.mine ? 0 : hear.width))
+                            width: Math.min(most, Math.max(spoken.implicitWidth, under.visible ? under.implicitWidth : 0) + 28 + (turn.mine ? 0 : hear.width))
                             height: inBubble.height + 24
                             radius: 14
                             color: turn.mine ? Qt.tint(page.theme.pop, Qt.rgba(page.theme.accent.r, page.theme.accent.g, page.theme.accent.b, 0.2)) : page.theme.pop
                             border.color: page.theme.line
                             TapHandler {
-                                enabled: !turn.mine && (turn.modelData.translation || "").length > 0
-                                onTapped: {
-                                    const m = Object.assign({}, page.meanings)
-                                    m[turn.index] = turn.meaning ? "" : turn.modelData.text
-                                    page.meanings = m
-                                }
+                                enabled: !turn.mine
+                                onTapped: page.app.toggleSpeakMeaning(turn.index)
                             }
                             Column {
                                 id: inBubble
@@ -261,23 +304,23 @@ Page {
                                 width: parent.width - 28 - (turn.mine ? 0 : hear.width - 10)
                                 spacing: 8
                                 Label {
-                                    id: said
+                                    id: spoken
                                     objectName: "speakBubbleText"
                                     width: parent.width
                                     wrapMode: Text.Wrap
-                                    text: turn.modelData.text
+                                    text: turn.text
                                     textFormat: Text.PlainText
                                     font.pixelSize: page.theme.px(16)
                                     color: page.theme.fg
                                 }
-                                Rectangle { visible: note.visible; width: parent.width; height: 1; color: page.theme.line }
+                                Rectangle { visible: under.visible; width: parent.width; height: 1; color: page.theme.line }
                                 Label {
-                                    id: note
+                                    id: under
                                     objectName: "speakBubbleNote"
-                                    visible: turn.mine || turn.meaning
+                                    visible: turn.mine ? turn.note.length > 0 : turn.meaning
                                     width: parent.width
                                     wrapMode: Text.Wrap
-                                    text: turn.mine ? turn.modelData.note : turn.modelData.translation
+                                    text: turn.mine ? turn.note : turn.translation || "…"
                                     textFormat: turn.mine ? Text.StyledText : Text.PlainText
                                     font.pixelSize: page.theme.px(13)
                                     color: turn.mine ? page.theme.fg : page.theme.muted
@@ -292,6 +335,7 @@ Page {
                                 iconName: "speaker"
                                 iconColor: page.theme.muted
                                 text: qsTr("Hear It")
+                                enabled: !page.talking   // the microphone would hear it
                                 onClicked: page.app.hearSpeakTurn(turn.index)
                             }
                         }
@@ -300,11 +344,11 @@ Page {
                 Button {
                     objectName: "speakStartOver"
                     anchors.horizontalCenter: parent.horizontalCenter
-                    visible: page.talk && (page.p.turns || []).length > 1 && !page.recording
+                    visible: page.talk && turns.count > 0 && !page.talking
                     flat: true
                     implicitHeight: 48
                     text: qsTr("Start Over")
-                    onClicked: { page.meanings = ({}); page.app.startSpeakOver() }
+                    onClicked: page.app.startSpeakOver()
                 }
                 // Sideways the microphone's side is too low for it.
                 Label {
@@ -312,7 +356,7 @@ Page {
                     width: parent.width
                     visible: page.wide
                     wrapMode: Text.Wrap
-                    text: qsTr("Your recordings go to Google's Gemini to be checked. Biblioglot doesn't keep them.")
+                    text: page.whereItGoes
                     font.pixelSize: page.theme.px(12)
                     color: page.theme.muted
                 }
@@ -372,10 +416,10 @@ Page {
                     Accessible.name: page.p.button || ""
                     onClicked: page.app.speakButton()
                     background: Item {
-                        // Around the button while it listens: as loud as the voice.
+                        // Around the button while it listens or talks: as loud as the voice.
                         Rectangle {
                             anchors.centerIn: parent
-                            visible: page.recording
+                            visible: page.recording || page.p.state === "listening" || page.p.state === "speaking"
                             width: 82 + 18 * Math.min(1, page.app.speakLevel)
                             height: width
                             radius: width / 2
@@ -400,7 +444,7 @@ Page {
                         }
                         Rectangle {
                             anchors.centerIn: parent
-                            visible: page.recording
+                            visible: page.recording || page.p.state === "listening" || page.p.state === "speaking"
                             width: 24
                             height: 24
                             radius: 5
@@ -408,7 +452,7 @@ Page {
                         }
                         BusyIndicator {
                             anchors.centerIn: parent
-                            visible: page.p.state === "asking"
+                            visible: page.p.state === "asking" || page.p.state === "connecting"
                             running: visible
                             width: 44
                             height: 44
@@ -432,7 +476,7 @@ Page {
                     Layout.fillWidth: true
                     horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.Wrap
-                    text: qsTr("Your recordings go to Google's Gemini to be checked. Biblioglot doesn't keep them.")
+                    text: page.whereItGoes
                     font.pixelSize: page.theme.px(12)
                     color: page.theme.muted
                 }
