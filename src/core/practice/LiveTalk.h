@@ -73,7 +73,7 @@ private:
     QTimer m_waiting;
     QByteArray m_sound;        // not sent yet
     QString m_handle;          // goes on with the same conversation on another connection
-    bool m_on = false, m_ready = false, m_begun = false;
+    bool m_on = false, m_reached = false, m_ready = false, m_begun = false;
     int m_tries = 0, m_tokens = 0;
     static inline int s_answerMs = 0;
 };

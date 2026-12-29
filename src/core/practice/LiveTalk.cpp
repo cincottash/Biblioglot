@@ -107,10 +107,15 @@ void LiveTalk::open()
     ++m_tries;
     m_socket = new QWebSocket(QString(), QWebSocketProtocol::VersionLatest, this);
     QWebSocket* s = m_socket;
-    connect(s, &QWebSocket::connected, this, [this] { send(setup(m_start, m_handle)); });
+    m_reached = false;
+    connect(s, &QWebSocket::connected, this, [this] {
+        m_reached = true;
+        send(setup(m_start, m_handle));
+    });
     connect(s, &QWebSocket::textMessageReceived, this, [this](const QString& m) { read(m.toUtf8()); });
     connect(s, &QWebSocket::binaryMessageReceived, this, &LiveTalk::read);
-    connect(s, &QWebSocket::disconnected, this, [this, s] { lost(int(s->closeCode()), s->closeReason().isEmpty() ? s->errorString() : s->closeReason()); });
+    // Without a server at the other end the code says "closed normally" all the same.
+    connect(s, &QWebSocket::disconnected, this, [this, s] { lost(m_reached ? int(s->closeCode()) : 0, s->closeReason().isEmpty() ? s->errorString() : s->closeReason()); });
     connect(s, &QWebSocket::errorOccurred, this, [this, s] {
         if (s->state() != QAbstractSocket::ConnectedState) lost(0, s->errorString());
     });
