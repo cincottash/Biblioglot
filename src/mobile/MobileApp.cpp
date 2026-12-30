@@ -24,6 +24,7 @@
 #include "core/services/GoogleAccount.h"
 #include "core/services/GoogleDrive.h"
 #include "core/services/SyncController.h"
+#include "core/services/WebAccess.h"
 #include "core/services/BookFiles.h"
 #include "core/services/WordLog.h"
 #include "core/practice/Answer.h"
@@ -541,6 +542,7 @@ MobileApp::MobileApp(const QString& dataFolder, QObject* parent) : QObject(paren
 
     // Sync with the user's own Google Drive (Settings > Sync): Google Play services signs in on the phone; a desktop
     // build of this app (the tests) signs in through the browser, as the desktop app does.
+    auto* google = new core::WebAccess(this);   // of its own: giving a sync up touches nothing else
 #ifdef Q_OS_ANDROID
     m_androidAccount = new AndroidSignIn(m_net, this);
     m_account = m_androidAccount;
@@ -552,7 +554,7 @@ MobileApp::MobileApp(const QString& dataFolder, QObject* parent) : QObject(paren
     const QString platform = QStringLiteral("android");
     QString name = AndroidSignIn::deviceName();
 #else
-    m_desktopAccount = new core::google::DesktopSignIn(m_net, this);
+    m_desktopAccount = new core::google::DesktopSignIn(google, this);
     m_account = m_desktopAccount;
     connect(m_desktopAccount, &core::google::DesktopSignIn::signInFinished, this, [this](bool ok, const QString& error) {
 #ifdef Q_OS_IOS
@@ -583,7 +585,7 @@ MobileApp::MobileApp(const QString& dataFolder, QObject* parent) : QObject(paren
         QDesktopServices::openUrl(url);
 #endif
     };
-    m_drive = new core::google::DriveAppFolder(m_net, m_account, this);
+    m_drive = new core::google::DriveAppFolder(google, m_account, this);
     m_sync = new core::SyncController(m_library.get(), m_drive, this);
     m_sync->engine().setDevice(name, platform);
     connect(m_account, &core::google::AccessTokens::signedInChanged, this, [this] { announce(&MobileApp::syncChanged); });

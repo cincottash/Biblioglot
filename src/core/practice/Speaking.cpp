@@ -1,5 +1,6 @@
 #include "Speaking.h"
 
+#include "core/services/WebAccess.h"
 #include "core/services/WordLog.h"
 #include "core/translate/AiProviders.h"
 #include "core/translate/LanguagePacks.h"
@@ -401,7 +402,7 @@ QByteArray louder(const QByteArray& pcm)
 
 // ---------------------------------------------------------------- the questions
 
-SpeakCoach::SpeakCoach(QObject* parent) : QObject(parent), m_net(new QNetworkAccessManager(this))
+SpeakCoach::SpeakCoach(QObject* parent) : QObject(parent), m_web(new WebAccess(this))
 {
     m_base = ai::localOverride("FREEREADER_GEMINI_URL");
     if (!m_base.isValid()) m_base = QUrl(QStringLiteral("https://generativelanguage.googleapis.com"));
@@ -576,7 +577,7 @@ void SpeakCoach::ask(Question question)
 void SpeakCoach::send(const std::shared_ptr<Question>& q, const QString& model)
 {
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
-    if (q->running == 0 && now - m_lastUsed > kIdleMs) m_net->clearConnectionCache();
+    if (q->running == 0 && now - m_lastUsed > kIdleMs) m_web->renew();
     m_lastUsed = now;
     QUrl url = m_base;
     url.setPath(QStringLiteral("/v1beta/models/%1:generateContent").arg(model));
@@ -592,9 +593,10 @@ void SpeakCoach::send(const std::shared_ptr<Question>& q, const QString& model)
     QJsonObject whole = q->body;
     whole[QLatin1String("generationConfig")] = gen;
     // Every time after the first on a connection of its own: the one before may hang on a dead one.
-    QNetworkAccessManager* net = q->tries ? new QNetworkAccessManager(this) : m_net;
+    const bool own = q->tries > 0;
+    QNetworkAccessManager* net = own ? new QNetworkAccessManager(this) : m_web->net();
     QNetworkReply* reply = net->post(req, QJsonDocument(whole).toJson(QJsonDocument::Compact));
-    if (net != m_net) connect(reply, &QObject::destroyed, net, &QObject::deleteLater);
+    if (own) connect(reply, &QObject::destroyed, net, [net] { WebAccess::leaveBehind(net); });
     ++q->tries;
     ++q->running;
     m_replies << reply;

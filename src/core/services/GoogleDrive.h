@@ -11,7 +11,6 @@
 
 #include <functional>
 
-class QNetworkAccessManager;
 class QNetworkReply;
 
 namespace core::google {
@@ -26,7 +25,7 @@ struct DriveFile {
 class DriveAppFolder : public QObject {
     Q_OBJECT
 public:
-    DriveAppFolder(QNetworkAccessManager* net, AccessTokens* tokens, QObject* parent = nullptr);
+    DriveAppFolder(WebAccess* web, AccessTokens* tokens, QObject* parent = nullptr);
     AccessTokens* tokens() const { return m_tokens; }
 
     void list(std::function<void(const QList<DriveFile>& files, const QString& error)> done);
@@ -55,8 +54,9 @@ public:
     // Every request here ends: one on which nothing moves for 2.5 minutes is aborted by a timer of its own, besides
     // Qt's transfer timeout (2 minutes), which didn't end a request caught when the line to Google went dead for some
     // minutes (the owner's report, 2026-12-20: a sync never finished, and nothing was uploaded for the rest of the
-    // session, the close included). dropConnections: every request of this folder still on its way is aborted and the
-    // connections kept open are forgotten, so the next request starts on a new one (SyncController's watchdog).
+    // session, the close included). dropConnections: every request still on its way is aborted, a renewal of the sign-in
+    // included, and the connections kept open are forgotten, so the next request starts on a new one (SyncController's
+    // watchdog). Neither of the two waits for the network (WebAccess).
     void dropConnections();
     // The connections kept open are forgotten (they may have died while the phone slept), unless one is in use.
     void forgetIdleConnections();
@@ -77,7 +77,7 @@ private:
     void listPage(const QString& pageToken, QList<DriveFile> soFar,
                   std::function<void(const QList<DriveFile>&, const QString&)> done);
 
-    QNetworkAccessManager* m_net;
+    QPointer<WebAccess> m_web;
     QPointer<AccessTokens> m_tokens;
     QPointer<QNetworkReply> m_transfer;   // the file transfer's request running now
     void watch(QNetworkReply* reply);     // its stall timer; remembered for dropConnections

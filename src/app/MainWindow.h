@@ -247,6 +247,7 @@ private:
     core::SyncController* m_sync = nullptr;
     core::BookFiles* m_bookFiles = nullptr;
     QTimer* m_syncTimer = nullptr;
+    bool m_syncFailing = false;   // said in the record of slow moments
     QTimer* m_placeSyncTimer = nullptr;   // pending while a place saved hasn't gone to the other devices
     QElapsedTimer m_awaySince;            // the app not in front since
     qint64 m_awayMs = kAwayMs;

@@ -1,5 +1,7 @@
 #include "AiProviders.h"
 
+#include "core/services/WebAccess.h"
+
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QLocale>
@@ -253,7 +255,7 @@ struct GeminiProvider::Tries {
 };
 
 GeminiProvider::GeminiProvider(QNetworkAccessManager* net, QObject* parent)
-    : TranslationProvider(parent), m_net(new QNetworkAccessManager(this))
+    : TranslationProvider(parent), m_web(new WebAccess(this))
 {
     Q_UNUSED(net);   // the app's shared manager: Gemini keeps connections of its own (kIdleMs)
     m_base = ai::localOverride("FREEREADER_GEMINI_URL");
@@ -306,7 +308,7 @@ void GeminiProvider::send(const TranslationRequest& request, Done done, std::sha
 {
     if (tries->over) return;   // answered meanwhile (a try that waited a moment)
     // A while since the last request: its connection may have been closed by Google meanwhile; a new one costs a moment.
-    if (m_busy == 0 && QDateTime::currentMSecsSinceEpoch() - m_lastUsed > kIdleMs) m_net->clearConnectionCache();
+    if (m_busy == 0 && QDateTime::currentMSecsSinceEpoch() - m_lastUsed > kIdleMs) m_web->renew();
     m_lastUsed = QDateTime::currentMSecsSinceEpoch();
     const bool paragraphs = request.kind == TranslationRequest::Kind::Paragraphs;
     QUrl url = m_base;
@@ -333,10 +335,10 @@ void GeminiProvider::send(const TranslationRequest& request, Done done, std::sha
     ++m_busy;
     // Every try after the first on a connection of its own: one that died under the first (sent on, nothing back)
     // holds only that try, and a try asked alongside isn't stuck behind it.
-    QNetworkAccessManager* net = m_net;
-    if (tries->count > 1) net = new QNetworkAccessManager(this);
+    const bool own = tries->count > 1;
+    QNetworkAccessManager* net = own ? new QNetworkAccessManager(this) : m_web->net();
     QNetworkReply* reply = net->post(req, payload);
-    if (net != m_net) connect(reply, &QObject::destroyed, net, &QObject::deleteLater);
+    if (own) connect(reply, &QObject::destroyed, net, [net] { WebAccess::leaveBehind(net); });
     tries->running << model;
     tries->replies << reply;
     // What happened on the way, for the problems file when it fails: how much of the question went out, whether an
@@ -407,7 +409,7 @@ void GeminiProvider::send(const TranslationRequest& request, Done done, std::sha
                 if (tries->running.contains(next)) next = model;
                 // A new connection: the one used may have been closed (never while another question is on its way:
                 // that would end it).
-                if (freshConnection && m_busy == 0) m_net->clearConnectionCache();
+                if (freshConnection && m_busy == 0) m_web->renew();
                 ++tries->count;
                 ++tries->pending;
                 QTimer::singleShot(next == model ? 500 : 0, this, [this, request, done, tries, next] {

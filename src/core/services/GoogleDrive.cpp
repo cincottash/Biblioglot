@@ -1,5 +1,7 @@
 #include "GoogleDrive.h"
 
+#include "WebAccess.h"
+
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -44,8 +46,8 @@ DriveFile driveFileFrom(const QJsonObject& o)
     return f;
 }
 
-DriveAppFolder::DriveAppFolder(QNetworkAccessManager* net, AccessTokens* tokens, QObject* parent)
-    : QObject(parent), m_net(net), m_tokens(tokens)
+DriveAppFolder::DriveAppFolder(WebAccess* web, AccessTokens* tokens, QObject* parent)
+    : QObject(parent), m_web(web), m_tokens(tokens)
 {
 }
 
@@ -67,11 +69,11 @@ void DriveAppFolder::sendFull(const QByteArray& verb, const QUrl& url, const QBy
             done(0, {}, error.isEmpty() ? tr("Stopped.") : error, {});
             return;
         }
-        QNetworkRequest req(url);
+        QNetworkRequest req = googleRequest(url);
         req.setRawHeader("Authorization", "Bearer " + token.toUtf8());
         for (const auto& [name, value] : headers) req.setRawHeader(name, value);
         req.setTransferTimeout(120000);   // nothing moving for 2 minutes
-        QNetworkReply* reply = self->m_net->sendCustomRequest(req, verb, body);
+        QNetworkReply* reply = self->m_web->net()->sendCustomRequest(req, verb, body);
         self->watch(reply);
         self->m_transfer = reply;
         QObject::connect(reply, &QNetworkReply::finished, self, [self, reply, verb, url, body, headers, done, retried] {
@@ -208,10 +210,10 @@ void DriveAppFolder::downloadFile(const QString& id, const QString& toPath, Prog
                 done(tr("The book couldn't be saved in %1.").arg(QDir::toNativeSeparators(QFileInfo(toPath).absolutePath())));
                 return;
             }
-            QNetworkRequest req(url);
+            QNetworkRequest req = googleRequest(url);
             req.setRawHeader("Authorization", "Bearer " + token.toUtf8());
             req.setTransferTimeout(120000);
-            QNetworkReply* reply = self->m_net->get(req);
+            QNetworkReply* reply = self->m_web->net()->get(req);
             self->watch(reply);
             self->m_transfer = reply;
             auto writeFailed = std::make_shared<bool>(false);
@@ -291,17 +293,15 @@ void DriveAppFolder::watch(QNetworkReply* reply)
 
 void DriveAppFolder::dropConnections()
 {
-    const QList<QPointer<QNetworkReply>> replies = std::exchange(m_replies, {});
-    for (const QPointer<QNetworkReply>& r : replies)
-        if (r && !r->isFinished()) r->abort();
-    if (m_net) m_net->clearConnectionCache();
+    m_replies.clear();
+    if (m_web) m_web->renew();
 }
 
 void DriveAppFolder::forgetIdleConnections()
 {
     for (const QPointer<QNetworkReply>& r : m_replies)
         if (r && !r->isFinished()) return;   // a book on its way: left alone
-    if (m_net) m_net->clearConnectionCache();
+    if (m_web) m_web->renew();
 }
 
 void DriveAppFolder::cancelTransfer()
@@ -324,11 +324,11 @@ void DriveAppFolder::send(const QByteArray& verb, const QUrl& url, const QByteAr
             done(0, {}, error);
             return;
         }
-        QNetworkRequest req(url);
+        QNetworkRequest req = googleRequest(url);
         req.setRawHeader("Authorization", "Bearer " + token.toUtf8());
         if (!contentType.isEmpty()) req.setRawHeader("Content-Type", contentType);
         req.setTransferTimeout(120000);
-        QNetworkReply* reply = self->m_net->sendCustomRequest(req, verb, body);
+        QNetworkReply* reply = self->m_web->net()->sendCustomRequest(req, verb, body);
         self->watch(reply);
         QObject::connect(reply, &QNetworkReply::finished, self, [self, reply, verb, url, body, contentType, done, retried] {
             reply->deleteLater();

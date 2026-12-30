@@ -36,6 +36,7 @@
 #include "core/services/GoogleDrive.h"
 #include "core/services/Secrets.h"
 #include "core/services/SyncController.h"
+#include "core/services/WebAccess.h"
 #include "core/services/BookFiles.h"
 #include "core/services/WordLog.h"
 #include "SyncPanel.h"
@@ -428,8 +429,9 @@ MainWindow::MainWindow(Settings& settings, core::Library* library, bool interact
     m_reader->setSettingsNotKept(appdata::isTemporary());
 
     // Sync with the user's own Google Drive (Settings > Sync).
-    m_googleAccount = new core::google::DesktopSignIn(m_net, this);
-    m_drive = new core::google::DriveAppFolder(m_net, m_googleAccount, this);
+    auto* google = new core::WebAccess(this);   // of its own: giving a sync up touches nothing else
+    m_googleAccount = new core::google::DesktopSignIn(google, this);
+    m_drive = new core::google::DriveAppFolder(google, m_googleAccount, this);
     m_sync = new core::SyncController(m_library, m_drive, this);
     m_sync->setRetries(core::SyncController::usualRetries());
 #ifdef Q_OS_WIN
@@ -1827,6 +1829,11 @@ void MainWindow::askAboutHeldDeletions()
 
 void MainWindow::onSynced(const core::sync::MergeResult& r)
 {
+    // The record of slow moments also says when syncing stopped working and when it worked again, once each.
+    if (r.ok == m_syncFailing) {
+        m_syncFailing = !r.ok;
+        slow::note(r.ok ? QStringLiteral("syncing works again") : QStringLiteral("a sync didn't finish"));
+    }
     askAboutHeldDeletions();
     if (!r.changed() && !r.settingsChanged) return;
     // Another device's words read another way than here ("los tobillos", "tobillo"): one word.
