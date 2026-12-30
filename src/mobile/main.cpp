@@ -15,6 +15,7 @@
 
 #include "app/Appearance.h"
 #include "core/format/FormatPlugin.h"
+#include "core/services/Checksums.h"
 #include "core/services/Library.h"
 #include "core/services/Secrets.h"
 
@@ -131,6 +132,7 @@ Q_IMPORT_QML_PLUGIN(BiblioglotStylePlugin)
 
 int main(int argc, char** argv)
 {
+    core::keepChecksumsQuick();
     // The screenshot mode is drawn in software, off-screen.
     bool screenshot = false;
     for (int i = 1; i < argc; ++i)

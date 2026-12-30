@@ -151,6 +151,7 @@ add_library(freereader_core STATIC
     src/core/services/KindleImport.cpp
     src/core/services/KindleApply.cpp
     src/core/services/Sync.cpp
+    src/core/services/Checksums.cpp
     src/core/services/WebAccess.cpp
     src/core/services/GoogleAccount.cpp
     src/core/services/GoogleDrive.cpp

@@ -112,12 +112,6 @@ void setClientForTests(const QString& id, const QString& secret)
     g_testSecret = secret;
 }
 
-QNetworkRequest googleRequest(const QUrl& url)
-{
-    QNetworkRequest req(url);
-    req.setAttribute(QNetworkRequest::Http2AllowedAttribute, false);
-    return req;
-}
 
 DesktopSignIn::DesktopSignIn(WebAccess* web, QObject* parent) : AccessTokens(parent), m_web(web)
 {
@@ -224,7 +218,7 @@ void DesktopSignIn::answerBrowser(QTcpSocket* socket, const QByteArray& request)
 
 void DesktopSignIn::exchange(const QString& code)
 {
-    QNetworkRequest req = googleRequest(Endpoints::current().token);
+    QNetworkRequest req(Endpoints::current().token);
     req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/x-www-form-urlencoded"));
     QUrlQuery form;
     form.addQueryItem(QStringLiteral("code"), code);
@@ -284,7 +278,7 @@ void DesktopSignIn::refresh()
 {
     if (m_refreshing) return;
     m_refreshing = true;
-    QNetworkRequest req = googleRequest(Endpoints::current().token);
+    QNetworkRequest req(Endpoints::current().token);
     req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/x-www-form-urlencoded"));
     QUrlQuery form;
     form.addQueryItem(QStringLiteral("client_id"), clientId());
@@ -324,7 +318,7 @@ void DesktopSignIn::signOut()
     cancelSignIn();
     if (!m_refresh.isEmpty()) {
         // Revoked at Google too (fire and forget: signed out here either way).
-        QNetworkRequest req = googleRequest(Endpoints::current().revoke);
+        QNetworkRequest req(Endpoints::current().revoke);
         req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/x-www-form-urlencoded"));
         QNetworkReply* reply = m_web->net()->post(req, QByteArray("token=") + QUrl::toPercentEncoding(m_refresh));
         connect(reply, &QNetworkReply::finished, reply, &QObject::deleteLater);

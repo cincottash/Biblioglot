@@ -69,7 +69,7 @@ void DriveAppFolder::sendFull(const QByteArray& verb, const QUrl& url, const QBy
             done(0, {}, error.isEmpty() ? tr("Stopped.") : error, {});
             return;
         }
-        QNetworkRequest req = googleRequest(url);
+        QNetworkRequest req(url);
         req.setRawHeader("Authorization", "Bearer " + token.toUtf8());
         for (const auto& [name, value] : headers) req.setRawHeader(name, value);
         req.setTransferTimeout(120000);   // nothing moving for 2 minutes
@@ -210,7 +210,7 @@ void DriveAppFolder::downloadFile(const QString& id, const QString& toPath, Prog
                 done(tr("The book couldn't be saved in %1.").arg(QDir::toNativeSeparators(QFileInfo(toPath).absolutePath())));
                 return;
             }
-            QNetworkRequest req = googleRequest(url);
+            QNetworkRequest req(url);
             req.setRawHeader("Authorization", "Bearer " + token.toUtf8());
             req.setTransferTimeout(120000);
             QNetworkReply* reply = self->m_web->net()->get(req);
@@ -324,7 +324,7 @@ void DriveAppFolder::send(const QByteArray& verb, const QUrl& url, const QByteAr
             done(0, {}, error);
             return;
         }
-        QNetworkRequest req = googleRequest(url);
+        QNetworkRequest req(url);
         req.setRawHeader("Authorization", "Bearer " + token.toUtf8());
         if (!contentType.isEmpty()) req.setRawHeader("Content-Type", contentType);
         req.setTransferTimeout(120000);

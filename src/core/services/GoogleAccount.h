@@ -16,7 +16,6 @@
 
 #include <functional>
 
-class QNetworkRequest;
 class QTcpServer;
 class QTcpSocket;
 
@@ -35,10 +34,6 @@ struct Endpoints {
     static Endpoints current();
 };
 
-// A request to Google's sign-in or Drive: over HTTP/1.1, one connection per request at a time (a sync asks one thing
-// after the other, so HTTP/2 gains nothing here). Qt's network thread hung again and again on HTTP/2 connections to
-// Google that had been left alone between two syncs (Qt 6.12, the owner's computer, 2026-12-29).
-QNetworkRequest googleRequest(const QUrl& url);
 
 // The app's sign-in client (Google Cloud: Biblioglot's Desktop client), built in from the release workflow's secrets;
 // empty in a build made without them (Sync then says so). Tests set their own.
