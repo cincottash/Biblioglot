@@ -3,11 +3,8 @@
 #include "LibraryRows.h"
 #include "ListFetchRow.h"
 
-#include "core/format/FormatPlugin.h"
 #include "core/services/FileCovers.h"
 
-#include <QFileInfo>
-#include <QFutureWatcher>
 #include <QGridLayout>
 #include <QGuiApplication>
 #include <QHBoxLayout>
@@ -25,7 +22,6 @@
 #include <QTextDocument>
 #include <QTimer>
 #include <QVBoxLayout>
-#include <QtConcurrent>
 
 using core::GutenbergFacts;
 
@@ -109,13 +105,6 @@ constexpr const char* kTopics[] = {
     QT_TRANSLATE_NOOP("BookInfoDialog", "Travel Writing"),
 };
 
-QString date(const QDate& d)   // "December 25, 2013": without the day of the week
-{
-    static const QRegularExpression weekday(QStringLiteral("dddd[,.]?\\s*|[,.]?\\s*dddd"));
-    QString format = QLocale().dateFormat(QLocale::LongFormat);
-    return QLocale().toString(d, format.remove(weekday).trimmed());
-}
-
 }  // namespace
 
 QString BookInfoDialog::topicTitle(const QString& topic)
@@ -169,7 +158,7 @@ QStringList BookInfoDialog::topicsShown(const core::GutenbergBook& b)
 }
 
 BookInfoDialog::BookInfoDialog(const BookInfo& info, GutenbergFacts* facts, const Theme& theme, QWidget* parent)
-    : QDialog(parent), m_info(info), m_theme(theme), m_facts(facts), m_covers(new core::FileCovers(this, 1))
+    : QDialog(parent), m_info(info), m_theme(theme), m_facts(facts), m_covers(new core::FileCovers(this, 1)), m_reader(new core::BookInsidesReader(this))
 {
     setWindowTitle(tr("Details"));
     setProperty("testId", "bookInfoDialog");
@@ -225,10 +214,16 @@ BookInfoDialog::BookInfoDialog(const BookInfo& info, GutenbergFacts* facts, cons
     connect(m_covers, &core::FileCovers::ready, this, [this](const QString& path) {
         if (path == m_info.path) showCover(m_covers->cover(path, qRound(kCoverHeight * devicePixelRatioF())));
     });
+    connect(m_reader, &core::BookInsidesReader::ready, this, [this](const core::BookInsides& found) {
+        if (found.description.isEmpty() && found.dialect.region == core::Dialect::Unknown) return;
+        m_insides = found;
+        fill();
+        fit();
+    });
     fill();
     m_open->setFocus();
     fit();
-    readDescription();
+    readInsides();
 }
 
 BookInfoDialog::~BookInfoDialog() = default;
@@ -255,10 +250,10 @@ void BookInfoDialog::setInfo(const BookInfo& info)
 {
     const bool other = info.id != m_info.id;
     m_info = info;
-    if (other) m_description.clear();
+    if (other) m_insides = {};
     fill();
     fit();
-    if (other) readDescription();
+    if (other) readInsides();
 }
 
 void BookInfoDialog::showCover(const QImage& image)
@@ -333,7 +328,7 @@ void BookInfoDialog::fill()
     facts->setHorizontalSpacing(18);
     facts->setVerticalSpacing(5);
     facts->setColumnStretch(1, 1);
-    auto row = [&](const QString& name, const QString& value, const char* id, const QString& tip = {}) {
+    auto row = [&](const QString& name, const QString& value, const char* id, const QString& tip = {}, const QString& under = {}, const char* underId = "") {
         if (value.isEmpty()) return;
         auto* n = new QLabel(name);
         n->setObjectName(QStringLiteral("Muted"));
@@ -342,22 +337,34 @@ void BookInfoDialog::fill()
         v->setToolTip(tip);
         const int r = facts->rowCount();
         facts->addWidget(n, r, 0, Qt::AlignTop);
-        facts->addWidget(v, r, 1);
+        if (under.isEmpty()) {
+            facts->addWidget(v, r, 1);
+            return;
+        }
+        auto* both = new QVBoxLayout;
+        both->setSpacing(1);
+        both->addWidget(v);
+        auto* u = text(under, underId, true);
+        u->setStyleSheet(QStringLiteral("font-size: 12px;"));
+        both->addWidget(u);
+        facts->addLayout(both, r, 1);
     };
     const QLocale loc;
     row(tr("Translator"), people(g.translators), "infoTranslator");
-    row(tr("Language"), m_info.language.isEmpty() ? QString() : librarytext::languageName(m_info.language), "infoLanguage");
+    // "Spanish (Spain)", and what that was told from (the look the owner chose, 2026-12-29).
+    row(tr("Language"), m_info.language.isEmpty() ? QString() : m_insides.dialect.named(librarytext::languageName(m_info.language)), "infoLanguage", {},
+        m_insides.dialect.reason(), "infoDialect");
     if (const QString level = readingLevel(g.ease); !level.isEmpty())
         row(tr("Reading Level"), tr("%1 (%2 of 100)").arg(level, loc.toString(qBound(0, qRound(g.ease / 10.0), 100))), "infoLevel",
             tr("How easy the text is to read, by the length of its words and sentences: 100 is the easiest. Worked out by Project Gutenberg."));
     if (g.downloads >= 0) row(tr("Popularity"), g.downloads == 1 ? tr("1 download in 30 days") : tr("%1 downloads in 30 days").arg(loc.toString(g.downloads)), "infoPopularity");
     row(tr("Topics"), topicsShown(g).join(QChar(0xA0) + QStringLiteral("· ")), "infoTopics");   // no line begins with a dot
-    if (g.issued.isValid()) row(tr("Published Online"), date(g.issued), "infoIssued");
+    if (g.issued.isValid()) row(tr("Published Online"), core::detailsDate(g.issued), "infoIssued");
     row(tr("Progress"), m_info.progress, "infoProgress");
     row(tr("Added"), m_info.added, "infoAdded");
     lay->addLayout(facts);
 
-    const QString description = !g.description.isEmpty() ? g.description : m_description;
+    const QString description = !g.description.isEmpty() ? g.description : m_insides.description;
     if (!description.isEmpty()) {
         lay->addSpacing(8);
         lay->addWidget(text(description, "infoDescription"));
@@ -389,33 +396,9 @@ void BookInfoDialog::fit()
     resize(22 + kCoverWidth + 22 + width + extra + 14, 22 + height + 14 + m_open->sizeHint().height() + 18);
 }
 
-void BookInfoDialog::readDescription()
+void BookInfoDialog::readInsides()
 {
-    // Another kind of book may have one inside its file.
-    if (m_info.gutenberg.number > 0 || m_info.path.isEmpty()) return;
-    static const QStringList kinds{QStringLiteral("epub"), QStringLiteral("fb2"), QStringLiteral("mobi"), QStringLiteral("azw3"), QStringLiteral("azw"), QStringLiteral("htmlz")};
-    const QFileInfo fi(m_info.path);
-    if (!kinds.contains(fi.suffix().toLower()) || !fi.exists() || fi.size() > 200 * 1024 * 1024) return;
-    auto* watch = new QFutureWatcher<QString>(this);
-    connect(watch, &QFutureWatcher<QString>::finished, this, [this, watch, id = m_info.id] {
-        const QString found = watch->result();
-        watch->deleteLater();
-        if (found.isEmpty() || id != m_info.id) return;
-        m_description = found;
-        fill();
-        fit();
-    });
-    watch->setFuture(QtConcurrent::run([path = m_info.path]() -> QString {
-        const auto book = core::FormatRegistry::instance().openDetails(path, nullptr);
-        if (!book) return {};
-        QString d = book->metadata.description.trimmed();
-        if (d.contains(QLatin1Char('<'))) {   // written as HTML in many EPUB files
-            static const QRegularExpression breaks(QStringLiteral("</p>|<br\\s*/?>"), QRegularExpression::CaseInsensitiveOption);
-            static const QRegularExpression tags(QStringLiteral("<[^>]*>"));
-            d.replace(breaks, QStringLiteral("\n")).remove(tags);
-        }
-        d.replace(QLatin1String("&amp;"), QLatin1String("&")).replace(QLatin1String("&nbsp;"), QLatin1String(" ")).replace(QLatin1String("&quot;"), QLatin1String("\"")).replace(QLatin1String("&#39;"), QLatin1String("'"));
-        d = d.trimmed();
-        return d.size() > 4000 ? d.left(4000).trimmed() + QChar(0x2026) : d;
-    }));
+    // Project Gutenberg's lists say more than their files, and their books are too old to tell the dialect.
+    if (m_info.gutenberg.number > 0) m_reader->stop();
+    else m_reader->read(m_info.path, m_info.language);
 }

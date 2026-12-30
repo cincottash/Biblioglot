@@ -27,7 +27,8 @@ Page {
     readonly property var sections: [
         { title: qsTr("Your Books"), lines: [
             qsTr("Tap + (Add Book) and choose a book on this phone: EPUB, Kindle (MOBI, AZW3), FB2, comics (CBZ), text and more. Books with DRM can't be opened."),
-            qsTr("Tap a book to read it; press and hold it for its menu: Collections, Edit Details, Mark as Finished, Mark as Unread, Remove from Library."),
+            qsTr("Tap a book to read it; press and hold it for its menu: Collections, Details, Edit Details, Mark as Finished, Mark as Unread, Remove from Library."),
+            qsTr("Details: the book's cover, language and description, and how far you've read. For a book in Spanish, also whether it is Spain's Spanish or Latin America's, and the words that show it."),
             qsTr("Above the books: the filter (Reading, Finished, a language, a collection) and the order, on one line. The magnifying glass at the top searches titles and authors; the ⋮ menu has Search All Books, Go to Latest Bookmark and Show List."),
             qsTr("Collections: + New Collection is at the end of the filter. Choose one there to see its books, and Add Books From Library (in the ⋮ menu, or press and hold the collection) to add many at once."),
             qsTr("Continue Reading opens the book you read last where you left it."),

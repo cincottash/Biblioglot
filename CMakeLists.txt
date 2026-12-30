@@ -147,6 +147,7 @@ add_library(freereader_core STATIC
     src/core/services/DashboardChart.cpp
     src/core/services/DashboardLook.cpp
     src/core/services/DashboardOpen.cpp
+    src/core/services/Dialect.cpp
     src/core/services/KindleImport.cpp
     src/core/services/KindleApply.cpp
     src/core/services/Sync.cpp
@@ -154,6 +155,7 @@ add_library(freereader_core STATIC
     src/core/services/GoogleDrive.cpp
     src/core/services/SyncController.cpp
     src/core/services/BookFiles.cpp
+    src/core/services/BookInsides.cpp
     src/core/practice/Scheduler.cpp
     src/core/practice/Answer.cpp
     src/core/practice/Session.cpp
@@ -296,7 +298,16 @@ endif()
 
 set(SOURCES src/app/main.cpp)
 if(WIN32)
-    list(APPEND SOURCES packaging/app.rc)
+    # The icon, and the version Windows shows in the exe's Properties: its numbers ("1,2,3,0") are this build's.
+    if(APP_VERSION MATCHES "^([0-9]+)\\.([0-9]+)\\.([0-9]+)")
+        set(APP_VERSION_RC "${CMAKE_MATCH_1},${CMAKE_MATCH_2},${CMAKE_MATCH_3},0")
+    else()
+        set(APP_VERSION_RC "0,0,0,0")
+    endif()
+    set(APP_ICON "${CMAKE_CURRENT_SOURCE_DIR}/packaging/icon.ico")
+    configure_file(packaging/app.rc.in ${CMAKE_CURRENT_BINARY_DIR}/app.rc @ONLY)
+    set_source_files_properties(${CMAKE_CURRENT_BINARY_DIR}/app.rc PROPERTIES OBJECT_DEPENDS ${APP_ICON})
+    list(APPEND SOURCES ${CMAKE_CURRENT_BINARY_DIR}/app.rc)
 endif()
 
 qt_add_executable(app WIN32 ${SOURCES})

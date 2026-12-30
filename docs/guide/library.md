@@ -50,7 +50,13 @@ Once there is such a folder:
 
 Point at a cover and click the round **i** on it, or right-click the book ▸ **Details**: the cover, author, language and how far
 you've read. A Project Gutenberg book also shows its topics and when it was published online and, with the full list, its reading
-level, popularity and a description. **Add to Collection** and **Open** are there too.
+level, popularity and a description. **Add to Collection** and **Open** are there too. On the phone: press and hold a book ▸
+**Details**.
+
+For a book in Spanish it also says whether that is Spain's Spanish or Latin America's: **Spanish (Spain)**, with the words it was
+told from under it ("From its words: “vosotros”, “habéis”, “os”"). Biblioglot works it out from the text, since most files only say
+"Spanish". It can't tell one Latin American country from another, and it leaves out what it can't tell for sure: books with too
+little dialogue, PDFs and scanned books, and old ones (Project Gutenberg's, and those from before the spelling reform of 1959).
 
 ## Audiobooks
 

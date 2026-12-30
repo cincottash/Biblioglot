@@ -1,11 +1,12 @@
 // Details (the approved drawing of 2026-12-29; the owner: "i wish my gutenberg books had covers and metadata"): a book's
-// cover, its author's years, language, reading level, popularity, topics and description, from the library, the book's own
-// file and Project Gutenberg's lists. Opened from the book's right-click menu or the small button on a cover under the
-// mouse; nothing is changed here (Edit Details… does that).
+// cover, its author's years, language (and whether it is Spain's Spanish or Latin America's), reading level, popularity,
+// topics and description, from the library, the book's own file and Project Gutenberg's lists. Opened from the book's
+// right-click menu or the small button on a cover under the mouse; nothing is changed here (Edit Details… does that).
 #pragma once
 
 #include "Theme.h"
 
+#include "core/services/BookInsides.h"
 #include "core/services/GutenbergFacts.h"
 
 #include <QDialog>
@@ -58,13 +59,14 @@ private:
     void fill();
     void showCover(const QImage& image);
     void fit();
-    void readDescription();
+    void readInsides();
 
     BookInfo m_info;
     Theme m_theme;
     core::GutenbergFacts* m_facts;
     core::FileCovers* m_covers;
-    QString m_description;                                   // out of the book's own file
+    core::BookInsidesReader* m_reader;
+    core::BookInsides m_insides;                             // out of the book's own file
     QLabel* m_cover;
     QScrollArea* m_scroll;
     QWidget* m_body = nullptr;
