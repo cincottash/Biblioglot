@@ -66,7 +66,7 @@ closed testing on Google Play.
 - **The library** shows the book you're reading in a card with **Continue** and **Practice**; Practice opens Flashcards, the
   Word List or Translate without opening a book. The search is behind the magnifying glass; the filter and the order are one line
   under the card ("All Books · Recently Read"); **Search All Books**, **Go to Latest Bookmark** and **Show List** are in the ⋮
-  menu; **+** adds a book.
+  menu; **+** adds a book. Press and hold a book for its menu: **Details**, collections, **Mark as Finished** and more.
 - **Practice under the book:** flashcards, the Word List and Translate share the screen with the page; drag the edge between them
   to give either one more room, drag or flick it all the way up for the whole screen (and down again for the page), or move them
   above the book (on its left when the phone is on its side). While any of the three is open there, a swipe doesn't turn the

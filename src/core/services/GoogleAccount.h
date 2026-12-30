@@ -16,9 +16,12 @@
 
 #include <functional>
 
-class QNetworkAccessManager;
 class QTcpServer;
 class QTcpSocket;
+
+namespace core {
+class WebAccess;
+}
 
 namespace core::google {
 
@@ -30,6 +33,7 @@ struct Endpoints {
     QUrl auth, token, revoke, drive, upload;
     static Endpoints current();
 };
+
 
 // The app's sign-in client (Google Cloud: Biblioglot's Desktop client), built in from the release workflow's secrets;
 // empty in a build made without them (Sync then says so). Tests set their own.
@@ -56,7 +60,8 @@ signals:
 class DesktopSignIn : public AccessTokens {
     Q_OBJECT
 public:
-    DesktopSignIn(QNetworkAccessManager* net, QObject* parent = nullptr);
+    // `web`: the same as Drive's, so a renewal that hangs is given up together with the sync that waits for it.
+    DesktopSignIn(WebAccess* web, QObject* parent = nullptr);
     ~DesktopSignIn() override;
 
     bool signedIn() const override { return !m_refresh.isEmpty(); }
@@ -86,7 +91,7 @@ private:
     void refresh();
     void setTokens(const QJsonObject& reply);
 
-    QNetworkAccessManager* m_net;
+    WebAccess* m_web;
     QString m_refresh, m_access;
     QDateTime m_expires;
     QTcpServer* m_server = nullptr;

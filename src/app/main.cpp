@@ -14,6 +14,7 @@
 
 #include "core/format/FormatPlugin.h"
 #include "core/services/BookEngine.h"
+#include "core/services/Checksums.h"
 #include "core/services/Library.h"
 #include "core/services/Secrets.h"
 #include "core/translate/AiProviders.h"
@@ -279,6 +280,7 @@ static void traceExit() { startupTrace("process ends"); }
 int main(int argc, char* argv[])
 {
     startupTrace("start");
+    core::keepChecksumsQuick();
     std::atexit(traceExit);   // after everything made later is gone
 #ifdef Q_OS_LINUX
     if (!chooseDisplayPlugin()) return 1;

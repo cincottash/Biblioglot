@@ -279,6 +279,8 @@ QString HelpPanel::html() const
           tr("<b>Collections:</b> <b>+ New Collection</b>, then <b>Add Books From Library…</b> (right-click the collection) to "
              "choose any number of them in one list, or drag books onto it."),
           tr("Search by title or author; sort; switch between covers and a list. Ctrl+wheel makes covers bigger or smaller."),
+          tr("<b>Details:</b> the round <b>i</b> on a cover, or right-click the book: its cover, language, progress and description. "
+             "For a book in Spanish, also whether it is Spain's Spanish or Latin America's, and the words that show it."),
           tr("<b>Continue Reading</b> at the bottom reopens the last book."),
           tr("<b>Thousands of books:</b> a folder can stay on <b>This Computer Only</b>: its books are listed at once, without "
              "being read, and are never synced or uploaded. A small computer marks them; <b>Show</b>, above the books, lists "

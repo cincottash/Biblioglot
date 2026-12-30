@@ -20,6 +20,7 @@ Page {
     signal guideRequested()
     signal audioRequested()   // the audiobook's page
     signal pickBooksRequested(int collectionId, string name)   // Add Books From Library
+    signal detailsRequested(int bookId)
 
     background: Rectangle { color: page.theme.bg }
     // The library's two parts, Books and Audiobooks (the owner's request, 2026-12-28: "I kind of want the audiobooks
@@ -877,6 +878,7 @@ Page {
         MenuItem { text: qsTr("Open"); visible: !bookMenu.missing; height: visible ? implicitHeight : 0; onTriggered: page.app.openBook(page.menuBookId) }
         MenuItem { objectName: "menuLocate"; text: qsTr("Locate File…"); visible: bookMenu.missing; height: visible ? implicitHeight : 0; onTriggered: locatePicker.open() }
         MenuItem { objectName: "menuCollections"; text: qsTr("Collections…"); onTriggered: collectionsDialog.open() }
+        MenuItem { objectName: "menuDetails"; text: qsTr("Details"); onTriggered: page.detailsRequested(page.menuBookId) }
         MenuItem { objectName: "menuEditDetails"; text: qsTr("Edit Details…"); onTriggered: detailsDialog.openFor(page.menuBookId) }
         MenuItem {
             objectName: "menuFinished"

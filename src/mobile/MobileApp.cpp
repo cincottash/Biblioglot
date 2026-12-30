@@ -24,6 +24,7 @@
 #include "core/services/GoogleAccount.h"
 #include "core/services/GoogleDrive.h"
 #include "core/services/SyncController.h"
+#include "core/services/WebAccess.h"
 #include "core/services/BookFiles.h"
 #include "core/services/WordLog.h"
 #include "core/practice/Answer.h"
@@ -541,6 +542,7 @@ MobileApp::MobileApp(const QString& dataFolder, QObject* parent) : QObject(paren
 
     // Sync with the user's own Google Drive (Settings > Sync): Google Play services signs in on the phone; a desktop
     // build of this app (the tests) signs in through the browser, as the desktop app does.
+    auto* google = new core::WebAccess(this);   // of its own: giving a sync up touches nothing else
 #ifdef Q_OS_ANDROID
     m_androidAccount = new AndroidSignIn(m_net, this);
     m_account = m_androidAccount;
@@ -552,7 +554,7 @@ MobileApp::MobileApp(const QString& dataFolder, QObject* parent) : QObject(paren
     const QString platform = QStringLiteral("android");
     QString name = AndroidSignIn::deviceName();
 #else
-    m_desktopAccount = new core::google::DesktopSignIn(m_net, this);
+    m_desktopAccount = new core::google::DesktopSignIn(google, this);
     m_account = m_desktopAccount;
     connect(m_desktopAccount, &core::google::DesktopSignIn::signInFinished, this, [this](bool ok, const QString& error) {
 #ifdef Q_OS_IOS
@@ -583,7 +585,7 @@ MobileApp::MobileApp(const QString& dataFolder, QObject* parent) : QObject(paren
         QDesktopServices::openUrl(url);
 #endif
     };
-    m_drive = new core::google::DriveAppFolder(m_net, m_account, this);
+    m_drive = new core::google::DriveAppFolder(google, m_account, this);
     m_sync = new core::SyncController(m_library.get(), m_drive, this);
     m_sync->engine().setDevice(name, platform);
     connect(m_account, &core::google::AccessTokens::signedInChanged, this, [this] { announce(&MobileApp::syncChanged); });
@@ -1461,7 +1463,33 @@ QVariantMap MobileApp::bookDetails(int bookId) const
 {
     if (!m_library) return {};
     const core::LibraryBook b = m_library->book(bookId);
-    return {{QStringLiteral("title"), b.title}, {QStringLiteral("author"), b.author}};
+    if (!b.id) return {};
+    return {{QStringLiteral("title"), b.title},
+            {QStringLiteral("author"), b.author},
+            {QStringLiteral("language"), b.language.isEmpty() ? QString() : core::languages::displayTitle(b.language.section(QLatin1Char('-'), 0, 0).toLower())},
+            {QStringLiteral("progress"), b.finished() ? tr("Finished")
+                                         : b.progress > 0.0005 ? QLocale().toString(int(std::floor(b.progress * 100 + 1e-6))) + QStringLiteral(" %")
+                                                               : tr("Not Started")},
+            {QStringLiteral("added"), b.added.isValid() ? core::detailsDate(b.added.toLocalTime().date()) : QString()},
+            {QStringLiteral("hasCover"), b.hasCover},
+            {QStringLiteral("missing"), !b.path.startsWith(QLatin1String("sync:")) && !QFileInfo::exists(b.path)}};
+}
+
+void MobileApp::readInsides(int bookId)
+{
+    if (!m_library) return;
+    const core::LibraryBook b = m_library->book(bookId);
+    if (!m_insides) {
+        m_insides = new core::BookInsidesReader(this);
+        connect(m_insides, &core::BookInsidesReader::ready, this, [this](const core::BookInsides& found) {
+            QVariantMap more{{QStringLiteral("description"), found.description}, {QStringLiteral("reason"), found.dialect.reason()}};
+            if (found.dialect.region != core::Dialect::Unknown)
+                more.insert(QStringLiteral("language"), found.dialect.named(bookDetails(m_insidesOf).value(QStringLiteral("language")).toString()));
+            emit insidesRead(m_insidesOf, more);
+        });
+    }
+    m_insidesOf = bookId;
+    m_insides->read(b.path, b.language);   // (not there, or on Google Drive only: nothing follows)
 }
 
 bool MobileApp::setBookDetails(int bookId, const QString& title, const QString& author)

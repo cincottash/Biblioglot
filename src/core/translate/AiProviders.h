@@ -18,6 +18,8 @@ class QNetworkReply;
 
 namespace core {
 
+class WebAccess;
+
 namespace ai {
 QString systemPrompt(const TranslationRequest& r);
 QString userPrompt(const TranslationRequest& r);
@@ -108,7 +110,7 @@ private:
     // Gemini's own connections, not shared with Sync's uploads and downloads (a book going up doesn't hold them, and
     // starting them fresh doesn't touch a transfer). Started fresh only when none of its questions is on its way:
     // that ends theirs.
-    QNetworkAccessManager* m_net;
+    WebAccess* m_web;
     int m_busy = 0;   // questions on their way
     qint64 m_lastUsed = 0;   // by the clock on the wall: a QElapsedTimer stands still while a phone sleeps
     QString m_key;

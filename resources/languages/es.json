@@ -1,4 +1,13 @@
 {
+ "<b>Details:</b> the round <b>i</b> on a cover, or right-click the book: its cover, language, progress and description. For a book in Spanish, also whether it is Spain's Spanish or Latin America's, and the words that show it.": "<b>Detalles:</b> la <b>i</b> redonda sobre una portada, o clic derecho en el libro: su portada, idioma, progreso y descripción. En los libros en español, también si es español de España o de Latinoamérica, y las palabras que lo muestran.",
+ "Details: the book's cover, language and description, and how far you've read. For a book in Spanish, also whether it is Spain's Spanish or Latin America's, and the words that show it.": "Detalles: la portada del libro, su idioma y su descripción, y hasta dónde has leído. En los libros en español, también si es español de España o de Latinoamérica, y las palabras que lo muestran.",
+ "From its words: %1": "Por sus palabras: %1",
+ "From its words: %1, hardly ever “vosotros”": "Por sus palabras: %1, casi nunca «vosotros»",
+ "From its words: %1, never “vosotros”": "Por sus palabras: %1, nunca «vosotros»",
+ "Latin America": "Latinoamérica",
+ "Spain": "España",
+ "Tap a book to read it; press and hold it for its menu: Collections, Details, Edit Details, Mark as Finished, Mark as Unread, Remove from Library.": "Toca un libro para leerlo; mantenlo pulsado para ver su menú: Colecciones, Detalles, Editar los datos, Marcar como terminado, Marcar como no leído, Quitar de la biblioteca.",
+ "“%1”": "«%1»",
  "%1 device": "%1 dispositivo",
  "%1 devices": "%1 dispositivos",
  "%1 of the library": "%1 de la biblioteca",

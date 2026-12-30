@@ -23,11 +23,11 @@
 #include <functional>
 #include <memory>
 
-class QNetworkAccessManager;
 class QNetworkReply;
 
 namespace core {
 
+class WebAccess;
 struct WordEntry;
 
 // ---- what is said ----
@@ -146,7 +146,7 @@ private:
     void send(const std::shared_ptr<Question>& q, const QString& model);
     QString checkModel() const;
 
-    QNetworkAccessManager* m_net;
+    WebAccess* m_web;
     QList<QPointer<QNetworkReply>> m_replies;
     qint64 m_lastUsed = 0;   // by the clock on the wall: others stand still while a phone sleeps
     static inline int s_hedgeMs = 0;

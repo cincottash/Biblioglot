@@ -7,6 +7,7 @@
 #include "app/Settings.h"
 #include "app/Theme.h"
 #include "core/layout/PageRenderer.h"
+#include "core/services/BookInsides.h"
 #include "core/services/BookSearch.h"
 #include "core/services/Dashboard.h"
 #include "core/services/WordLog.h"
@@ -395,8 +396,11 @@ public:
     Q_INVOKABLE QVariantMap pickFilters(int collectionId) const;
     Q_INVOKABLE void addBooksToCollection(int collectionId, const QVariantList& bookIds);
     Q_INVOKABLE void setFinished(int bookId, bool finished);
-    // Edit Details…: a book's title and author (title, author), and new ones (false for an empty title).
+    // Details: what the library knows of a book (title, author, language, progress, added, hasCover, missing); readInsides
+    // looks into its file, and insidesRead follows with what was found there (language: "Spanish (Spain)", reason, description).
     Q_INVOKABLE QVariantMap bookDetails(int bookId) const;
+    Q_INVOKABLE void readInsides(int bookId);
+    // Edit Details…: a new title and author (false for an empty title).
     Q_INVOKABLE bool setBookDetails(int bookId, const QString& title, const QString& author);
     Q_INVOKABLE bool isFinished(int bookId) const;
     Q_INVOKABLE bool isStarted(int bookId) const;   // opened, read in, or finished: it can be marked unread
@@ -800,6 +804,7 @@ public:
 
 signals:
     void booksChanged();
+    void insidesRead(int bookId, const QVariantMap& found);
     void voicesChanged();
     void backRequested();   // Back that nothing open took: the window goes back a screen (or asks backAtStart)
     void languageChanged();
@@ -1101,6 +1106,8 @@ private:
     mutable QHash<QString, core::stats::Card> m_statsCards;   // the dashboard's cards, by id, as given last
     mutable QString m_statsHeadline;
     std::function<QDate()> m_statsToday;      // tests and pictures: another day
+    core::BookInsidesReader* m_insides = nullptr;   // the Details page's; made when it first opens
+    int m_insidesOf = 0;
     mutable QString m_practiceLanguageName;   // the words' commonest language, by name (practice().languageName)
     mutable int m_practiceLanguageFor = -1;   // the word count it was worked out for
     mutable int m_practiceCards = -1;         // how many cards the start screen says (not counted during a session)

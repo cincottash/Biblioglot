@@ -1,6 +1,7 @@
 #include "GoogleAccount.h"
 
 #include "Secrets.h"
+#include "WebAccess.h"
 
 #include <QCryptographicHash>
 #include <QJsonDocument>
@@ -111,7 +112,8 @@ void setClientForTests(const QString& id, const QString& secret)
     g_testSecret = secret;
 }
 
-DesktopSignIn::DesktopSignIn(QNetworkAccessManager* net, QObject* parent) : AccessTokens(parent), m_net(net)
+
+DesktopSignIn::DesktopSignIn(WebAccess* web, QObject* parent) : AccessTokens(parent), m_web(web)
 {
     m_refresh = secrets::read(kRefreshKey);
 }
@@ -225,7 +227,7 @@ void DesktopSignIn::exchange(const QString& code)
     form.addQueryItem(QStringLiteral("redirect_uri"), m_redirect);
     form.addQueryItem(QStringLiteral("grant_type"), QStringLiteral("authorization_code"));
     form.addQueryItem(QStringLiteral("code_verifier"), m_verifier);
-    QNetworkReply* reply = m_net->post(req, form.toString(QUrl::FullyEncoded).toUtf8());
+    QNetworkReply* reply = m_web->net()->post(req, form.toString(QUrl::FullyEncoded).toUtf8());
     connect(reply, &QNetworkReply::finished, this, [this, reply] {
         reply->deleteLater();
         const QByteArray body = reply->readAll();
@@ -285,7 +287,7 @@ void DesktopSignIn::refresh()
     form.addQueryItem(QStringLiteral("grant_type"), QStringLiteral("refresh_token"));
     // Never waiting for good: everything asking for a token waits for this one renewal.
     req.setTransferTimeout(s_renewTimeoutMs);
-    QNetworkReply* reply = m_net->post(req, form.toString(QUrl::FullyEncoded).toUtf8());
+    QNetworkReply* reply = m_web->net()->post(req, form.toString(QUrl::FullyEncoded).toUtf8());
     connect(reply, &QNetworkReply::finished, this, [this, reply] {
         reply->deleteLater();
         m_refreshing = false;
@@ -318,7 +320,7 @@ void DesktopSignIn::signOut()
         // Revoked at Google too (fire and forget: signed out here either way).
         QNetworkRequest req(Endpoints::current().revoke);
         req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/x-www-form-urlencoded"));
-        QNetworkReply* reply = m_net->post(req, QByteArray("token=") + QUrl::toPercentEncoding(m_refresh));
+        QNetworkReply* reply = m_web->net()->post(req, QByteArray("token=") + QUrl::toPercentEncoding(m_refresh));
         connect(reply, &QNetworkReply::finished, reply, &QObject::deleteLater);
     }
     const bool was = signedIn();
